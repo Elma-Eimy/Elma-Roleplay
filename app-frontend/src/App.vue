@@ -50,6 +50,8 @@ page {
   --app-color-surface: #ffffff;
   --app-color-surface-soft: rgba(255, 255, 255, 0.78);
   --app-color-surface-translucent: rgba(255, 255, 255, 0.88);
+  --app-color-surface-muted: #f1f5f3;
+  --app-color-surface-elevated: rgba(255, 255, 255, 0.92);
   --app-color-text-primary: #26332e;
   --app-color-text-secondary: #64716b;
   --app-color-text-muted: #89958f;
@@ -70,6 +72,9 @@ page {
   --app-color-bubble-user-border: rgba(112, 174, 155, 0.16);
   --app-color-thought-bg: rgba(247, 249, 247, 0.72);
   --app-color-thought-expanded-bg: rgba(238, 246, 241, 0.82);
+  --app-color-skeleton-base: rgba(255, 255, 255, 0.56);
+  --app-color-skeleton-shine: rgba(255, 255, 255, 0.96);
+  --app-icon-filter: none;
 
   --app-font-size-caption: 22rpx;
   --app-font-size-body-sm: 24rpx;
@@ -205,6 +210,75 @@ page {
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+
+/* ===== 全站夜间深松林色调（支持手动切换与跟随系统） ===== */
+.app-theme-dark,
+html.app-theme-dark,
+html.app-theme-dark body,
+html.app-theme-dark #app {
+  --app-color-background: #141c19;
+  --app-color-surface: #1c2723;
+  --app-color-surface-soft: rgba(28, 39, 35, 0.84);
+  --app-color-surface-translucent: rgba(28, 39, 35, 0.92);
+  --app-color-surface-muted: #22302b;
+  --app-color-surface-elevated: rgba(28, 39, 35, 0.94);
+  --app-color-text-primary: #e7efe9;
+  --app-color-text-secondary: #a8b8b0;
+  --app-color-text-muted: #788881;
+  --app-color-primary: #70ae9b;
+  --app-color-primary-strong: #9ad1bf;
+  --app-color-primary-soft: rgba(112, 174, 155, 0.18);
+  --app-color-border: rgba(255, 255, 255, 0.09);
+  --app-color-border-strong: rgba(255, 255, 255, 0.16);
+  --app-color-bubble-ai: rgba(28, 39, 35, 0.9);
+  --app-color-bubble-ai-border: rgba(255, 255, 255, 0.08);
+  --app-color-bubble-user: rgba(45, 79, 67, 0.88);
+  --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
+  --app-color-thought-bg: rgba(22, 31, 28, 0.85);
+  --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
+  --app-color-skeleton-base: rgba(28, 39, 35, 0.72);
+  --app-color-skeleton-shine: rgba(43, 60, 54, 0.94);
+  --app-shadow-soft: 0 12rpx 36rpx rgba(0, 0, 0, 0.28);
+  --app-shadow-raised: 0 20rpx 52rpx rgba(0, 0, 0, 0.42);
+  --app-icon-filter: brightness(0) invert(0.88);
+  background-color: #141c19;
+  color: #e7efe9;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-theme-system,
+  html.app-theme-system,
+  html.app-theme-system body,
+  html.app-theme-system #app {
+    --app-color-background: #141c19;
+    --app-color-surface: #1c2723;
+    --app-color-surface-soft: rgba(28, 39, 35, 0.84);
+    --app-color-surface-translucent: rgba(28, 39, 35, 0.92);
+    --app-color-surface-muted: #22302b;
+    --app-color-surface-elevated: rgba(28, 39, 35, 0.94);
+    --app-color-text-primary: #e7efe9;
+    --app-color-text-secondary: #a8b8b0;
+    --app-color-text-muted: #788881;
+    --app-color-primary: #70ae9b;
+    --app-color-primary-strong: #9ad1bf;
+    --app-color-primary-soft: rgba(112, 174, 155, 0.18);
+    --app-color-border: rgba(255, 255, 255, 0.09);
+    --app-color-border-strong: rgba(255, 255, 255, 0.16);
+    --app-color-bubble-ai: rgba(28, 39, 35, 0.9);
+    --app-color-bubble-ai-border: rgba(255, 255, 255, 0.08);
+    --app-color-bubble-user: rgba(45, 79, 67, 0.88);
+    --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
+    --app-color-thought-bg: rgba(22, 31, 28, 0.85);
+    --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
+    --app-color-skeleton-base: rgba(28, 39, 35, 0.72);
+    --app-color-skeleton-shine: rgba(43, 60, 54, 0.94);
+    --app-shadow-soft: 0 12rpx 36rpx rgba(0, 0, 0, 0.28);
+    --app-shadow-raised: 0 20rpx 52rpx rgba(0, 0, 0, 0.42);
+    --app-icon-filter: brightness(0) invert(0.88);
+    background-color: #141c19;
+    color: #e7efe9;
   }
 }
 </style>

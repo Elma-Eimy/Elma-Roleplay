@@ -125,13 +125,13 @@ test("discarding a failed message only removes local unsent user messages", t =>
 
 test("reading preferences normalize invalid values and persist across story resets", () => {
   const plain = value => JSON.parse(JSON.stringify(value));
-  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "lg", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" })),
-    { fontScale: "lg", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
-  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "huge", lineSpacing: null, bubbleStyle: 123, colorTheme: "neon" })),
+  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" })),
+    { fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "huge", fontFamily: "mono", lineSpacing: null, bubbleStyle: 123, colorTheme: "neon" })),
     plain(display.DEFAULT_READING_PREFS));
 
   setActivePinia(createPinia());
-  const storage = new Map([["chat_reading_prefs_v1", JSON.stringify({ fontScale: "xl", bubbleStyle: "novel", colorTheme: "dark" })]]);
+  const storage = new Map([["chat_reading_prefs_v1", JSON.stringify({ fontScale: "xl", fontFamily: "serif", bubbleStyle: "novel", colorTheme: "dark" })]]);
   const load = createLoader({
     mocks: {
       "@/api/config": { getBaseUrl: () => "https://one.test" },
@@ -140,9 +140,9 @@ test("reading preferences normalize invalid values and persist across story rese
     globals: { uni: { getStorageSync: key => storage.get(key), setStorageSync: (key, val) => storage.set(key, val) } },
   });
   const settings = load("store/chatSettingsStore.ts").useChatSettingsStore();
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "xl", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
-  settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad" });
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "xl", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
+  settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad", fontFamily: "invalid" });
+  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", fontFamily: "sans", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
   settings.$reset();
   assert.equal(settings.readingPrefs.bubbleStyle, "novel", "device reading prefs survive session reset");
   assert.deepEqual(JSON.parse(storage.get("chat_reading_prefs_v1")), plain(settings.readingPrefs));

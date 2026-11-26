@@ -66,12 +66,14 @@ export function lastNonEmptyLine(text: string | null | undefined): string {
 }
 
 export type ChatFontScale = "sm" | "md" | "lg" | "xl";
+export type ChatFontFamily = "sans" | "serif";
 export type ChatLineSpacing = "compact" | "comfortable";
 export type ChatBubbleStyle = "bubble" | "novel";
 export type ChatColorTheme = "system" | "light" | "dark";
 
 export interface ChatReadingPrefs {
   fontScale: ChatFontScale;
+  fontFamily: ChatFontFamily;
   lineSpacing: ChatLineSpacing;
   bubbleStyle: ChatBubbleStyle;
   colorTheme: ChatColorTheme;
@@ -79,6 +81,7 @@ export interface ChatReadingPrefs {
 
 export const DEFAULT_READING_PREFS: ChatReadingPrefs = {
   fontScale: "md",
+  fontFamily: "sans",
   lineSpacing: "comfortable",
   bubbleStyle: "bubble",
   colorTheme: "system",
@@ -89,6 +92,11 @@ export const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: ChatFontScale; label: st
   { value: "md", label: "标准" },
   { value: "lg", label: "大" },
   { value: "xl", label: "特大" },
+];
+
+export const FONT_FAMILY_OPTIONS: ReadonlyArray<{ value: ChatFontFamily; label: string }> = [
+  { value: "sans", label: "无衬线" },
+  { value: "serif", label: "书卷衬线" },
 ];
 
 export const LINE_SPACING_OPTIONS: ReadonlyArray<{ value: ChatLineSpacing; label: string }> = [
@@ -103,8 +111,8 @@ export const BUBBLE_STYLE_OPTIONS: ReadonlyArray<{ value: ChatBubbleStyle; label
 
 export const COLOR_THEME_OPTIONS: ReadonlyArray<{ value: ChatColorTheme; label: string }> = [
   { value: "system", label: "跟随系统" },
-  { value: "light", label: "浅色" },
-  { value: "dark", label: "深色" },
+  { value: "light", label: "日间宣纸" },
+  { value: "dark", label: "夜间深松林" },
 ];
 
 export function normalizeReadingPrefs(raw: unknown): ChatReadingPrefs {
@@ -112,6 +120,9 @@ export function normalizeReadingPrefs(raw: unknown): ChatReadingPrefs {
   const fontScale = FONT_SCALE_OPTIONS.some((item) => item.value === record.fontScale)
     ? (record.fontScale as ChatFontScale)
     : DEFAULT_READING_PREFS.fontScale;
+  const fontFamily = FONT_FAMILY_OPTIONS.some((item) => item.value === record.fontFamily)
+    ? (record.fontFamily as ChatFontFamily)
+    : DEFAULT_READING_PREFS.fontFamily;
   const lineSpacing = LINE_SPACING_OPTIONS.some((item) => item.value === record.lineSpacing)
     ? (record.lineSpacing as ChatLineSpacing)
     : DEFAULT_READING_PREFS.lineSpacing;
@@ -121,7 +132,7 @@ export function normalizeReadingPrefs(raw: unknown): ChatReadingPrefs {
   const colorTheme = COLOR_THEME_OPTIONS.some((item) => item.value === record.colorTheme)
     ? (record.colorTheme as ChatColorTheme)
     : DEFAULT_READING_PREFS.colorTheme;
-  return { fontScale, lineSpacing, bubbleStyle, colorTheme };
+  return { fontScale, fontFamily, lineSpacing, bubbleStyle, colorTheme };
 }
 
 /** 沉浸模式下根据滚动增量决定头部显隐；顶部附近始终显示。 */

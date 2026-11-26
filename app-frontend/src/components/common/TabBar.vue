@@ -129,6 +129,10 @@ const switchTab = (url: string) => {
   transform: scale(1.1) translateY(-2rpx);
 }
 
+.tab-item:not(.is-active) .tab-icon {
+  filter: var(--app-icon-filter, none);
+}
+
 .tab-label {
   font-size: 20rpx;
   font-weight: 600;

@@ -23,6 +23,18 @@
 
             <view v-if="showReadingPrefs" class="reading-collapse-body">
               <view class="reading-row">
+                <text class="reading-row-label">字体</text>
+                <view class="reading-pills">
+                  <view
+                    v-for="item in FONT_FAMILY_OPTIONS"
+                    :key="item.value"
+                    class="reading-pill"
+                    :class="{ 'is-active': chatSettingsStore.readingPrefs.fontFamily === item.value }"
+                    @tap="chatSettingsStore.updateReadingPrefs({ fontFamily: item.value })"
+                  >{{ item.label }}</view>
+                </view>
+              </view>
+              <view class="reading-row">
                 <text class="reading-row-label">字号</text>
                 <view class="reading-pills">
                   <view
@@ -78,6 +90,7 @@
 import { ref, computed } from "vue";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import {
+  FONT_FAMILY_OPTIONS,
   FONT_SCALE_OPTIONS,
   LINE_SPACING_OPTIONS,
   BUBBLE_STYLE_OPTIONS,
@@ -87,11 +100,12 @@ const chatSettingsStore = useChatSettingsStore();
 const showReadingPrefs = ref(false);
 const readingPrefsSummary = computed(() => {
   const prefs = chatSettingsStore.readingPrefs;
+  const familyLabel = FONT_FAMILY_OPTIONS.find(i => i.value === prefs.fontFamily)?.label || "无衬线";
   const fontLabel = FONT_SCALE_OPTIONS.find(i => i.value === prefs.fontScale)?.label || "标准";
   const spacingLabel = LINE_SPACING_OPTIONS.find(i => i.value === prefs.lineSpacing)?.label || "舒适";
   const styleLabel = BUBBLE_STYLE_OPTIONS.find(i => i.value === prefs.bubbleStyle)?.label || "气泡";
   const themeLabel = COLOR_THEME_OPTIONS.find(i => i.value === prefs.colorTheme)?.label || "跟随系统";
-  return `${fontLabel} · ${spacingLabel} · ${styleLabel} · ${themeLabel}`;
+  return `${familyLabel} · ${fontLabel} · ${spacingLabel} · ${styleLabel} · ${themeLabel}`;
 });
 </script>
 

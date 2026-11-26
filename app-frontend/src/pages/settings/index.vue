@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container app-motion-enter">
+  <view class="page-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`">
     <!-- 自定义导航栏 -->
     <view class="nav-bar">
       <text class="nav-title">设置</text>
@@ -29,7 +29,7 @@
               <image class="category-icon" src="/static/icons/settings_font.svg" mode="aspectFit" />
             </view>
             <text class="category-name">外观与沉浸</text>
-            <text class="category-status">文字 {{ fontSize }}px</text>
+            <text class="category-status">{{ appearanceSummary }}</text>
           </view>
 
           <view class="category-card" :class="{ 'is-active': activeCategory === 'engine' }" @tap="toggleCategory('engine')">
@@ -78,20 +78,70 @@
           </view>
 
           <view v-show="activeCategory === 'appearance'" class="setting-group">
-            <view class="setting-item">
-              <view class="setting-item-left">
-                <image class="item-icon" src="/static/icons/settings_font.svg" mode="aspectFit" />
-                <view class="setting-info">
-                  <text class="setting-name">文字大小</text>
-                  <text class="setting-desc">调整整个应用内的字体显示大小</text>
-                </view>
+            <view class="appearance-row">
+              <view class="appearance-row-copy">
+                <text class="setting-name">界面色调</text>
+                <text class="setting-desc">控制全站日间宣纸与夜间深松林外观</text>
               </view>
-              <view class="setting-action">
-                <view class="stepper">
-                  <view class="step-btn" @tap="changeFontSize(-1)">−</view>
-                  <text class="step-value">{{ fontSize }}</text>
-                  <view class="step-btn" @tap="changeFontSize(1)">＋</view>
-                </view>
+              <view class="appearance-pills">
+                <view
+                  v-for="item in COLOR_THEME_OPTIONS"
+                  :key="item.value"
+                  class="appearance-pill"
+                  :class="{ 'is-active': chatSettingsStore.readingPrefs.colorTheme === item.value }"
+                  @tap="chatSettingsStore.updateReadingPrefs({ colorTheme: item.value })"
+                >{{ item.label }}</view>
+              </view>
+            </view>
+            <view class="appearance-row">
+              <view class="appearance-row-copy">
+                <text class="setting-name">阅读字体</text>
+                <text class="setting-desc">切换现代无衬线或小说书卷衬线体</text>
+              </view>
+              <view class="appearance-pills">
+                <view
+                  v-for="item in FONT_FAMILY_OPTIONS"
+                  :key="item.value"
+                  class="appearance-pill"
+                  :class="{ 'is-active': chatSettingsStore.readingPrefs.fontFamily === item.value }"
+                  @tap="chatSettingsStore.updateReadingPrefs({ fontFamily: item.value })"
+                >{{ item.label }}</view>
+              </view>
+            </view>
+            <view class="appearance-row">
+              <text class="setting-name">聊天字号</text>
+              <view class="appearance-pills">
+                <view
+                  v-for="item in FONT_SCALE_OPTIONS"
+                  :key="item.value"
+                  class="appearance-pill"
+                  :class="{ 'is-active': chatSettingsStore.readingPrefs.fontScale === item.value }"
+                  @tap="chatSettingsStore.updateReadingPrefs({ fontScale: item.value })"
+                >{{ item.label }}</view>
+              </view>
+            </view>
+            <view class="appearance-row">
+              <text class="setting-name">行距</text>
+              <view class="appearance-pills">
+                <view
+                  v-for="item in LINE_SPACING_OPTIONS"
+                  :key="item.value"
+                  class="appearance-pill"
+                  :class="{ 'is-active': chatSettingsStore.readingPrefs.lineSpacing === item.value }"
+                  @tap="chatSettingsStore.updateReadingPrefs({ lineSpacing: item.value })"
+                >{{ item.label }}</view>
+              </view>
+            </view>
+            <view class="appearance-row">
+              <text class="setting-name">排版模式</text>
+              <view class="appearance-pills">
+                <view
+                  v-for="item in BUBBLE_STYLE_OPTIONS"
+                  :key="item.value"
+                  class="appearance-pill"
+                  :class="{ 'is-active': chatSettingsStore.readingPrefs.bubbleStyle === item.value }"
+                  @tap="chatSettingsStore.updateReadingPrefs({ bubbleStyle: item.value })"
+                >{{ item.label }}</view>
               </view>
             </view>
           </view>
@@ -213,6 +263,14 @@ import TabBar from "@/components/common/TabBar.vue";
 import { USE_MOCK, getSavedBaseUrl, setSavedBaseUrl, setSavedApiKey } from "@/api/config";
 import { getSettings, updateSettings, DEFAULT_SETTINGS } from "@/api/settings";
 import type { AppSettings } from "@/api/settings";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
+import {
+  COLOR_THEME_OPTIONS,
+  FONT_FAMILY_OPTIONS,
+  FONT_SCALE_OPTIONS,
+  LINE_SPACING_OPTIONS,
+  BUBBLE_STYLE_OPTIONS,
+} from "@/utils/chatDisplay";
 
 // 引入拆分的子组件
 import EngineSettingsCard from "./EngineSettingsCard.vue";
@@ -220,7 +278,13 @@ import ApiKeyModal from "./ApiKeyModal.vue";
 import ServerUrlModal from "./ServerUrlModal.vue";
 import AppStatusState from "@/components/common/AppStatusState.vue";
 
-const fontSize = ref(16);
+const chatSettingsStore = useChatSettingsStore();
+const appearanceSummary = computed(() => {
+  const prefs = chatSettingsStore.readingPrefs;
+  const themeLabel = COLOR_THEME_OPTIONS.find(i => i.value === prefs.colorTheme)?.label || "跟随系统";
+  const familyLabel = FONT_FAMILY_OPTIONS.find(i => i.value === prefs.fontFamily)?.label || "无衬线";
+  return `${themeLabel} · ${familyLabel}`;
+});
 const isMock = ref(USE_MOCK);
 const isLoadingSettings = ref(false);
 const isOffline = ref(false);
@@ -350,13 +414,6 @@ const saveBaseUrl = (url: string) => {
     uni.showToast({ title: "保存失败", icon: "none" });
   } finally {
     closeUrlModal();
-  }
-};
-
-const changeFontSize = (delta: number) => {
-  const newSize = fontSize.value + delta;
-  if (newSize >= 12 && newSize <= 24) {
-    fontSize.value = newSize;
   }
 };
 

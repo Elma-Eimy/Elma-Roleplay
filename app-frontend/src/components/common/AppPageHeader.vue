@@ -131,5 +131,6 @@ const handleBack = () => {
 .back-icon {
   width: 40rpx;
   height: 40rpx;
+  filter: var(--app-icon-filter, none);
 }
 </style>
