@@ -1,5 +1,5 @@
 <template>
-  <view class="group-page">
+  <view class="group-page" :class="`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`">
     <AppPageHeader title="创建群聊" eyebrow="NEW GROUP" subtitle="为这次相遇选择共同的起点" show-back />
     <scroll-view class="group-scroll" scroll-y>
       <view class="group-content">
@@ -74,8 +74,10 @@ import AppStatusState from "@/components/common/AppStatusState.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import { getAvatarUrl } from "@/api/characters";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { useGroupSessionCreate } from "@/composables/useGroupSessions";
 
+const chatSettingsStore = useChatSettingsStore();
 const state = useGroupSessionCreate(group => uni.redirectTo({ url: `/pages/group/detail?sessionId=${group.session_id}` }));
 const { title, nickname, sharedSetting, characters, members, loadingCharacters, hasMoreCharacters,
   characterError, submitting, error, uncertain, created, locked, validation, supportsSnapshots } = state;

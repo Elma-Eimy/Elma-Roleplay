@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container app-motion-enter" :class="{ 'is-android': isAndroid }">
+  <view class="page-container app-motion-enter" :class="[`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`, { 'is-android': isAndroid }]">
     <AppSoftGlow />
 
     <AppPageHeader
@@ -292,6 +292,7 @@ import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
 import { getAvatarUrl } from "@/api/characters";
 
 const personaStore = usePersonaStore();
+const chatSettingsStore = useChatSettingsStore();
 const isMenuOpen = ref(false);
 
 const renamingSessionId = ref<number | null>(null);

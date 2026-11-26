@@ -1,5 +1,5 @@
 <template>
-  <view class="detail-container app-motion-enter" v-if="character">
+  <view class="detail-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`" v-if="character">
     <!-- 头部导航栏 -->
     <view class="header" :class="{ 'is-scrolled': isHeaderScrolled }">
       <view class="header-inner">
@@ -433,6 +433,7 @@ import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 
 const personaStore = usePersonaStore();
+const chatSettingsStore = useChatSettingsStore();
 
 interface CharacterSessionItem extends SessionSummary {
   lastMessage: string;

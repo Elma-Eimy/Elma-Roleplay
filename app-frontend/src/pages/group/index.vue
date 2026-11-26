@@ -1,5 +1,5 @@
 <template>
-  <view class="group-page">
+  <view class="group-page" :class="`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`">
     <AppPageHeader title="群聊故事" eyebrow="GROUP STORIES" subtitle="让不同的角色在同一场景相遇" show-back>
       <template #action><view class="group-action" role="button" aria-label="新建群聊" @tap="create">新建</view></template>
     </AppPageHeader>
@@ -33,9 +33,11 @@ import AppStatusState from "@/components/common/AppStatusState.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import { getAvatarUrl } from "@/api/characters";
 import { USE_MOCK } from "@/api/config";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { useGroupSessionList } from "@/composables/useGroupSessions";
 import type { GroupSessionDetail } from "@/types/groupSessions";
 
+const chatSettingsStore = useChatSettingsStore();
 const state = useGroupSessionList();
 const { groups, loading, error, total, hasMore } = state;
 onShow(state.show); onHide(state.hide); onUnload(state.hide);

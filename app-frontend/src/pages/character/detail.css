@@ -31,11 +31,11 @@
 }
 
 .header.is-scrolled {
-  background-color: rgba(247, 249, 247, 0.92);
+  background-color: var(--app-color-surface-translucent, rgba(247, 249, 247, 0.92));
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
-  box-shadow: 0 8rpx 24rpx rgba(45, 72, 62, 0.05);
+  box-shadow: var(--app-shadow-soft, 0 8rpx 24rpx rgba(45, 72, 62, 0.05));
 }
 
 .header-inner {
@@ -55,11 +55,11 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.78);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.78));
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 8rpx 24rpx rgba(45, 72, 62, 0.1);
+  border: 1px solid var(--app-color-border, rgba(255, 255, 255, 0.78));
+  box-shadow: var(--app-shadow-soft, 0 8rpx 24rpx rgba(45, 72, 62, 0.1));
   transition:
     transform var(--app-motion-fast, 160ms) ease,
     background-color var(--app-motion-fast, 160ms) ease;
@@ -67,13 +67,13 @@
 
 .header.is-scrolled .back-btn,
 .header.is-scrolled .header-btn {
-  background-color: rgba(255, 255, 255, 0.92);
+  background-color: var(--app-color-surface-elevated, rgba(255, 255, 255, 0.92));
   border-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
-  box-shadow: 0 4rpx 14rpx rgba(45, 72, 62, 0.06);
+  box-shadow: var(--app-shadow-soft, 0 4rpx 14rpx rgba(45, 72, 62, 0.06));
 }
 
 .back-btn:active, .header-btn:active {
-  background-color: rgba(255, 255, 255, 0.96);
+  background-color: var(--app-color-surface, rgba(255, 255, 255, 0.96));
   transform: scale(0.94);
 }
 
@@ -131,8 +131,8 @@
   width: 100%;
   height: 640rpx;
   background:
-    radial-gradient(circle at 80% 8%, rgba(139, 184, 220, 0.2), transparent 40%),
-    linear-gradient(180deg, #edf4f0 0%, #f7f9f7 100%);
+    radial-gradient(circle at 80% 8%, var(--app-color-primary-soft, rgba(139, 184, 220, 0.2)), transparent 42%),
+    var(--app-color-background, #f7f9f7);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -171,17 +171,16 @@
   height: 448rpx;
   border-radius: 34rpx;
   overflow: hidden;
-  box-shadow: 0 24rpx 64rpx rgba(45, 72, 62, 0.18);
-  border: 2px solid rgba(255, 255, 255, 0.78);
+  box-shadow: var(--app-shadow-raised, 0 24rpx 64rpx rgba(45, 72, 62, 0.18));
+  border: 2px solid var(--app-color-border-strong, rgba(255, 255, 255, 0.78));
   position: relative;
   z-index: 5;
   transform: translateY(-6rpx);
-  animation: float 7s ease-in-out infinite;
+  transition: transform var(--app-motion-fast, 160ms) ease;
 }
 
-@keyframes float {
-  0%, 100% { transform: translateY(-6rpx); }
-  50% { transform: translateY(-14rpx); }
+.portrait-card-wrapper:active {
+  transform: translateY(-6rpx) scale(0.985);
 }
 
 .portrait-img {
@@ -211,10 +210,10 @@
   align-items: center;
   gap: 8rpx;
   padding: 12rpx 24rpx;
-  background-color: rgba(255, 255, 255, 0.86);
+  background-color: var(--app-color-surface-elevated, rgba(255, 255, 255, 0.86));
   backdrop-filter: blur(12px);
   border-radius: 30rpx;
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  border: 1px solid var(--app-color-border, rgba(255, 255, 255, 0.8));
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
   transition: all 0.2s;
   z-index: 25;
@@ -223,7 +222,7 @@
 
 .change-portrait-btn:active {
   transform: scale(0.95);
-  background-color: #ffffff;
+  background-color: var(--app-color-surface, #ffffff);
 }
 
 .change-portrait-text {
@@ -242,9 +241,9 @@
   display: flex;
   flex-direction: column;
   gap: 13rpx;
-  border: 1px solid rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--app-color-border, rgba(255, 255, 255, 0.78));
   border-radius: var(--app-radius-lg, 36rpx);
-  background-color: rgba(255, 255, 255, 0.88);
+  background-color: var(--app-color-surface-translucent, rgba(255, 255, 255, 0.88));
   box-shadow: var(--app-shadow-raised, 0 20rpx 52rpx rgba(45, 72, 62, 0.12));
   backdrop-filter: blur(20px);
 }
@@ -467,7 +466,7 @@
   left: 0;
   width: 100%;
   padding: 24rpx 36rpx calc(env(safe-area-inset-bottom, 24rpx) + 24rpx);
-  background-color: rgba(247, 249, 247, 0.88);
+  background-color: var(--app-color-surface-translucent, rgba(247, 249, 247, 0.88));
   backdrop-filter: blur(20px);
   border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   box-sizing: border-box;
@@ -506,14 +505,17 @@
 .back-icon {
   width: 44rpx;
   height: 44rpx;
+  filter: var(--app-icon-filter, none);
 }
 .edit-icon, .sync-icon {
   width: 36rpx;
   height: 36rpx;
+  filter: var(--app-icon-filter, none);
 }
 .change-portrait-icon {
   width: 32rpx;
   height: 32rpx;
+  filter: var(--app-icon-filter, none);
 }
 .action-icon {
   width: 40rpx;
@@ -545,10 +547,10 @@
   padding: 6rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: var(--app-radius-md, 24rpx);
-  background-color: rgba(242, 247, 244, 0.92);
+  background-color: var(--app-color-surface-translucent, rgba(242, 247, 244, 0.92));
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 6rpx 18rpx rgba(45, 72, 62, 0.05);
+  box-shadow: var(--app-shadow-soft, 0 6rpx 18rpx rgba(45, 72, 62, 0.05));
 }
 
 .tab-item {
@@ -583,7 +585,7 @@
 .view-mode-toggle-row {
   display: flex;
   margin: 0 36rpx 28rpx 36rpx;
-  background-color: rgba(255, 255, 255, 0.46);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.46));
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 16rpx;
   padding: 4rpx;
@@ -653,7 +655,7 @@
   background:
     radial-gradient(circle at 92% 3%, rgba(112, 174, 155, 0.16), transparent 25%),
     radial-gradient(circle at 4% 28%, rgba(139, 184, 220, 0.12), transparent 24%),
-    rgba(255, 255, 255, 0.68);
+    var(--app-color-surface-soft, rgba(255, 255, 255, 0.68));
 }
 
 .memory-archive-header {
@@ -702,7 +704,7 @@
   flex-shrink: 0;
   border: 1px solid rgba(112, 174, 155, 0.18);
   border-radius: 20rpx;
-  background-color: rgba(255, 255, 255, 0.72);
+  background-color: var(--app-color-surface, rgba(255, 255, 255, 0.72));
 }
 
 .memory-archive-count-number {
@@ -745,8 +747,8 @@
   border: 1px solid rgba(112, 174, 155, 0.24);
   border-radius: 28rpx;
   background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(236, 247, 243, 0.9));
-  box-shadow: 0 18rpx 44rpx rgba(49, 88, 76, 0.09);
+    linear-gradient(135deg, var(--app-color-surface, rgba(255, 255, 255, 0.96)), var(--app-color-surface-muted, rgba(236, 247, 243, 0.9)));
+  box-shadow: var(--app-shadow-soft, 0 18rpx 44rpx rgba(49, 88, 76, 0.09));
 }
 
 .memory-featured-glow {
@@ -923,10 +925,10 @@
   padding: 24rpx;
   flex: 1;
   min-width: 0;
-  border: 1px solid rgba(38, 51, 46, 0.07);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.07));
   border-radius: 22rpx;
-  background-color: rgba(255, 255, 255, 0.74);
-  box-shadow: 0 8rpx 24rpx rgba(38, 51, 46, 0.035);
+  background-color: var(--app-color-surface, rgba(255, 255, 255, 0.74));
+  box-shadow: var(--app-shadow-soft, 0 8rpx 24rpx rgba(38, 51, 46, 0.035));
   transition: transform var(--app-motion-fast, 160ms) ease, border-color var(--app-motion-fast, 160ms) ease;
 }
 
@@ -986,7 +988,8 @@
 .memory-story-open image {
   width: 23rpx;
   height: 23rpx;
-  opacity: 0.58;
+  opacity: 0.65;
+  filter: var(--app-icon-filter, none);
 }
 
 .memory-story-preview {
@@ -1116,8 +1119,8 @@
   position: absolute;
   inset: 44rpx;
   border-radius: 50%;
-  background: linear-gradient(145deg, #ffffff, #dcece6);
-  box-shadow: 0 8rpx 24rpx rgba(45, 72, 62, 0.14);
+  background: linear-gradient(145deg, var(--app-color-surface, #ffffff), var(--app-color-surface-muted, #dcece6));
+  box-shadow: var(--app-shadow-soft, 0 8rpx 24rpx rgba(45, 72, 62, 0.14));
 }
 
 .memory-empty-title {
@@ -1166,20 +1169,20 @@
 
 /* ===== 好感度动态卡片发光样式 (Affection Glow) ===== */
 .branch-card.affection-high {
-  border: 1px solid rgba(241, 201, 141, 0.3);
-  box-shadow: 0 12rpx 36rpx rgba(168, 126, 69, 0.08);
-  background: linear-gradient(to right bottom, #ffffff, rgba(249, 241, 224, 0.4));
+  border: 1px solid rgba(241, 201, 141, 0.34);
+  box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(168, 126, 69, 0.08));
+  background: linear-gradient(to right bottom, var(--app-color-surface, #ffffff), rgba(241, 201, 141, 0.12));
 }
 
 .branch-card.affection-high:active {
-  border-color: rgba(241, 201, 141, 0.46);
-  box-shadow: 0 12rpx 36rpx rgba(168, 126, 69, 0.12);
+  border-color: rgba(241, 201, 141, 0.5);
+  box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(168, 126, 69, 0.12));
 }
 
 .branch-card.affection-low {
-  border: 1px solid rgba(139, 184, 220, 0.26);
-  box-shadow: 0 12rpx 36rpx rgba(93, 131, 161, 0.08);
-  background: linear-gradient(to right bottom, #ffffff, rgba(232, 242, 249, 0.42));
+  border: 1px solid rgba(139, 184, 220, 0.3);
+  box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(93, 131, 161, 0.08));
+  background: linear-gradient(to right bottom, var(--app-color-surface, #ffffff), rgba(139, 184, 220, 0.12));
 }
 
 .branch-card.affection-low:active {

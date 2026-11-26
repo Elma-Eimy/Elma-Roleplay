@@ -43,6 +43,7 @@
 .back-icon {
   width: 34rpx;
   height: 34rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .nav-title {
@@ -109,7 +110,8 @@
 .caret-icon {
   width: 36rpx;
   height: 36rpx;
-  opacity: 0.5;
+  opacity: 0.6;
+  filter: var(--app-icon-filter, none);
 }
 
 .advanced-fields {
@@ -411,6 +413,7 @@
 .action-icon {
   width: 28rpx;
   height: 28rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .action-text {

@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container app-motion-enter" :class="{ 'is-android': isAndroid }">
+  <view class="page-container app-motion-enter" :class="[`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`, { 'is-android': isAndroid }]">
     <!-- 导航栏 -->
     <view class="nav-bar">
       <view class="back-btn" @tap="goBack">
@@ -99,8 +99,10 @@ import { ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { getLorebooks, deleteLorebook, importLorebook } from "@/api/lorebooks";
 import type { LorebookSummary } from "@/api/lorebooks";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import AppStatusState from "@/components/common/AppStatusState.vue";
 
+const chatSettingsStore = useChatSettingsStore();
 const lorebooks = ref<LorebookSummary[]>([]);
 const isLoading = ref(true);
 const loadError = ref(false);
@@ -309,6 +311,7 @@ const onLongPress = (lb: LorebookSummary) => {
 .back-icon {
   width: 34rpx;
   height: 34rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .nav-title {

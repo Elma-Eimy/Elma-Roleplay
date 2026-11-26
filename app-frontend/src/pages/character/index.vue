@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container app-motion-enter">
+  <view class="page-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`">
     <AppSoftGlow />
     <AppPageHeader
       title="角色画册"
@@ -43,27 +43,25 @@
 
         <view v-else-if="filteredCharacters.length > 0" class="character-grid">
           <view
-            v-for="(char, index) in filteredCharacters"
+            v-for="char in filteredCharacters"
             :key="char.id"
             class="character-card"
-            :class="getCardTheme(index)"
             @tap="goToDetail(char)"
             @longpress="onCharacterLongPress(char)"
             @contextmenu.prevent="onCharacterLongPress(char)"
           >
-            <view class="card-background-glow"></view>
             <AvatarImage
               class="character-art"
               :src="getAvatarUrl(char.avatar_path || '')"
             />
-            <view class="card-theme-wash"></view>
             <view class="card-content-gradient"></view>
 
+            <view class="card-label">
+              <view class="card-label-dot"></view>
+              <text class="card-label-text">{{ char.creator ? `by ${char.creator}` : "角色档案" }}</text>
+            </view>
+
             <view class="card-copy">
-              <view class="card-label">
-                <view class="card-label-dot"></view>
-                <text class="card-label-text">{{ char.creator ? `作者 · ${char.creator}` : "角色档案" }}</text>
-              </view>
               <text class="character-name">{{ char.name || "未命名角色" }}</text>
               <text class="character-description">
                 {{ plainCardText(char.description).slice(0, 120) || "这位角色还没有留下介绍。" }}
@@ -141,6 +139,7 @@ import { computed, ref } from "vue";
 import { plainCardText } from "@/utils/characterCard";
 import { onShow } from "@dcloudio/uni-app";
 import { usePersonaStore } from "@/store/personaStore";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import TabBar from "@/components/common/TabBar.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import AppEmptyState from "@/components/common/AppEmptyState.vue";
@@ -151,11 +150,11 @@ import { getAvatarUrl } from "@/api/characters";
 import type { CharacterSummary } from "@/api/characters";
 
 const personaStore = usePersonaStore();
+const chatSettingsStore = useChatSettingsStore();
 const limit = 15;
 const offset = ref(0);
 const hasMore = ref(true);
 const searchQuery = ref("");
-const cardThemes = ["theme-mint", "theme-sky", "theme-warm"];
 
 const filteredCharacters = computed(() => {
   const keyword = searchQuery.value.trim().toLowerCase();
@@ -197,9 +196,6 @@ onShow(() => {
   hasMore.value = true;
   loadNextPage();
 });
-
-const getCardTheme = (index: number) =>
-  cardThemes[index % cardThemes.length];
 
 const goToDetail = (char: CharacterSummary) => {
   uni.navigateTo({
@@ -350,10 +346,10 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   padding: 0 68rpx 0 26rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 22rpx;
-  background-color: rgba(255, 255, 255, 0.86);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.86));
   color: var(--app-color-text-primary, #26332e);
   font-size: 25rpx;
-  box-shadow: 0 6rpx 18rpx rgba(45, 72, 62, 0.04);
+  box-shadow: var(--app-shadow-soft, 0 6rpx 18rpx rgba(45, 72, 62, 0.04));
   box-sizing: border-box;
 }
 
@@ -370,7 +366,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgba(38, 51, 46, 0.07);
+  background-color: var(--app-color-surface-muted, rgba(38, 51, 46, 0.07));
   color: var(--app-color-text-secondary, #64716b);
   font-size: 26rpx;
   line-height: 1;
@@ -384,14 +380,13 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 }
 
 .character-card {
-  --character-glow: rgba(112, 174, 155, 0.22);
   position: relative;
   display: flex;
   height: 438rpx;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.68);
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 34rpx;
-  background-color: var(--app-color-surface, #ffffff);
+  background-color: #1f2e28;
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
   transform: translateZ(0);
   transition:
@@ -399,27 +394,9 @@ const onCharacterLongPress = (char: CharacterSummary) => {
     box-shadow var(--app-motion-fast, 160ms) ease;
 }
 
-.character-card.theme-sky {
-  --character-glow: rgba(139, 184, 220, 0.24);
-}
-
-.character-card.theme-warm {
-  --character-glow: rgba(241, 201, 141, 0.24);
-}
-
 .character-card:active {
-  box-shadow: 0 8rpx 24rpx rgba(45, 72, 62, 0.1);
+  box-shadow: 0 8rpx 24rpx rgba(20, 34, 28, 0.18);
   transform: scale(0.978);
-}
-
-.card-background-glow {
-  position: absolute;
-  top: -90rpx;
-  right: -100rpx;
-  width: 300rpx;
-  height: 300rpx;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--character-glow), transparent 70%);
 }
 
 .character-art {
@@ -427,14 +404,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   inset: 0;
   width: 100%;
   height: 100%;
-  background-color: var(--character-glow);
-}
-
-.card-theme-wash {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 88% 8%, var(--character-glow), transparent 48%);
-  pointer-events: none;
+  background-color: #1f2e28;
 }
 
 .card-content-gradient {
@@ -442,10 +412,9 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0) 34%,
-    rgba(255, 255, 255, 0.18) 48%,
-    rgba(248, 250, 248, 0.9) 72%,
-    rgba(255, 255, 255, 0.99) 100%
+    rgba(15, 27, 24, 0.04) 36%,
+    rgba(15, 27, 24, 0.46) 68%,
+    rgba(15, 27, 24, 0.90) 100%
   );
   pointer-events: none;
 }
@@ -458,25 +427,28 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   z-index: 2;
   display: flex;
   min-width: 0;
-  padding: 66rpx 24rpx 24rpx;
+  padding: 56rpx 24rpx 24rpx;
   flex-direction: column;
 }
 
 .card-label {
+  position: absolute;
+  top: 18rpx;
+  right: 18rpx;
+  z-index: 2;
   display: inline-flex;
-  align-self: flex-start;
-  max-width: 100%;
+  max-width: calc(100% - 36rpx);
   height: 38rpx;
-  padding: 0 12rpx;
+  padding: 0 14rpx;
   align-items: center;
   gap: 8rpx;
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--app-radius-pill, 999rpx);
-  background-color: rgba(255, 255, 255, 0.76);
-  color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: rgba(15, 27, 24, 0.56);
+  color: #edf5f1;
   font-size: 19rpx;
-  font-weight: 650;
-  backdrop-filter: blur(12px);
+  font-weight: 600;
+  backdrop-filter: blur(10px);
 }
 
 .card-label-text {
@@ -489,17 +461,17 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   width: 8rpx;
   height: 8rpx;
   border-radius: 50%;
-  background-color: var(--character-glow);
-  box-shadow: 0 0 0 5rpx var(--character-glow);
+  flex-shrink: 0;
+  background-color: #9ad1bf;
 }
 
 .character-name {
-  margin-top: 12rpx;
   overflow: hidden;
-  color: var(--app-color-text-primary, #26332e);
+  color: #ffffff;
   font-size: 31rpx;
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: -0.3rpx;
+  text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -509,7 +481,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   min-height: 62rpx;
   margin-top: 6rpx;
   overflow: hidden;
-  color: var(--app-color-text-secondary, #7c8983);
+  color: rgba(231, 239, 233, 0.84);
   font-size: 22rpx;
   line-height: 1.42;
   -webkit-box-orient: vertical;
@@ -527,7 +499,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   height: 96rpx;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--app-color-border-strong, rgba(255, 255, 255, 0.35));
   border-radius: 50%;
   background-color: var(--app-color-primary, #70ae9b);
   box-shadow: 0 18rpx 38rpx rgba(79, 142, 124, 0.3);
@@ -576,9 +548,9 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   border-radius: 34rpx;
   background: linear-gradient(
     105deg,
-    rgba(255, 255, 255, 0.56) 12%,
-    rgba(255, 255, 255, 0.98) 34%,
-    rgba(255, 255, 255, 0.56) 58%
+    var(--app-color-skeleton-base, rgba(255, 255, 255, 0.56)) 12%,
+    var(--app-color-skeleton-shine, rgba(255, 255, 255, 0.98)) 34%,
+    var(--app-color-skeleton-base, rgba(255, 255, 255, 0.56)) 58%
   );
   background-size: 220% 100%;
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
