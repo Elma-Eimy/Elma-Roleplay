@@ -26,15 +26,18 @@
   background: linear-gradient(180deg, rgba(10,18,18,.40) 0%, transparent 22%, transparent 72%, rgba(10,18,18,.40) 100%);
 }
 
-.chat-workspace, .chat-conversation {
+.chat-workspace, .chat-conversation, .chat-stage-right {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
+.chat-stage-right { position: relative; z-index: 1; height: 100%; }
 .chat-workspace { position: relative; z-index: 1; }
 .chat-conversation { position: relative; width: 100%; max-width: 900px; margin: 0 auto; }
+.page-container.is-split-stage { flex-direction: row; }
+.page-container.is-split-stage .chat-conversation { max-width: 780px; }
 
 /* 局部语义变量不影响抽屉和编辑弹窗。 */
 .is-immersive :deep(.chat-bubble-wrapper),
@@ -55,6 +58,9 @@
   box-shadow: none;
 }
 .is-immersive :deep(.header-btn) { background: rgba(15,27,24,.26); border-color: rgba(255,255,255,.22); }
+.is-immersive :deep(.header-keepsake-pill) { background: rgba(15,27,24,.46); border-color: rgba(255,255,255,.22); }
+.is-immersive :deep(.header-keepsake-text) { color: #e7efe9; }
+.is-immersive :deep(.header-keepsake-count) { color: #b7cfc4; }
 .is-immersive :deep(.back-icon),
 .is-immersive :deep(.info-icon),
 .is-immersive :deep(.camera-icon),
@@ -109,6 +115,11 @@
 .page-container.font-xl { --chat-font-size: 36rpx; }
 .page-container.spacing-compact { --chat-line-height: 1.5; --chat-user-line-height: 1.44; }
 .page-container.spacing-comfortable { --chat-line-height: 1.78; --chat-user-line-height: 1.62; }
+.page-container.family-serif :deep(.markdown-content),
+.page-container.family-serif :deep(.plain-text),
+.page-container.family-serif :deep(.thought-markdown-content) {
+  font-family: Georgia, "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif;
+}
 
 /* 小说排版：AI 回复去气泡底，左侧细色条；用户消息保留右侧胶囊以区分说话人。 */
 .page-container.style-novel :deep(.chat-bubble-wrapper:not(.is-user) .bubble-content-area) {
@@ -137,7 +148,8 @@
   mask-image: linear-gradient(180deg, transparent 0%, #000 64rpx, #000 100%);
 }
 .page-container.is-portrait-only :deep(.custom-header),
-.page-container.is-portrait-only .chat-workspace {
+.page-container.is-portrait-only .chat-workspace,
+.page-container.is-portrait-only .chat-stage-right {
   opacity: 0;
   pointer-events: none;
 }
@@ -187,6 +199,8 @@
   --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
   --app-color-thought-bg: rgba(22, 31, 28, 0.85);
   --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
+  --app-color-surface-elevated: #19231f;
+  --app-icon-filter: brightness(0) invert(0.88);
   background-color: #141c19;
 }
 .page-container.theme-dark:not(.is-immersive) :deep(.custom-header.is-android) {
@@ -198,6 +212,7 @@
 }
 .page-container.theme-dark:not(.is-immersive) :deep(.back-icon),
 .page-container.theme-dark:not(.is-immersive) :deep(.info-icon),
+.page-container.theme-dark:not(.is-immersive) :deep(.camera-icon),
 .page-container.theme-dark:not(.is-immersive) :deep(.tts-icon),
 .page-container.theme-dark:not(.is-immersive) :deep(.action-bar-icon),
 .page-container.theme-dark:not(.is-immersive) :deep(.send-icon) {
@@ -224,6 +239,8 @@
     --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
     --app-color-thought-bg: rgba(22, 31, 28, 0.85);
     --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
+    --app-color-surface-elevated: #19231f;
+    --app-icon-filter: brightness(0) invert(0.88);
     background-color: #141c19;
   }
   .page-container.theme-system:not(.is-immersive) :deep(.custom-header.is-android) {
@@ -235,6 +252,7 @@
   }
   .page-container.theme-system:not(.is-immersive) :deep(.back-icon),
   .page-container.theme-system:not(.is-immersive) :deep(.info-icon),
+  .page-container.theme-system:not(.is-immersive) :deep(.camera-icon),
   .page-container.theme-system:not(.is-immersive) :deep(.tts-icon),
   .page-container.theme-system:not(.is-immersive) :deep(.action-bar-icon),
   .page-container.theme-system:not(.is-immersive) :deep(.send-icon) {

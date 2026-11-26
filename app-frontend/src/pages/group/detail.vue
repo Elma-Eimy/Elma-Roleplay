@@ -1,20 +1,30 @@
 <template>
   <view class="page-container group-chat-page"
     :style="paletteStyle"
-    :class="[`font-${chatSettingsStore.readingPrefs.fontScale}`, `spacing-${chatSettingsStore.readingPrefs.lineSpacing}`,
-      `style-${chatSettingsStore.readingPrefs.bubbleStyle}`, `theme-${chatSettingsStore.readingPrefs.colorTheme}`,
-      { 'is-immersive': isImmersive, 'is-android': isAndroid, 'is-portrait-only': isImmersive && isPortraitOnly }]">
-    <ChatSceneBackground :src="backgroundUrl" :immersive="isImmersive" :wide="isWideScreen" @unavailable="onBackgroundUnavailable" />
-    <ChatHeader
-      :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
-      :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '') : ''"
-      :is-android="isAndroid" :show-portrait-toggle="isImmersive" @back="backToList" @open-status="openDetails"
-      @toggle-portrait-view="isPortraitOnly = true"
+    :class="[`font-${chatSettingsStore.readingPrefs.fontScale}`, `family-${chatSettingsStore.readingPrefs.fontFamily || 'sans'}`, `spacing-${chatSettingsStore.readingPrefs.lineSpacing}`,
+      `style-${chatSettingsStore.readingPrefs.bubbleStyle}`, `theme-${chatSettingsStore.readingPrefs.colorTheme}`, `app-theme-${chatSettingsStore.readingPrefs.colorTheme}`,
+      { 'is-immersive': isImmersive && !isSplitStage, 'is-split-stage': isSplitStage, 'is-android': isAndroid, 'is-portrait-only': isImmersive && isPortraitOnly }]">
+    <ChatSceneBackground :src="backgroundUrl" :immersive="isImmersive && !isSplitStage" :wide="isWideScreen" @unavailable="onBackgroundUnavailable" />
+    <ChatPortraitStage
+      v-if="isSplitStage"
+      :src="backgroundUrl"
+      :title="backgroundMember?.character.name || group?.title || '群聊故事'"
+      :subtitle="group?.title || ''"
+      can-expand
+      @unavailable="onBackgroundUnavailable"
+      @expand="isPortraitOnly = true"
     />
     <view v-if="isImmersive && isPortraitOnly" class="portrait-only-overlay" @tap="isPortraitOnly = false">
       <view class="portrait-exit-pill"><text class="portrait-exit-text">返回对话</text></view>
     </view>
-    <view class="chat-workspace">
+    <view class="chat-stage-right">
+      <ChatHeader
+        :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
+        :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '') : ''"
+        :is-android="isAndroid" :show-portrait-toggle="isImmersive && !isSplitStage" @back="backToList" @open-status="openDetails"
+        @toggle-portrait-view="isPortraitOnly = true"
+      />
+      <view class="chat-workspace">
       <view class="chat-conversation">
         <ChatScrollShell
           ref="scrollShellRef"
@@ -195,6 +205,7 @@
         </view>
       </view>
     </view>
+    </view>
     <PromptPreviewModal :is-open="promptPreview !== null" :messages="promptPreview?.messages || []" :token-estimate="promptPreview?.token_estimate" @close="promptPreview = null" />
     <GenerationSettingsSheet :is-open="isModelSettingsOpen" @close="isModelSettingsOpen = false" />
     <GroupChatDrawer
@@ -262,6 +273,7 @@
 import { computed, ref, watch } from "vue";
 import { onLoad, onShow, onHide, onUnload, onResize } from "@dcloudio/uni-app";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
+import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
 import ChatBubble from "@/components/chat/ChatBubble.vue";
 import ChatActionBar, { type ChatActionBarItem } from "@/components/chat/ChatActionBar.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
@@ -411,6 +423,7 @@ const failedBackgrounds = ref<string[]>([]);
 const backgroundUrl = computed(() => [backgroundPath.value, backgroundMember.value?.character.avatar_path]
   .filter((path): path is string => !!path).map(getAvatarUrl).find(url => !failedBackgrounds.value.includes(url)) || '');
 const isImmersive = computed(() => backgroundMode.value === 'character' && !!backgroundUrl.value);
+const isSplitStage = computed(() => isImmersive.value && isWideScreen.value && !isPortraitOnly.value);
 const onBackgroundUnavailable = (event: Event) => {
   const target = event.currentTarget as unknown as { dataset?: { source?: string } };
   if (target?.dataset?.source === backgroundUrl.value) failedBackgrounds.value = [...failedBackgrounds.value, backgroundUrl.value];

@@ -107,9 +107,16 @@ test('single chat and group detail share chatTheme.css, ChatScrollShell, ChatBub
   assert.doesNotMatch(groupDetail, /@import\s+["']\.\.\/chat\/chat\.css["']/);
   assert.doesNotMatch(groupDetail, /chatDrawer\.css/);
   assert.match(singlePage, /<SingleChatDrawer\b/);
+  assert.match(singlePage, /<ChatPortraitStage\b/);
+  assert.match(singlePage, /app-theme-/);
+  assert.match(singlePage, /family-/);
+  assert.doesNotMatch(singlePage, /class="story-ribbon"/);
   assert.match(groupDetail, /<ChatScrollShell\b/);
   assert.match(groupDetail, /<ChatBubble\b/);
   assert.match(groupDetail, /<ChatActionBar\b/);
+  assert.match(groupDetail, /<ChatPortraitStage\b/);
+  assert.match(groupDetail, /app-theme-/);
+  assert.match(groupDetail, /family-/);
   assert.match(groupDetail, /<GroupChatDrawer\b/);
   assert.match(groupDetail, /<GroupCandidateModal\b/);
   assert.match(utterances, /<ChatBubble\b/);

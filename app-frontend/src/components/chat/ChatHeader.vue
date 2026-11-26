@@ -37,6 +37,16 @@
 
     <view class="header-right-actions">
       <view
+        v-if="showKeepsake"
+        class="header-keepsake-pill"
+        role="button"
+        aria-label="打开回忆册"
+        @tap="emit('open-keepsake')"
+      >
+        <text class="header-keepsake-text">回忆册</text>
+        <text class="header-keepsake-count">{{ keepsakeCount ? String(keepsakeCount).padStart(2, '0') : '＋' }}</text>
+      </view>
+      <view
         v-if="showPortraitToggle"
         class="header-btn"
         aria-label="查看立绘"
@@ -70,12 +80,15 @@ defineProps<{
   isAndroid: boolean;
   isFaded?: boolean;
   showPortraitToggle?: boolean;
+  showKeepsake?: boolean;
+  keepsakeCount?: number;
 }>();
 
 const emit = defineEmits<{
   (event: "back"): void;
   (event: "open-status"): void;
   (event: "toggle-portrait-view"): void;
+  (event: "open-keepsake"): void;
 }>();
 </script>
 
@@ -105,7 +118,7 @@ const emit = defineEmits<{
 
 .custom-header.is-android {
   backdrop-filter: none;
-  background-color: #f9fbf9;
+  background-color: var(--app-color-surface-elevated, #f9fbf9);
   border-bottom-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
   box-shadow: 0 4rpx 18rpx rgba(45, 72, 62, 0.035);
 }
@@ -139,6 +152,37 @@ const emit = defineEmits<{
   gap: 12rpx;
 }
 
+.header-keepsake-pill {
+  min-height: 58rpx;
+  padding: 0 18rpx;
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  border-radius: 999rpx;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.68));
+  transition:
+    transform var(--app-motion-fast, 160ms) ease,
+    background-color var(--app-motion-fast, 160ms) ease;
+}
+
+.header-keepsake-pill:active {
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  transform: scale(0.95);
+}
+
+.header-keepsake-text {
+  color: var(--app-color-primary-strong, #4f8e7c);
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.header-keepsake-count {
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 20rpx;
+  font-weight: 650;
+}
+
 .right-btn {
   margin-right: -10rpx;
 }
@@ -146,6 +190,7 @@ const emit = defineEmits<{
 .camera-icon {
   width: 36rpx;
   height: 36rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .header-center {

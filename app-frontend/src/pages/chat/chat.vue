@@ -4,29 +4,34 @@
     :style="paletteStyle"
     :class="[
       `font-${chatSettingsStore.readingPrefs.fontScale}`,
+      `family-${chatSettingsStore.readingPrefs.fontFamily || 'sans'}`,
       `spacing-${chatSettingsStore.readingPrefs.lineSpacing}`,
       `style-${chatSettingsStore.readingPrefs.bubbleStyle}`,
       `theme-${chatSettingsStore.readingPrefs.colorTheme}`,
-      { 'is-android': isAndroid, 'is-immersive': isImmersive, 'is-portrait-only': isImmersive && isPortraitOnly },
+      `app-theme-${chatSettingsStore.readingPrefs.colorTheme}`,
+      {
+        'is-android': isAndroid,
+        'is-immersive': isImmersive && !isSplitStage,
+        'is-split-stage': isSplitStage,
+        'is-portrait-only': isImmersive && isPortraitOnly,
+      },
     ]"
   >
-    <ChatSceneBackground :src="characterBackgroundUrl" :immersive="isImmersive" :wide="isWideScreen" @unavailable="onPortraitUnavailable" />
+    <ChatSceneBackground :src="characterBackgroundUrl" :immersive="isImmersive && !isSplitStage" :wide="isWideScreen" @unavailable="onPortraitUnavailable" />
 
     <!-- App 端流式传输通信桥梁 (仅 APP-PLUS 环境下有效) -->
     <!-- #ifdef APP-PLUS -->
     <ChatStreamBridge :request="localStreamRequest" @message="onBridgeMessage" />
     <!-- #endif -->
-    <ChatHeader
-      :character-name="personaStore.characterName"
-      :current-mood="personaStore.currentMood"
+    <ChatPortraitStage
+      v-if="isSplitStage"
+      :src="characterBackgroundUrl"
+      :title="personaStore.characterName || '未选角色'"
+      :subtitle="personaStore.currentMood || '在线'"
       :affection-score="personaStore.currentPersona ? personaStore.affectionScore : undefined"
-      :avatar-url="characterAvatarUrl"
-      :is-android="isAndroid"
-      :is-faded="isHeaderFaded"
-      :show-portrait-toggle="isImmersive"
-      @back="goBack"
-      @open-status="isStatusPanelOpen = true"
-      @toggle-portrait-view="isPortraitOnly = true"
+      can-expand
+      @unavailable="onPortraitUnavailable"
+      @expand="isPortraitOnly = true"
     />
 
     <!-- 立绘独占欣赏模式：隐藏顶部栏与对话区，点击任意处恢复 -->
@@ -40,12 +45,25 @@
       </view>
     </view>
 
+    <view class="chat-stage-right">
+      <ChatHeader
+        :character-name="personaStore.characterName"
+        :current-mood="personaStore.currentMood"
+        :affection-score="personaStore.currentPersona ? personaStore.affectionScore : undefined"
+        :avatar-url="characterAvatarUrl"
+        :is-android="isAndroid"
+        :is-faded="isHeaderFaded"
+        :show-portrait-toggle="isImmersive && !isSplitStage"
+        :show-keepsake="currentSessionId !== null && !isInitLoading"
+        :keepsake-count="keepsakes.length"
+        @back="goBack"
+        @open-status="isStatusPanelOpen = true"
+        @open-keepsake="isKeepsakeOpen = true"
+        @toggle-portrait-view="isPortraitOnly = true"
+      />
+
     <view class="chat-workspace">
       <view class="chat-conversation">
-        <view v-if="currentSessionId !== null && !isInitLoading" class="story-ribbon">
-          <view class="story-ribbon-mark"><view class="story-color-dot"></view><text>此刻，故事仍在继续</text></view>
-          <button class="keepsake-entry" @tap="isKeepsakeOpen = true">回忆册 <text class="keepsake-count">{{ keepsakes.length ? String(keepsakes.length).padStart(2, '0') : '＋' }}</text></button>
-        </view>
         <ChatMessageList
           :messages="chatStore.messages"
           :avatar-url="characterAvatarUrl"
@@ -86,6 +104,7 @@
           @send="onSend"
         />
       </view>
+    </view>
     </view>
 
     <StoryKeepsakeSheet v-if="isKeepsakeOpen" :cards="keepsakes" :character-name="personaStore.characterName"
@@ -187,6 +206,7 @@ import {
   getCompiledPrompt
 } from "@/api/sessions";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
+import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
 import ChatHeader from "@/components/chat/ChatHeader.vue";
 import ChatMessageList from "@/components/chat/ChatMessageList.vue";
 import GenerationSettingsSheet from "@/components/chat/GenerationSettingsSheet.vue";
@@ -690,6 +710,7 @@ const hasPortrait = computed(() =>
 );
 watch(characterBackgroundUrl, () => { portraitLoadFailed.value = false; });
 const isImmersive = computed(() => backgroundMode.value === 'character' && hasPortrait.value);
+const isSplitStage = computed(() => isImmersive.value && isWideScreen.value && !isPortraitOnly.value);
 
 // 沉浸模式下阅读滚动时淡化顶部栏，上滑或回到顶部附近自动恢复；支持一键进入立绘独占模式。
 const isHeaderFaded = ref(false);
