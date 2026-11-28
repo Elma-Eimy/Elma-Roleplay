@@ -68,7 +68,7 @@
             <view class="preview-identity">
               <AvatarImage
                 class="preview-avatar"
-                :src="getAvatarUrl(card.avatar_path || '')"
+                :src="getAvatarUrl(card.avatar_path || '', 'card')"
                 :lazy-load="false"
               />
               <view class="preview-name"

@@ -23,7 +23,7 @@
             role="button"
             @tap="emit('select-member', item.persona_id)"
           >
-            <AvatarImage class="member-chip-avatar" :src="getAvatarUrl(item.character.avatar_path || '')" />
+            <AvatarImage class="member-chip-avatar" :src="getAvatarUrl(item.character.avatar_path || '', 'sm')" />
             <text class="member-chip-name">{{ item.character.name }}</text>
           </view>
         </view>

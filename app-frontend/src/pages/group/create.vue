@@ -20,7 +20,7 @@
           <AppStatusState v-else-if="characterError && !characters.length" kind="error" title="角色读取失败" :description="characterError" action-label="重新加载" @action="reloadCharacters" />
           <AppStatusState v-else-if="!characters.length" kind="empty" title="还没有角色" description="先到角色库创建角色，再回来邀请他们加入。" />
           <view v-for="character in characters" :key="character.id" class="character-option" :class="{ selected: selected(character.id) }" role="checkbox" :aria-checked="selected(character.id)" :aria-disabled="locked" @tap="state.toggleCharacter(character)">
-            <AvatarImage class="group-avatar" :src="getAvatarUrl(character.avatar_path || '')" />
+            <AvatarImage class="group-avatar" :src="getAvatarUrl(character.avatar_path || '', 'sm')" />
             <view class="character-copy"><view class="character-name-row"><text class="group-label">{{ character.name }}</text><text v-if="character.creator" class="character-creator">· {{ character.creator }}</text></view><text class="character-description">{{ character.description || '从角色卡设定开始' }}</text></view>
             <text class="selection-mark">{{ selected(character.id) ? '✓' : '＋' }}</text>
           </view>

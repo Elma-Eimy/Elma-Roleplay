@@ -20,7 +20,7 @@
     <view class="chat-stage-right">
       <ChatHeader
         :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
-        :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '') : ''"
+        :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '', 'sm') : ''"
         :is-android="isAndroid" :show-portrait-toggle="isImmersive && !isSplitStage" @back="backToList" @open-status="openDetails"
         @toggle-portrait-view="isPortraitOnly = true"
       />
@@ -56,7 +56,7 @@
                 :key="'greeting-' + member.persona_id"
                 :message="{ id: -member.persona_id, role: 'assistant', status: 'done', content: member.greeting_content || '' }"
                 :character-name="`${member.character.name} · 开场`"
-                :avatar-url="getAvatarUrl(member.character.avatar_path || '')"
+                :avatar-url="getAvatarUrl(member.character.avatar_path || '', 'sm')"
                 :user-nickname="group.user_nickname"
                 read-only
               />
@@ -103,7 +103,7 @@
                     :key="'wait-' + round.round_id + '-' + member.persona_id"
                     class="waiting-avatar"
                     :class="{ 'is-stacked': mIndex > 0 }"
-                    :src="getAvatarUrl(member.character.avatar_path || '')"
+                    :src="getAvatarUrl(member.character.avatar_path || '', 'sm')"
                   />
                 </view>
                 <view class="waiting-content-area">
@@ -127,7 +127,7 @@
                     :key="'cont-' + round.round_id + '-' + member.persona_id"
                     class="continuation-avatar"
                     :class="{ 'is-stacked': mIndex > 0 }"
-                    :src="getAvatarUrl(member.character.avatar_path || '')"
+                    :src="getAvatarUrl(member.character.avatar_path || '', 'sm')"
                   />
                 </view>
                 <view class="ai-thinking is-compact">
@@ -157,7 +157,7 @@
                     :key="'opt-wait-' + member.persona_id"
                     class="waiting-avatar"
                     :class="{ 'is-stacked': mIndex > 0 }"
-                    :src="getAvatarUrl(member.character.avatar_path || '')"
+                    :src="getAvatarUrl(member.character.avatar_path || '', 'sm')"
                   />
                 </view>
                 <view class="waiting-content-area">
@@ -421,7 +421,7 @@ const backgroundPath = computed(() => {
 });
 const failedBackgrounds = ref<string[]>([]);
 const backgroundUrl = computed(() => [backgroundPath.value, backgroundMember.value?.character.avatar_path]
-  .filter((path): path is string => !!path).map(getAvatarUrl).find(url => !failedBackgrounds.value.includes(url)) || '');
+  .filter((path): path is string => !!path).map(path => getAvatarUrl(path)).find(url => !failedBackgrounds.value.includes(url)) || '');
 const isImmersive = computed(() => backgroundMode.value === 'character' && !!backgroundUrl.value);
 const isSplitStage = computed(() => isImmersive.value && isWideScreen.value && !isPortraitOnly.value);
 const onBackgroundUnavailable = (event: Event) => {

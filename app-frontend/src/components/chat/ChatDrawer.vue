@@ -27,7 +27,7 @@
           >
             <AvatarImage
               class="char-card-avatar"
-              :src="getAvatarUrl(drawerCharacter?.avatar_path || '')"
+              :src="getAvatarUrl(drawerCharacter?.avatar_path || '', 'sm')"
               :lazy-load="false"
             />
           </button>
@@ -120,7 +120,7 @@
                   <view class="background-mode-preview preview-character">
                     <AvatarImage
                       class="background-mode-avatar"
-                      :src="backgroundAvatarUrl || getAvatarUrl(drawerCharacter?.avatar_path || '')"
+                      :src="backgroundAvatarUrl || getAvatarUrl(drawerCharacter?.avatar_path || '', 'card')"
                       :lazy-load="false"
                     />
                   </view>

@@ -13,7 +13,7 @@
           <view class="group-row"><text class="group-caption">共 {{ total }} 个群聊</text><view class="group-action" role="button" :aria-disabled="loading" @tap="refresh">刷新</view></view>
           <view v-for="group in groups" :key="group.session_id" class="group-card" role="button" :aria-label="`查看${group.title}`" @tap="open(group.session_id)">
             <text class="group-heading">{{ group.title }}</text>
-            <view class="group-avatars"><AvatarImage v-for="member in group.members" :key="member.persona_id" class="group-avatar" :src="getAvatarUrl(member.character.avatar_path || '')" /></view>
+            <view class="group-avatars"><AvatarImage v-for="member in group.members" :key="member.persona_id" class="group-avatar" :src="getAvatarUrl(member.character.avatar_path || '', 'sm')" /></view>
             <text class="group-copy">{{ memberNames(group) }}</text>
             <view class="group-row"><text class="group-copy">{{ group.shared_setting || '未填写共同设定' }}</text><text class="group-caption">查看 ›</text></view>
           </view>

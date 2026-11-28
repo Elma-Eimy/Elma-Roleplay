@@ -71,7 +71,7 @@
           :class="{ selected: selection?.portrait_id === portrait.id }"
         >
           <button class="portrait-preview" :aria-label="`预览${portrait.name}`" @tap="preview(portrait)">
-            <AvatarImage class="portrait-image" :src="getAvatarUrl(portrait.image_path)" mode="aspectFit" />
+            <AvatarImage class="portrait-image" :src="getAvatarUrl(portrait.image_path, 'card')" mode="aspectFit" />
             <view v-if="selection?.portrait_id === portrait.id" class="portrait-active-pill">
               <text class="portrait-active-pill-text">使用中</text>
             </view>

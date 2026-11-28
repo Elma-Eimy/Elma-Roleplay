@@ -697,7 +697,7 @@ const onRetryFailed = (message: ChatMessage) => {
 };
 
 const characterAvatarUrl = computed(() =>
-  getAvatarUrl(personaStore.activeCharacter?.avatar_path || "")
+  getAvatarUrl(personaStore.activeCharacter?.avatar_path || "", "sm")
 );
 const characterBackgroundUrl = computed(() =>
   getAvatarUrl(portraitSelection.value?.image_path || personaStore.activeCharacter?.avatar_path || "")

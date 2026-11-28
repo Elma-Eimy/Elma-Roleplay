@@ -35,5 +35,6 @@ const shouldShowSpeaker = (index: number) =>
 const memberAvatar = (id: number) => getAvatarUrl(
   props.portraits?.find(row => row.persona_id === id)?.image_path
     || props.members.find(member => member.persona_id === id)?.character.avatar_path || "",
+  "sm",
 );
 </script>

@@ -84,7 +84,7 @@
           :class="{ selected: selectedPortraitId === portrait.id }"
         >
           <view class="portrait-preview">
-            <AvatarImage class="portrait-image" :src="getAvatarUrl(portrait.image_path)" mode="aspectFit" />
+            <AvatarImage class="portrait-image" :src="getAvatarUrl(portrait.image_path, 'card')" mode="aspectFit" />
             <view v-if="selectedPortraitId === portrait.id" class="portrait-active-pill">
               <text class="portrait-active-pill-text">使用中</text>
             </view>
