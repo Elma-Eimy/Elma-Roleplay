@@ -92,3 +92,38 @@ class ModelSettingsApiTests(unittest.TestCase):
         response = self.client.put("/utils/settings", json={"chat_thinking_mode": "disabled", "reasoning_mode": True})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(settings.config, before)
+
+    def test_group_director_model_settings_roundtrip_clear_and_validation(self):
+        initial = self.client.get("/utils/settings").json()
+        self.assertEqual(initial["group_director_model"], "")
+        self.assertEqual(initial["group_director_thinking_mode"], "inherit")
+        self.assertIsNone(initial["group_director_reasoning_effort"])
+
+        updated = self.client.put("/utils/settings", json={
+            "model_profiles": [{"id": "dir-toggle", "adapter": "compatible", "thinking": "toggle", "efforts": ["low", "high"]}],
+            "group_director_model": "  dir-toggle  ",
+            "group_director_thinking_mode": "enabled",
+            "group_director_reasoning_effort": "low",
+        })
+        self.assertEqual(updated.status_code, 200, updated.text)
+        fetched = self.client.get("/utils/settings").json()
+        self.assertEqual(fetched["group_director_model"], "dir-toggle")
+        self.assertEqual(fetched["group_director_thinking_mode"], "enabled")
+        self.assertEqual(fetched["group_director_reasoning_effort"], "low")
+
+        cleared = self.client.put("/utils/settings", json={
+            "group_director_model": "   ",
+            "group_director_thinking_mode": "inherit",
+            "group_director_reasoning_effort": None,
+        })
+        self.assertEqual(cleared.status_code, 200, cleared.text)
+        fetched_cleared = self.client.get("/utils/settings").json()
+        self.assertEqual(fetched_cleared["group_director_model"], "")
+        self.assertEqual(fetched_cleared["group_director_thinking_mode"], "inherit")
+        self.assertIsNone(fetched_cleared["group_director_reasoning_effort"])
+
+        invalid = self.client.put("/utils/settings", json={
+            "group_director_model": "o3-mini",
+            "group_director_thinking_mode": "disabled",
+        })
+        self.assertEqual(invalid.status_code, 400)

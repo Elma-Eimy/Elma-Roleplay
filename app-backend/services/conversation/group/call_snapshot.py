@@ -33,6 +33,7 @@ class GroupCallSnapshot:
     shared_chat: bool = False
     reply_target: bool = False
     director_ending: bool = False
+    independent_director: bool = False
 
     def member_parameters(self, persona_id):
         for pid, parameters in self.members:
@@ -118,6 +119,10 @@ def persist_group_calls(snapshot, max_steps, member_ids):
         raise error('导演结束策略只能用于共同群聊')
     if snapshot.director_ending:
         value['director_ending'] = True
+    if type(snapshot.independent_director) is not bool or snapshot.independent_director and not snapshot.shared_chat:
+        raise error('独立导演模型只能用于共同群聊')
+    if snapshot.independent_director:
+        value['independent_director'] = True
     if type(snapshot.reply_target) is not bool or snapshot.reply_target and not snapshot.shared_chat:
         raise error('明确回应对象只能用于共同群聊')
     if snapshot.reply_target:
@@ -150,20 +155,23 @@ def persist_group_calls(snapshot, max_steps, member_ids):
 def validate_group_call_selection(encoded, *, model, thinking_mode, reasoning_effort):
     """首次接受前核对请求与所有调用参数；继承值取冻结结果。"""
     value = json.loads(encoded)
-    director = value["director"]
-    capability = model_capability(director["model"])
-    thinking = director.get("extra_body", {}).get("thinking", {}).get("type")
+    reference = value["members"][0]["parameters"] if value.get("independent_director") else value["director"]
+    capability = model_capability(reference["model"])
+    thinking = reference.get("extra_body", {}).get("thinking", {}).get("type")
     frozen_thinking = (thinking == "enabled" if thinking is not None else
-                       director.get("reasoning_effort") not in (None, "none") or capability["thinking"] == "always")
-    config = SimpleNamespace(LLM_DEFAULT_CHAT_MODEL=director["model"],
+                       reference.get("reasoning_effort") not in (None, "none") or capability["thinking"] == "always")
+    config = SimpleNamespace(LLM_DEFAULT_CHAT_MODEL=reference["model"],
         LLM_MODEL_PROFILES=copy.deepcopy(settings.LLM_MODEL_PROFILES),
-        LLM_CHAT_THINKING_MODE="enabled" if frozen_thinking else "disabled", LLM_REASONING_EFFORT=director.get("reasoning_effort"))
+        LLM_CHAT_THINKING_MODE="enabled" if frozen_thinking else "disabled", LLM_REASONING_EFFORT=reference.get("reasoning_effort"))
     try:
         selection = resolve_selection(model, thinking_mode, effort=reasoning_effort, config=config)
     except ValueError as exc:
         raise guards.GroupSessionValidationError(str(exc)) from None
     controls = generation_controls(selection, config=config)
-    for parameters in (director, *(member["parameters"] for member in value["members"])):
+    targets = tuple(member["parameters"] for member in value["members"])
+    if not value.get("independent_director"):
+        targets = (value["director"], *targets)
+    for parameters in targets:
         if (parameters["model"] != selection.model
                 or parameters.get("reasoning_effort") != controls.get("reasoning_effort")
                 or parameters.get("extra_body", {}).get("thinking") != controls.get("extra_body", {}).get("thinking")):
@@ -177,7 +185,12 @@ def restore_group_calls(candidate, member_ids):
         limit = value.get("group_card_limit", 0)
         if type(limit) is not int or limit < 0:
             raise ValueError
-        if (candidate.protocol_version != 2 or set(value) - {"director_ending", "reply_target", "shared_chat", "turn_policy", "inherited_recall", "group_card_limit", "output_attempts", "fact_recall", "experience_guard", "review_reasoning_effort"} != {
+        allowed_optional = {
+            "independent_director", "director_ending", "reply_target", "shared_chat", "turn_policy",
+            "inherited_recall", "group_card_limit", "output_attempts", "fact_recall",
+            "experience_guard", "review_reasoning_effort",
+        }
+        if (candidate.protocol_version != 2 or set(value) - allowed_optional != {
                 "policy_version", "max_steps", "history_limit", "call_timeout", "director", "members"}
                 or value["policy_version"] != 2):
             raise ValueError
@@ -186,18 +199,53 @@ def restore_group_calls(candidate, member_ids):
         snapshot = GroupCallSnapshot(json.dumps(value["director"]),
             tuple((member["persona_id"], json.dumps(member["parameters"])) for member in value["members"]),
             value["history_limit"], value["call_timeout"], GroupModelConnection(settings.CHAT_BASE_URL, settings.CHAT_API_KEY),
-            value.get("turn_policy", 0), value.get("inherited_recall", False), value.get("output_attempts", 1), value.get("fact_recall", False), value.get("experience_guard", False), value.get('review_reasoning_effort'), value.get('shared_chat', False), value.get('reply_target', False), value.get('director_ending', False))
+            value.get("turn_policy", 0), value.get("inherited_recall", False), value.get("output_attempts", 1),
+            value.get("fact_recall", False), value.get("experience_guard", False), value.get('review_reasoning_effort'),
+            value.get('shared_chat', False), value.get('reply_target', False), value.get('director_ending', False),
+            value.get('independent_director', False))
         _, fingerprint = persist_group_calls(snapshot, value["max_steps"], member_ids)
         def selection(parameters):
             return (parameters["model"], parameters.get("reasoning_effort"),
                     parameters.get("extra_body", {}).get("thinking"))
-        if any(selection(member["parameters"]) != selection(value["director"]) for member in value["members"]):
+        member_selections = [selection(member["parameters"]) for member in value["members"]]
+        if not member_selections or any(item != member_selections[0] for item in member_selections[1:]):
+            raise ValueError
+        if not value.get("independent_director") and member_selections[0] != selection(value["director"]):
             raise ValueError
         if fingerprint != candidate.provider_fingerprint:
             raise ValueError
         return snapshot, value["max_steps"]
     except (ValueError, TypeError, KeyError, AttributeError):
         raise guards.GroupSessionValidationError("原调用参数缺失、损坏或提供方已变化，请整轮重生成") from None
+
+
+def _resolve_director_selection(selection, config):
+    dir_model = (getattr(config, "LLM_GROUP_DIRECTOR_MODEL", "") or "").strip()
+    dir_mode = getattr(config, "LLM_GROUP_DIRECTOR_THINKING_MODE", "inherit") or "inherit"
+    dir_effort = getattr(config, "LLM_GROUP_DIRECTOR_REASONING_EFFORT", None)
+    if not dir_model and dir_mode == "inherit" and dir_effort is None:
+        return selection, False
+    target_model = dir_model or selection.model
+    capability = model_capability(target_model, config)
+    if dir_mode == "inherit":
+        if capability["thinking"] == "toggle":
+            target_mode = "enabled" if selection.thinking else "disabled"
+        else:
+            target_mode = None
+    else:
+        target_mode = dir_mode
+    if dir_effort is not None:
+        target_effort = dir_effort
+    elif dir_mode == "inherit":
+        target_effort = selection.effort
+        if capability["efforts"] and target_effort not in capability["efforts"]:
+            if not (capability["adapter"] == "deepseek" and target_effort in ("minimal", "medium", "xhigh", "ultra")):
+                target_effort = None
+    else:
+        target_effort = None
+    director_selection = resolve_selection(model=target_model, thinking_mode=target_mode,
+                                           effort=target_effort, config=config)
+    return director_selection, director_selection != selection
 
 
 @group_session_operation
@@ -209,24 +257,27 @@ def capture_group_calls(session_id, db, *, model=None, thinking_mode=None, reaso
     # 只复制模型参数，不复制或序列化连接凭据。
     names = ("LLM_DEFAULT_CHAT_MODEL", "LLM_MODEL_PROFILES",
              "LLM_CHAT_THINKING_MODE", "LLM_REASONING_EFFORT", "LLM_TEMPERATURE", "LLM_TOP_P", "LLM_PRESENCE_PENALTY",
-             "LLM_FREQUENCY_PENALTY", "LLM_REPETITION_PENALTY", "LLM_MAX_TOKENS", "LLM_TIMEOUT", "APP_CONTEXT_HISTORY_LIMIT")
+             "LLM_FREQUENCY_PENALTY", "LLM_REPETITION_PENALTY", "LLM_MAX_TOKENS", "LLM_TIMEOUT", "APP_CONTEXT_HISTORY_LIMIT",
+             "LLM_GROUP_DIRECTOR_MODEL", "LLM_GROUP_DIRECTOR_THINKING_MODE", "LLM_GROUP_DIRECTOR_REASONING_EFFORT")
     state = vars(settings.snapshot())
     config = SimpleNamespace(**{name: copy.deepcopy(state[name]) for name in names})
     connection = GroupModelConnection(state["CHAT_BASE_URL"], state["CHAT_API_KEY"])
     selection = resolve_selection(model, thinking_mode, effort=reasoning_effort, config=config)
-    def parameters(character=None):
+    director_selection, independent_director = _resolve_director_selection(selection, config)
+    def parameters(character=None, override_selection=None):
+        active_selection = override_selection or selection
         ext = character.extensions if character is not None else None
         try:
             ext = json.loads(ext) if isinstance(ext, str) else ext
         except (ValueError, TypeError):
             ext = None
         ext = ext if isinstance(ext, dict) else {}
-        controls = generation_controls(selection, temperature=ext.get("temperature", config.LLM_TEMPERATURE),
+        controls = generation_controls(active_selection, temperature=ext.get("temperature", config.LLM_TEMPERATURE),
             top_p=ext.get("top_p", config.LLM_TOP_P), presence_penalty=ext.get("presence_penalty", config.LLM_PRESENCE_PENALTY),
             frequency_penalty=ext.get("frequency_penalty", config.LLM_FREQUENCY_PENALTY),
             repetition_penalty=ext.get("repetition_penalty", config.LLM_REPETITION_PENALTY), config=config)
         output_limit = config.LLM_MAX_TOKENS
-        return json.dumps({"model": selection.model, "max_tokens": output_limit, **controls,
+        return json.dumps({"model": active_selection.model, "max_tokens": output_limit, **controls,
             **({"response_format": {"type": "json_object"}} if character is None and settings.LLM_GROUP_JSON_MODE else {})}, ensure_ascii=False)
     db.rollback()
     db.expire_all()
@@ -235,8 +286,10 @@ def capture_group_calls(session_id, db, *, model=None, thinking_mode=None, reaso
         guards.require_group(session_id, db)
         members = tuple((member.id, parameters(member.character)) for member in db.query(SessionPersona)
                         .filter_by(session_id=session_id).order_by(SessionPersona.member_slot).all())
-        return GroupCallSnapshot(parameters(), members, min(500, max(1, config.APP_CONTEXT_HISTORY_LIMIT)), float(config.LLM_TIMEOUT),
-                                 connection, inherited_recall=True, fact_recall=True, shared_chat=True, reply_target=True, director_ending=True)
+        return GroupCallSnapshot(parameters(override_selection=director_selection), members,
+                                 min(500, max(1, config.APP_CONTEXT_HISTORY_LIMIT)), float(config.LLM_TIMEOUT),
+                                 connection, inherited_recall=True, fact_recall=True, shared_chat=True,
+                                 reply_target=True, director_ending=True, independent_director=independent_director)
     finally:
         db.rollback()
 

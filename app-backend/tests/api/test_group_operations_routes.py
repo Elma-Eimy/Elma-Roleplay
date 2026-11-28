@@ -350,3 +350,40 @@ class GroupOperationRoutesTests(unittest.TestCase):
                 self.assertEqual(422, response.status_code, response.text)
         self.db.expire_all()
         self.assertEqual(1, self.db.query(Session).filter_by(kind="group").count())
+
+    def test_cancel_operation_route_interrupts_active_worker_and_validates_targets(self):
+        import threading
+        entered = threading.Event()
+        with patch("routers.group_sessions.submit_group_operation") as patched:
+            async def paused_dispatch(session_id, request_id, kind, revision, db, **options):
+                from services.conversation.group import history_service as history
+                with self.sessions() as read:
+                    ids = tuple(sorted(history._members(session_id, read)))
+                model = models.Model(ids, steps=2, user=options.get("user_content", "hello"))
+                release = asyncio.Event()
+                async def slow(stage, parameters):
+                    if stage == "next_action" and model.saved >= 1:
+                        entered.set()
+                        await release.wait()
+                    return await model(stage, parameters)
+                return await background.submit_group_operation(session_id, request_id, kind, revision, db, call_model=slow, **options)
+
+            patched.side_effect = paused_dispatch
+            body, receipt = self.send()
+            self.assertTrue(entered.wait(timeout=3.0))
+            op_id = receipt["operation_id"]
+            cancelled = self.client.post(f"/group-sessions/{self.sid}/operations/{op_id}/cancel")
+            self.assertEqual(200, cancelled.status_code, cancelled.text)
+            payload = cancelled.json()
+            self.assertTrue(payload["cancel_requested"])
+            self.assertEqual("failed", payload["status"])
+            self.assertEqual("cancelled", payload["error_code"])
+
+        self.assertEqual(404, self.client.post(f"/group-sessions/{self.sid}/operations/999999/cancel").status_code)
+        self.assertEqual(409, self.client.post("/group-sessions/10/operations/1/cancel").status_code)
+        old_owner = self.app.state.group_runtime_owner
+        self.app.state.group_runtime_owner = None
+        try:
+            self.assertEqual(503, self.client.post(f"/group-sessions/{self.sid}/operations/1/cancel").status_code)
+        finally:
+            self.app.state.group_runtime_owner = old_owner

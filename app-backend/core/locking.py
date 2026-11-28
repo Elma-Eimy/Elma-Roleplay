@@ -34,6 +34,7 @@ class GroupRuntimeOwner:
         self.accepting = True
         self.tasks = set()
         self.executions = {}
+        self.operation_tasks = {}
 
 
 class _GroupExecution:

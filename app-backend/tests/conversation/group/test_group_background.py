@@ -522,3 +522,82 @@ class GroupBackgroundTests(GroupBackgroundFixture, unittest.TestCase):
             self.assertEqual(1, self.db.query(GroupDirectorStep).filter_by(candidate_id=candidate.id).count())
         with group_runtime(self.engine) as owner:
             asyncio.run(scenario(owner))
+
+    def test_independent_director_snapshot_captures_validates_and_restores_separate_model(self):
+        from core.config import settings
+        from services.conversation.group.call_snapshot import (
+            capture_group_calls,
+            persist_group_calls,
+            restore_group_calls,
+            validate_group_call_selection,
+        )
+        sid, ids = self.group()
+        profiles = [{"id": "dir-custom", "adapter": "compatible", "thinking": "toggle", "efforts": ["low", "high"]}]
+        with patch.object(settings, "LLM_MODEL_PROFILES", profiles), \
+             patch.object(settings, "LLM_GROUP_DIRECTOR_MODEL", "dir-custom"), \
+             patch.object(settings, "LLM_GROUP_DIRECTOR_THINKING_MODE", "disabled"), \
+             patch.object(settings, "LLM_GROUP_DIRECTOR_REASONING_EFFORT", None):
+            snapshot = capture_group_calls(sid, self.db, model="fixture")
+            self.assertTrue(snapshot.independent_director)
+            self.assertEqual("dir-custom", json.loads(snapshot.director_json)["model"])
+            for _, member_json in snapshot.members:
+                self.assertEqual("fixture", json.loads(member_json)["model"])
+            encoded, _ = persist_group_calls(snapshot, 6, set(ids))
+            validate_group_call_selection(encoded, model="fixture", thinking_mode=None, reasoning_effort=None)
+            with self.assertRaises(Exception):
+                validate_group_call_selection(encoded, model="ordinary-model", thinking_mode=None, reasoning_effort=None)
+
+            async def scenario(owner):
+                model = Model(ids, steps=1)
+                seen, revision = self.observed(sid)
+                receipt = await background.submit_group_operation(
+                    sid, str(uuid4()), "send", revision, self.db, runtime=owner, call_model=model,
+                    **seen, user_content="hello", model="fixture",
+                )
+                await self.drain(owner)
+                candidate = self.candidate(receipt)
+                restored, max_steps = restore_group_calls(candidate, set(ids))
+                self.assertTrue(restored.independent_director)
+                self.assertEqual("dir-custom", json.loads(restored.director_json)["model"])
+                self.assertEqual(4, max_steps)
+                director_calls = [params["model"] for stage, params in model.calls if stage == "next_action"]
+                role_calls = [params["model"] for stage, params in model.calls if stage == "role_generation"]
+                self.assertTrue(director_calls and all(name == "dir-custom" for name in director_calls))
+                self.assertTrue(role_calls and all(name == "fixture" for name in role_calls))
+
+            with group_runtime(self.engine) as owner:
+                asyncio.run(scenario(owner))
+
+    def test_cancel_group_operation_stops_worker_releases_lock_and_preserves_prefix(self):
+        sid, ids = self.group()
+
+        async def scenario(owner):
+            entered, release = asyncio.Event(), asyncio.Event()
+            model = Model(ids, steps=2)
+
+            async def interruptible(stage, parameters):
+                if stage == "next_action" and model.saved >= 1:
+                    entered.set()
+                    await release.wait()
+                return await model(stage, parameters)
+
+            receipt = await self.submit(sid, owner, interruptible, max_steps=3)
+            await entered.wait()
+            cancelled = await background.cancel_group_operation(sid, receipt["operation_id"], self.db, runtime=owner)
+            self.assertTrue(cancelled["cancel_requested"])
+            self.assertEqual("failed", cancelled["status"])
+            self.assertEqual("cancelled", cancelled["error_code"])
+            await self.drain(owner)
+            self.assertFalse(is_session_locked(sid))
+            candidate = self.candidate(receipt)
+            self.assertEqual("failed", candidate.status)
+            self.assertEqual("cancelled", candidate.error_code)
+            self.assertEqual(1, self.db.query(GroupContentItem).filter_by(candidate_id=candidate.id, kind="utterance").count())
+            self.assertTrue(cancelled["candidate"]["can_resume"])
+
+            again = await background.cancel_group_operation(sid, receipt["operation_id"], self.db, runtime=owner)
+            self.assertFalse(again["cancel_requested"])
+            self.assertEqual("cancelled", again["error_code"])
+
+        with group_runtime(self.engine) as owner:
+            asyncio.run(scenario(owner))

@@ -22,6 +22,9 @@ CONFIG_SCHEMA = {
         "tts_preprocess_model": {"type": str, "default": "", "dynamic": True, "attr": "LLM_TTS_PREPROCESS_MODEL"},
         "tts_thinking_mode": {"type": str, "default": "disabled", "dynamic": True, "attr": "LLM_TTS_THINKING_MODE"},
         "tts_reasoning_effort": {"type": str, "default": "high", "dynamic": True, "attr": "LLM_TTS_REASONING_EFFORT", "allow_none": True},
+        "group_director_model": {"type": str, "default": "", "dynamic": True, "attr": "LLM_GROUP_DIRECTOR_MODEL"},
+        "group_director_thinking_mode": {"type": str, "default": "inherit", "dynamic": True, "attr": "LLM_GROUP_DIRECTOR_THINKING_MODE"},
+        "group_director_reasoning_effort": {"type": str, "default": None, "dynamic": True, "attr": "LLM_GROUP_DIRECTOR_REASONING_EFFORT", "allow_none": True},
         # 旧客户端 use_reasoning=True 使用的模型槽
         "chat_model": {"type": str, "default": "gpt-3.5-turbo", "dynamic": False, "attr": "CHAT_MODEL_REASONING", "legacy_model": True},
         # 旧客户端 use_reasoning=False 使用的模型槽，同时作为旧配置 TTS 初始值
