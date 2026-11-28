@@ -1,6 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { getBaseUrl, USE_MOCK } from "@/api/config";
-import { getGroupRounds, getGroupRequest, getGroupCandidates, getGroupCandidate,
+import { getGroupRounds, getGroupRequest, cancelGroupOperation, getGroupCandidates, getGroupCandidate,
   sendGroupRound, regenerateGroupRound, resumeGroupRound, selectGroupCandidate, discardGroupRound } from "@/api/groupSessions";
 import type { GroupRound, GroupCurrentState, GroupCandidateSummary, GetGroupCandidateResponse,
   GroupOperationKind, GroupObservedCommand, GroupRoundCommand, GroupAcceptedOperation, GetGroupRoundsResponse, GroupGenerationOptions } from "@/types/groupSessions";
@@ -18,6 +18,21 @@ function historyStamp(state: GroupCurrentState | undefined | null): string {
   const latest = state?.latest;
   return JSON.stringify([state?.group_revision, latest?.round_id, latest?.candidate_id,
     latest?.candidate_revision, latest?.confirmed]);
+}
+
+function roundSyncStamp(state: GroupCurrentState | undefined | null): string {
+  const latest = state?.latest;
+  const active = state?.active_operation;
+  return JSON.stringify([
+    state?.group_revision ?? null,
+    latest?.round_id ?? null,
+    latest?.candidate_id ?? null,
+    latest?.candidate_revision ?? null,
+    latest?.confirmed ?? null,
+    active?.operation_id ?? null,
+    active?.revision ?? null,
+    active?.status ?? null,
+  ]);
 }
 
 function errorMessage(cause: unknown): string {
@@ -48,7 +63,8 @@ export function useGroupRoundFlow(context: Context) {
   const canGenerate = ref(false), draft = ref("");
   const storageReady = ref(true);
   const visibleHistoryStamp = ref<string | null>(null);
-  const submitting = ref(false), recovering = ref(false), operationError = ref(""), notice = ref("");
+  const lastSyncedRoundStamp = ref<string | null>(null);
+  const submitting = ref(false), recovering = ref(false), cancelling = ref(false), operationError = ref(""), notice = ref("");
   const pending = ref<PendingRequest | null>(null);
   const candidates = ref<GroupCandidateSummary[]>([]);
   const candidateRoundId = ref<number | null>(null), loadingCandidates = ref(false), candidatesError = ref("");
@@ -71,6 +87,11 @@ export function useGroupRoundFlow(context: Context) {
   const canSend = computed(() => !locked.value && canGenerate.value && !!current.value?.capabilities.can_send);
   const canRegenerate = computed(() => !locked.value && canGenerate.value && !!current.value?.capabilities.can_regenerate);
   const canDiscard = computed(() => !locked.value && !!current.value?.capabilities.can_discard);
+  const canCancel = computed(() => {
+    const active = current.value?.active_operation;
+    return !USE_MOCK && !cancelling.value && !context.blocked() && !!active
+      && (active.status === "queued" || active.status === "running");
+  });
 
   function invalidateAdoptedState() {
     adoptedStateVersion++; adoptedState.value = null;
@@ -138,7 +159,7 @@ export function useGroupRoundFlow(context: Context) {
     epoch++; historyVersion++; candidateVersion++; previewVersion++; clearTimer();
     readingRounds = false;
     loadingRounds.value = loadingCandidates.value = loadingPreview.value = false;
-    submitting.value = recovering.value = false;
+    submitting.value = recovering.value = cancelling.value = false;
     submittingKind.value = null;
     if (!pending.value) {
       submittedContent.value = null;
@@ -146,6 +167,7 @@ export function useGroupRoundFlow(context: Context) {
     }
     current.value = null; canGenerate.value = false;
     visibleHistoryStamp.value = null;
+    lastSyncedRoundStamp.value = null;
     candidateRoundId.value = null; candidates.value = []; candidateOffset = 0; hasMoreCandidates.value = false;
     preview.value = null; candidatesError.value = previewError.value = "";
   }
@@ -154,7 +176,7 @@ export function useGroupRoundFlow(context: Context) {
     candidates.value = []; candidateRoundId.value = null; candidateOffset = 0; hasMoreCandidates.value = false;
     preview.value = null; candidatesError.value = previewError.value = "";
     draft.value = ""; submittingKind.value = null; submittedContent.value = null; submittedBaseRoundId.value = null;
-    storageReady.value = true; pending.value = null; operationError.value = notice.value = "";
+    storageReady.value = true; pending.value = null; cancelling.value = false; operationError.value = notice.value = "";
   }
   function schedule() {
     clearTimer();
@@ -174,7 +196,10 @@ export function useGroupRoundFlow(context: Context) {
       if (!observe(page.current, page.can_generate)) { roundsError.value = "读取到较早状态，请重新查询。"; return false; }
       const rows = more ? [...rounds.value, ...page.rounds] : page.rounds;
       rounds.value = rows.filter((row, index) => rows.findIndex(item => item.round_id === row.round_id) === index);
-      if (!more) visibleHistoryStamp.value = historyStamp(page.current);
+      if (!more) {
+        visibleHistoryStamp.value = historyStamp(page.current);
+        lastSyncedRoundStamp.value = roundSyncStamp(page.current);
+      }
       roundOffset = page.offset + page.rounds.length; hasMoreRounds.value = page.has_more && page.rounds.length > 0;
       if (!fromRecovery) {
         restore();
@@ -261,12 +286,15 @@ export function useGroupRoundFlow(context: Context) {
       observe(result.current, result.can_generate);
       if (request.kind === "send" && submittedContent.value !== null && draft.value === submittedContent.value) draft.value = "";
       const terminal = result.status === "succeeded" || result.status === "failed";
-      if (!await refreshViews(valid)) return;
+      const nextStamp = roundSyncStamp(result.current);
+      const needsRefresh = terminal || visibleHistoryStamp.value === null || lastSyncedRoundStamp.value !== nextStamp;
+      if (needsRefresh && !await refreshViews(valid)) return;
       if (terminal) {
         remember(null);
         submittedContent.value = null;
         submittedBaseRoundId.value = null;
         notice.value = result.error_code === 'resource_paused' ? '本次执行已暂停，已保存的回复可继续。'
+          : result.error_code === 'cancelled' ? '已停止生成，已保存的角色回复仍保留，可继续、重生成或撤回。'
           : result.status === "failed" ? "本次执行未完成，已保存前缀可查看。可显式继续、重新生成或撤回。"
           : request.kind === "discard" ? "这轮已撤回，不再进入后续剧情。" : "操作已完成，当前采用内容以最新轮次为准。";
         const active = current.value?.active_operation;
@@ -278,6 +306,23 @@ export function useGroupRoundFlow(context: Context) {
         ? "上次请求未被接受，但本机存储清理失败，请恢复存储后重新查询。"
         : `结果待确认，请重新查询，勿重复发送。${errorMessage(cause)}`;
     } finally { if (valid()) recovering.value = false; }
+  }
+  async function cancelActiveOperation() {
+    if (!context.active() || !context.id() || USE_MOCK || cancelling.value || !canCancel.value) return;
+    const active = current.value?.active_operation;
+    if (!active) return;
+    const valid = ticket(), id = context.id()!;
+    cancelling.value = true; operationError.value = ""; notice.value = "";
+    try {
+      await cancelGroupOperation(id, active.operation_id);
+      if (!valid()) return;
+      notice.value = "已请求停止，正在结束当前生成步骤…";
+      if (pending.value) await recover();
+    } catch (cause) {
+      if (valid()) operationError.value = `停止生成失败：${errorMessage(cause)}`;
+    } finally {
+      if (valid()) cancelling.value = false;
+    }
   }
   async function resumeRound(round: GroupRound, confirm?: () => Promise<boolean>) {
     if (operationBusy.value || loadingCandidates.value || context.blocked()) return;
@@ -372,8 +417,8 @@ export function useGroupRoundFlow(context: Context) {
     }
   }
   return { rounds, loadingRounds, roundsError, hasMoreRounds, loadRounds, retryRounds: () => loadRounds(retryMore),
-    current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
-    canSend, canRegenerate, canDiscard, recover, command, resumeRound, candidates, candidateRoundId, loadingCandidates, candidatesError,
+    current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
+    canSend, canRegenerate, canDiscard, canCancel, recover, cancelActiveOperation, command, resumeRound, candidates, candidateRoundId, loadingCandidates, candidatesError,
     hasMoreCandidates, loadCandidates, preview, loadingPreview, previewError, viewCandidate,
     adoptedState, loadingAdoptedState, adoptedStateError, loadAdoptedState, pause, reset };
 }

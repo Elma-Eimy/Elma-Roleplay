@@ -253,8 +253,8 @@
     <!-- 重命名会话模态框 -->
     <view v-if="renamingSessionId !== null" class="rename-modal-backdrop">
       <view class="rename-modal">
-        <text class="modal-title">重命名会话</text>
-        <input class="rename-input" v-model="newSessionTitle" placeholder="请输入新会话名称..." :focus="true" />
+        <text class="modal-title">{{ renamingKind === 'group' ? '重命名群聊' : '重命名会话' }}</text>
+        <input class="rename-input" v-model="newSessionTitle" maxlength="50" placeholder="请输入新名称..." :focus="true" />
         <view class="modal-actions">
           <view class="modal-btn cancel" @tap="cancelRename">取消</view>
           <view class="modal-btn save" @tap="saveRename">保存</view>
@@ -277,7 +277,7 @@ import {
   updateSessionTitle,
   deleteSession,
 } from "@/api/sessions";
-import { deleteGroupSession, getGroupSessions } from "@/api/groupSessions";
+import { deleteGroupSession, getGroupSessions, updateGroupSessionTitle } from "@/api/groupSessions";
 import { getBaseUrl } from "@/api/config";
 import type { RecentSessionSummary } from "@/api/sessions";
 import type { GroupSessionDetail } from "@/types/groupSessions";
@@ -296,6 +296,7 @@ const chatSettingsStore = useChatSettingsStore();
 const isMenuOpen = ref(false);
 
 const renamingSessionId = ref<number | null>(null);
+const renamingKind = ref<"single" | "group">("single");
 const newSessionTitle = ref("");
 
 const singleSessions = ref<HomeSingleSession[]>([]);
@@ -495,9 +496,15 @@ const onStoryLongPress = (story: HomeStoryItem) => {
   uni.vibrateShort({ success: () => {} });
   if (story.kind === "group") {
     uni.showActionSheet({
-      itemList: ['删除群聊'],
+      itemList: ['重命名', '删除群聊'],
       success: (res) => {
-        if (res.tapIndex !== 0) return;
+        if (res.tapIndex === 0) {
+          renamingKind.value = "group";
+          renamingSessionId.value = story.id;
+          newSessionTitle.value = story.title || "";
+          return;
+        }
+        if (res.tapIndex !== 1) return;
         uni.showModal({
           title: '删除群聊',
           content: '确定要删除此群聊吗？所有群聊记录与群内记忆数据将无法找回。',
@@ -528,6 +535,7 @@ const onStoryLongPress = (story: HomeStoryItem) => {
     itemList: ['重命名', '删除会话'],
     success: (res) => {
       if (res.tapIndex === 0) {
+        renamingKind.value = "single";
         renamingSessionId.value = session.id;
         newSessionTitle.value = session.title || session.characterName;
       } else if (res.tapIndex === 1) {
@@ -560,17 +568,25 @@ const onStoryLongPress = (story: HomeStoryItem) => {
 
 const cancelRename = () => {
   renamingSessionId.value = null;
+  renamingKind.value = "single";
   newSessionTitle.value = "";
 };
 
 const saveRename = async () => {
   if (renamingSessionId.value !== null && newSessionTitle.value.trim() !== "") {
     try {
-      await updateSessionTitle(renamingSessionId.value, newSessionTitle.value.trim());
+      const nextTitle = newSessionTitle.value.trim();
+      if (renamingKind.value === "group") {
+        await updateGroupSessionTitle(renamingSessionId.value, nextTitle);
+      } else {
+        await updateSessionTitle(renamingSessionId.value, nextTitle);
+      }
       cancelRename();
       await loadRecentStories();
     } catch (e) {
       console.error("Failed to update session title", e);
+      const errMessage = e instanceof Error ? e.message : "重命名失败，请稍后重试";
+      uni.showToast({ title: errMessage || "重命名失败", icon: "none" });
     }
   }
 };

@@ -192,6 +192,8 @@
             :keyboard-height="keyboardHeight"
             :wrapper-style="inputWrapperStyle"
             :is-generating="operationBusy"
+            :can-stop="canCancel"
+            :stopping="cancelling"
             :disabled="composerDisabled"
             :send-disabled="!canSend"
             :character-name="group.title || '群聊成员'"
@@ -201,6 +203,7 @@
             @focus-change="onFocusChange"
             @line-change="followNewContent"
             @send="send"
+            @stop="stopGeneration"
           />
         </view>
       </view>
@@ -229,8 +232,13 @@
       :loading-group="loading"
       :deleting="deleting"
       :group-error="error"
+      :focused-persona-id="focusedPersona"
+      :prompt-error="promptError"
+      :renaming="renaming"
       @close="showDetails = false"
       @update:background-mode="setBackgroundMode"
+      @update:focused-persona-id="focusedPersona = $event"
+      @rename-group="openRenameModal"
       @delete-session="remove"
       @select-member="drawerPersonaId = $event"
       @open-prompt-preview="openMemberPrompt"
@@ -266,6 +274,16 @@
       @select="selectCandidate"
       @resume="resumeCandidate"
     />
+    <view v-if="isRenameOpen" class="rename-modal-backdrop" @tap="cancelRename">
+      <view class="rename-modal" @tap.stop>
+        <text class="rename-modal-title">重命名群聊</text>
+        <input v-model="renameInput" class="rename-modal-input" maxlength="50" placeholder="请输入新的群聊标题…" :focus="isRenameOpen" />
+        <view class="rename-modal-actions">
+          <button class="rename-modal-btn cancel" :disabled="renaming" @tap="cancelRename">取消</button>
+          <button class="rename-modal-btn save" :disabled="renaming || !renameInput.trim()" @tap="submitRename">{{ renaming ? '保存中…' : '保存' }}</button>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -309,7 +327,13 @@ async function openMemberPrompt(personaId: number) {
   try {
     const result = await compileGroupMemberPrompt(sessionId, personaId);
     if (valid()) { showDetails.value = false; promptPreview.value = result; }
-  } catch (cause) { if (valid()) promptError.value = cause instanceof Error ? cause.message : String(cause); }
+  } catch (cause) {
+    if (valid()) {
+      const msg = cause instanceof Error ? cause.message : String(cause);
+      promptError.value = msg;
+      uni.showToast({ title: msg || "暂无法预览提示词", icon: "none", duration: 2600 });
+    }
+  }
   finally { if (valid()) promptLoading.value = false; }
 }
 
@@ -328,8 +352,8 @@ const onGroupDeleted = () => {
 const chatSettingsStore = useChatSettingsStore();
 const state = useGroupSessionDetail(onGroupDeleted, id => chatSettingsStore.requestGeneration(id, { ...chatSettingsStore.selection }));
 const { group, loading, deleting, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
-  current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
-  canSend, canRegenerate, canDiscard, candidates, candidateRoundId, loadingCandidates, candidatesError,
+  current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
+  canSend, canRegenerate, canDiscard, canCancel, candidates, candidateRoundId, loadingCandidates, candidatesError,
   hasMoreCandidates, preview, loadingPreview, previewError, adoptedState, loadingAdoptedState, adoptedStateError,
   portraitData, loadingPortraits, portraitWriting, portraitError, portraitOptions, canChoosePortrait } = state;
 watch(
@@ -569,6 +593,55 @@ const roundActionItems = (round: GroupRoundItem): ChatActionBarItem[] => {
   }
   return items;
 };
+const pendingDiscardRestore = ref<{ roundId: number; content: string } | null>(null);
+watch(rounds, (list) => {
+  const restore = pendingDiscardRestore.value;
+  if (!restore) return;
+  if (!list.some((row) => row.round_id === restore.roundId)) {
+    pendingDiscardRestore.value = null;
+    if (!draft.value.trim() && restore.content) {
+      draft.value = restore.content;
+      uni.showToast({ title: "已撤回并回填到输入框", icon: "none" });
+    }
+  }
+});
+
+const stopGeneration = () => {
+  void state.cancelActiveOperation();
+};
+
+const isRenameOpen = ref(false);
+const renameInput = ref("");
+const renaming = ref(false);
+const openRenameModal = () => {
+  if (!group.value || operationBusy.value || deleting.value) return;
+  renameInput.value = group.value.title || "";
+  showDetails.value = false;
+  isRenameOpen.value = true;
+};
+const cancelRename = () => {
+  if (renaming.value) return;
+  isRenameOpen.value = false;
+  renameInput.value = "";
+};
+const submitRename = async () => {
+  const trimmed = renameInput.value.trim();
+  if (!trimmed || renaming.value) return;
+  renaming.value = true;
+  try {
+    const ok = await state.rename(trimmed);
+    if (ok) {
+      isRenameOpen.value = false;
+      renameInput.value = "";
+      uni.showToast({ title: "已重命名", icon: "success" });
+    } else if (error.value) {
+      uni.showToast({ title: error.value, icon: "none" });
+    }
+  } finally {
+    renaming.value = false;
+  }
+};
+
 const onRoundAction = (key: string, round: GroupRoundItem) => {
   if (key === "candidates") void openCandidates(round.round_id);
   else if (key === "resume") {
@@ -579,7 +652,17 @@ const onRoundAction = (key: string, round: GroupRoundItem) => {
     followNewContent();
     void state.command("regenerate");
   }
-  else if (key === "discard") void state.command("discard", undefined, confirmDiscard);
+  else if (key === "discard") {
+    const target = { roundId: round.round_id, content: round.user_content };
+    pendingDiscardRestore.value = target;
+    void state.command("discard", undefined, confirmDiscard).then(() => {
+      if (operationError.value || (!operationBusy.value && !pending.value)) {
+        if (pendingDiscardRestore.value?.roundId === target.roundId && rounds.value.some((row) => row.round_id === target.roundId)) {
+          pendingDiscardRestore.value = null;
+        }
+      }
+    });
+  }
 };
 const onJumpToBottom = () => {
   scrollWithAnimation.value = true;
@@ -601,6 +684,7 @@ watch(() => group.value?.session_id, () => {
   drawerPersonaId.value = null; memoryPersonaId.value = null;
   pendingRoundTab.value = {};
   promptVersion++; promptPreview.value = null; promptLoading.value = false; promptError.value = "";
+  pendingDiscardRestore.value = null; isRenameOpen.value = false; renameInput.value = ""; renaming.value = false;
   isModelSettingsOpen.value = false;
   if (group.value) chatSettingsStore.activateSession(group.value.session_id);
   showDetails.value = false;
@@ -815,4 +899,14 @@ const remove = () => {
 button.group-action { margin: 4rpx 0; background: transparent; border-radius: var(--app-radius-sm); }
 button.group-action::after { border: none; }
 button.group-action[disabled] { opacity: .45; }
+.rename-modal-backdrop { position: fixed; inset: 0; z-index: 360; background: rgba(15, 27, 24, 0.45); display: flex; align-items: center; justify-content: center; padding: 36rpx; }
+.rename-modal { width: 100%; max-width: 620rpx; padding: 36rpx; border-radius: 28rpx; background: var(--app-color-surface, #ffffff); border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); box-shadow: 0 24rpx 60rpx rgba(15, 27, 24, 0.22); display: flex; flex-direction: column; gap: 24rpx; }
+.rename-modal-title { font-size: 32rpx; font-weight: 700; color: var(--app-color-text-primary, #26332e); }
+.rename-modal-input { height: 84rpx; padding: 0 24rpx; border-radius: 16rpx; border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14)); background: var(--app-color-surface-soft, #f4f7f5); font-size: 28rpx; color: var(--app-color-text-primary, #26332e); box-sizing: border-box; }
+.rename-modal-actions { display: flex; justify-content: flex-end; gap: 16rpx; }
+.rename-modal-btn { margin: 0; min-width: 140rpx; height: 72rpx; line-height: 72rpx; border-radius: 999rpx; font-size: 26rpx; font-weight: 600; border: none; }
+.rename-modal-btn::after { border: none; }
+.rename-modal-btn.cancel { background: var(--app-color-surface-muted, #eef2ef); color: var(--app-color-text-secondary, #64716b); }
+.rename-modal-btn.save { background: var(--app-color-primary, #70ae9b); color: #ffffff; }
+.rename-modal-btn[disabled] { opacity: 0.45; }
 </style>

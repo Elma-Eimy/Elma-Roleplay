@@ -4,7 +4,7 @@ import { getCharacters, getCharacter } from "@/api/characters";
 import { greetingOptions, getCardGreetings } from "@/utils/characterCard";
 import type { GreetingOption } from "@/utils/characterCard";
 import { getSessions } from "@/api/sessions";
-import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions } from "@/api/groupSessions";
+import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions, updateGroupSessionTitle } from "@/api/groupSessions";
 import { onServerChange } from "@/utils/connectionEvents";
 import type { CreateGroupSessionParams, GroupCharacterOption, GroupSessionDetail, GroupGenerationOptions } from "@/types/groupSessions";
 import { useGroupRoundFlow } from "@/composables/useGroupRoundFlow";
@@ -340,7 +340,24 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
     } catch (cause) { if (current() && sessionId === id) error.value = message(cause); }
     finally { if (current() && sessionId === id) deleting.value = false; }
   }
-  return { group, loading, deleting, error, serverChanged, needsSelection, setSessionId, load, remove,
+  async function rename(newTitle: string): Promise<boolean> {
+    const trimmed = newTitle.trim();
+    if (!scope.active() || !group.value || !trimmed || flow.operationBusy.value || deleting.value) return false;
+    const current = scope.capture();
+    const id = group.value.session_id;
+    error.value = "";
+    try {
+      const updated = await updateGroupSessionTitle(id, trimmed);
+      if (current() && sessionId === id && group.value) {
+        group.value = { ...group.value, title: updated.title, updated_at: updated.updated_at };
+        return true;
+      }
+    } catch (cause) {
+      if (current() && sessionId === id) error.value = message(cause);
+    }
+    return false;
+  }
+  return { group, loading, deleting, error, serverChanged, needsSelection, setSessionId, load, rename, remove,
     ...flow, ...portraits,
     show() { if (scope.activate()) void load(); }, hide: scope.deactivate };
 }

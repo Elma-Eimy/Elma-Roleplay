@@ -8,7 +8,7 @@ import type {
   GetGroupRoundsResponse,
   SendGroupRoundParams, RegenerateGroupRoundParams, GroupRoundCommand, GroupCandidateCommand,
   GroupAcceptedOperation, GetGroupRequestResponse, GetGroupCandidatesResponse, GetGroupCandidateResponse,
-  GroupPortraitsResponse, GroupPortraitChange,
+  GroupPortraitsResponse, GroupPortraitChange, UpdateGroupTitleResponse,
 } from "../types/groupSessions";
 
 export async function createGroupSession(params: CreateGroupSessionParams): Promise<GroupSessionDetail> {
@@ -32,6 +32,14 @@ export async function getGroupSession(sessionId: number): Promise<GroupSessionDe
 export async function deleteGroupSession(sessionId: number): Promise<DeleteGroupSessionResponse> {
   if (USE_MOCK) return mock.deleteGroupSession(sessionId);
   return request<DeleteGroupSessionResponse>(`/group-sessions/${sessionId}/delete`, { method: "POST" });
+}
+
+export async function updateGroupSessionTitle(sessionId: number, title: string): Promise<UpdateGroupTitleResponse> {
+  if (USE_MOCK) return mock.updateGroupSessionTitle(sessionId, title);
+  return request<UpdateGroupTitleResponse>(`/group-sessions/${sessionId}/title`, {
+    method: "PUT",
+    body: JSON.stringify({ title }),
+  });
 }
 
 export async function getGroupRounds(sessionId: number, limit = 20, offset = 0): Promise<GetGroupRoundsResponse> {
@@ -67,6 +75,11 @@ export async function discardGroupRound(sessionId: number, roundId: number, para
 export async function getGroupRequest(sessionId: number, requestId: string): Promise<GetGroupRequestResponse> {
   if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
   return request(`/group-sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`);
+}
+
+export async function cancelGroupOperation(sessionId: number, operationId: number): Promise<GetGroupRequestResponse> {
+  if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
+  return request(`/group-sessions/${sessionId}/operations/${operationId}/cancel`, { method: "POST" });
 }
 
 export async function getGroupCandidates(sessionId: number, roundId: number, limit = 20, offset = 0): Promise<GetGroupCandidatesResponse> {

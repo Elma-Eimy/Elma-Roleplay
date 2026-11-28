@@ -44,6 +44,18 @@
         @linechange="emit('line-change')"
       />
       <view
+        v-if="isGenerating && canStop"
+        class="send-btn is-stop"
+        :class="{ 'is-stopping': stopping }"
+        role="button"
+        aria-label="停止生成"
+        :aria-disabled="stopping"
+        @tap="!stopping && emit('stop')"
+      >
+        <view class="stop-square"></view>
+      </view>
+      <view
+        v-else
         class="send-btn"
         :class="{
           'is-active': !disabled && !sendDisabled && !isGenerating && modelValue.trim().length > 0,
@@ -86,6 +98,8 @@ const props = withDefaults(defineProps<{
   keyboardHeight: number;
   wrapperStyle: CSSProperties;
   isGenerating?: boolean;
+  canStop?: boolean;
+  stopping?: boolean;
   disabled?: boolean;
   sendDisabled?: boolean;
   maxlength?: number;
@@ -93,6 +107,8 @@ const props = withDefaults(defineProps<{
   characterName?: string;
 }>(), {
   isGenerating: false,
+  canStop: false,
+  stopping: false,
   disabled: false,
   sendDisabled: false,
   maxlength: -1,
@@ -112,6 +128,7 @@ const emit = defineEmits<{
   (event: "focus-change", focused: boolean): void;
   (event: "line-change"): void;
   (event: "send"): void;
+  (event: "stop"): void;
 }>();
 
 const handleInput = (event: Event) => {
@@ -259,6 +276,27 @@ const handleInput = (event: Event) => {
 
 .send-btn.is-generating {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.send-btn.is-stop {
+  background-color: rgba(217, 101, 93, 0.14);
+  border: 1px solid rgba(217, 101, 93, 0.28);
+}
+
+.send-btn.is-stop:active {
+  transform: scale(0.92);
+  background-color: rgba(217, 101, 93, 0.24);
+}
+
+.send-btn.is-stopping {
+  opacity: 0.5;
+}
+
+.stop-square {
+  width: 22rpx;
+  height: 22rpx;
+  border-radius: 6rpx;
+  background-color: var(--app-color-danger, #d9655d);
 }
 
 .send-busy-dots {

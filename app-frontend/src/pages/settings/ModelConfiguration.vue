@@ -131,7 +131,42 @@
             })
           "
           @update:effort="emit('change', { tts_reasoning_effort: $event === 'inherit' ? null : $event })"
-        /> </view
+        />
+        <view class="auxiliary-divider"></view>
+        <text class="configuration-intro">群聊导演调度模型（只负责选人发言与判断结束）</text>
+        <picker
+          :range="directorModelLabels"
+          :value="directorModelIndex"
+          @change="selectDirectorModel"
+        >
+          <view class="adapter-value">
+            导演模型：{{ directorModelLabels[directorModelIndex] }} ⌄
+          </view>
+        </picker>
+        <picker
+          v-if="directorThinkingOptions.length > 1"
+          :range="directorThinkingOptions.map(item => item.label)"
+          :value="directorThinkingIndex"
+          @change="selectDirectorThinking"
+        >
+          <view class="adapter-value">
+            导演思考：{{ directorThinkingOptions[directorThinkingIndex]?.label }} ⌄
+          </view>
+        </picker>
+        <text v-else class="configuration-intro">
+          {{ directorCapability?.thinking === 'always' ? '所选导演模型始终开启思考。' : '所选导演模型不支持思考。' }}
+        </text>
+        <picker
+          v-if="showDirectorEffortPicker"
+          :range="directorEffortOptions.map(item => item.label)"
+          :value="directorEffortIndex"
+          @change="selectDirectorEffort"
+        >
+          <view class="adapter-value">
+            思考强度：{{ directorEffortOptions[directorEffortIndex]?.label }} ⌄
+          </view>
+        </picker>
+        <text class="configuration-intro">关闭思考或使用轻量模型，可显著缩短群聊每轮等待时间。</text> </view
     ></view>
   </view>
 </template>
@@ -140,7 +175,7 @@
 import { computed, ref } from "vue";
 import type { AppSettings } from "@/api/settings";
 import type { ModelProfile, ModelAdapter } from "@/types/generation";
-import { configuredCatalog } from "@/utils/generation";
+import { configuredCatalog, effortLabel, modelOptionLabel } from "@/utils/generation";
 import GenerationPicker from "@/components/chat/GenerationPicker.vue";
 const props = defineProps<{ settings: AppSettings }>();
 const emit = defineEmits<{
@@ -155,6 +190,84 @@ const adapterValues: ModelAdapter[] = ["compatible", "deepseek", "reasoning"];
 const adapterLabels = ["通用兼容参数", "DeepSeek thinking 参数", "reasoning_effort 参数"];
 const thinkingValues: (ModelProfile["thinking"] | null)[] = [null, "unsupported", "toggle", "always"];
 const thinkingLabels = ["按适配方式默认", "不支持思考", "可开关思考", "始终开启思考"];
+
+const directorModelOptions = computed(() => [
+  { id: "", label: "跟随当前群聊对话模型" },
+  ...catalog.value.map((item) => ({ id: item.id, label: modelOptionLabel(item, catalog.value) })),
+]);
+const directorModelLabels = computed(() => directorModelOptions.value.map((item) => item.label));
+const directorModelIndex = computed(() => {
+  const current = props.settings.group_director_model || "";
+  const idx = directorModelOptions.value.findIndex((item) => item.id === current);
+  return idx >= 0 ? idx : 0;
+});
+const directorEffectiveId = computed(
+  () => (props.settings.group_director_model || "").trim() || props.settings.default_chat_model,
+);
+const directorCapability = computed(
+  () => catalog.value.find((item) => item.id === directorEffectiveId.value) ?? null,
+);
+const directorThinkingOptions = computed(() => {
+  const thinking = directorCapability.value?.thinking;
+  if (thinking === "always") return [{ value: "enabled", label: "始终开启" }];
+  if (thinking === "unsupported") {
+    return [
+      { value: "inherit", label: "跟随当前群聊" },
+      { value: "disabled", label: "关闭思考" },
+    ];
+  }
+  return [
+    { value: "inherit", label: "跟随当前群聊" },
+    { value: "disabled", label: "关闭思考（推荐，更快）" },
+    { value: "enabled", label: "开启思考" },
+  ];
+});
+const directorThinkingIndex = computed(() => {
+  const current = props.settings.group_director_thinking_mode || "inherit";
+  const idx = directorThinkingOptions.value.findIndex((item) => item.value === current);
+  return idx >= 0 ? idx : 0;
+});
+const showDirectorEffortPicker = computed(() => {
+  const mode = props.settings.group_director_thinking_mode || "inherit";
+  const efforts = directorCapability.value?.efforts || [];
+  return efforts.length > 0 && (mode === "enabled" || directorCapability.value?.thinking === "always");
+});
+const directorEffortOptions = computed(() => [
+  { value: null as string | null, label: "跟随默认档位" },
+  ...(directorCapability.value?.efforts || []).map((value) => ({ value, label: effortLabel(value) })),
+]);
+const directorEffortIndex = computed(() => {
+  const current = props.settings.group_director_reasoning_effort ?? null;
+  const idx = directorEffortOptions.value.findIndex((item) => item.value === current);
+  return idx >= 0 ? idx : 0;
+});
+
+function selectDirectorModel(event: { detail: { value: string | number } }) {
+  const picked = directorModelOptions.value[Number(event.detail.value)];
+  if (!picked) return;
+  const cap = catalog.value.find((item) => item.id === (picked.id || props.settings.default_chat_model));
+  const patch: Partial<AppSettings> = { group_director_model: picked.id };
+  if (cap?.thinking === "always") patch.group_director_thinking_mode = "enabled";
+  else if (cap?.thinking === "unsupported" && props.settings.group_director_thinking_mode === "enabled") {
+    patch.group_director_thinking_mode = "inherit";
+  }
+  patch.group_director_reasoning_effort = null;
+  emit("change", patch);
+}
+function selectDirectorThinking(event: { detail: { value: string | number } }) {
+  const picked = directorThinkingOptions.value[Number(event.detail.value)];
+  if (!picked) return;
+  const mode = picked.value as AppSettings["group_director_thinking_mode"];
+  emit("change", {
+    group_director_thinking_mode: mode,
+    ...(mode !== "enabled" ? { group_director_reasoning_effort: null } : {}),
+  });
+}
+function selectDirectorEffort(event: { detail: { value: string | number } }) {
+  const picked = directorEffortOptions.value[Number(event.detail.value)];
+  if (!picked) return;
+  emit("change", { group_director_reasoning_effort: picked.value });
+}
 function readInputText(event: Event): string {
   const detail = (event as Event & { detail?: { value?: string | number } }).detail;
   const target = event.target as { value?: string | number } | null;

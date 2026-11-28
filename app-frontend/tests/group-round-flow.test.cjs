@@ -516,3 +516,70 @@ test('submittingKind and submittedContent track active send and reset on rejecti
   assert.equal(f.flow.draft.value, 'bad line');
   f.stop();
 });
+
+test('on-demand polling skips getGroupRounds when roundSyncStamp is unchanged and refreshes on change or terminal', async () => {
+  let roundFetches = 0;
+  let phase = 'same';
+  const baseActive = (speaker = 1) => ({ ...operation('running'), speaking_persona_id: speaker });
+  const f = fixture({
+    getGroupRounds: async () => {
+      roundFetches++;
+      if (phase === 'terminal') return page(state(3, latest(11, 6)));
+      if (phase === 'changed') return page(state(2, latest(11, 5), baseActive(2)));
+      return page(state(1, latest(), baseActive(1)));
+    },
+    getGroupRequest: async () => {
+      if (phase === 'same') return { ...operation('running'), current: state(1, latest(), baseActive(2)), can_generate: true };
+      if (phase === 'changed') return { ...operation('running'), current: state(2, latest(11, 5), baseActive(2)), can_generate: true };
+      return { ...operation('succeeded'), current: state(3, latest(11, 6)), can_generate: true };
+    },
+  });
+  f.model.current = state(1, latest(), baseActive(1));
+  await f.start();
+  assert.equal(roundFetches, 1);
+
+  await f.tick();
+  assert.equal(roundFetches, 1);
+  assert.equal(f.flow.current.value.active_operation.speaking_persona_id, 2);
+
+  phase = 'changed';
+  await f.tick();
+  assert.equal(roundFetches, 2);
+
+  phase = 'terminal';
+  await f.tick();
+  assert.equal(roundFetches, 3);
+  f.stop();
+});
+
+test('cancelActiveOperation calls cancelGroupOperation, handles error, and sets cancelled notice', async () => {
+  const active = { ...operation('running'), operation_id: 77 };
+  let cancelCalls = [];
+  let failCancel = false;
+  let statusAfter = 'running';
+  const f = fixture({
+    cancelGroupOperation: async (sid, opId) => {
+      cancelCalls.push([sid, opId]);
+      if (failCancel) throw new Error('network failed');
+      statusAfter = 'cancelled';
+      return { ...operation('failed'), operation_id: opId, error_code: 'cancelled', current: state(1, latest()), can_generate: true };
+    },
+    getGroupRequest: async () => statusAfter === 'cancelled'
+      ? { ...operation('failed'), operation_id: 77, error_code: 'cancelled', current: state(1, latest()), can_generate: true }
+      : { ...operation('running'), operation_id: 77, current: state(1, latest(), active), can_generate: true },
+  });
+  f.model.current = state(1, latest(), active);
+  await f.start();
+  assert.equal(f.flow.canCancel.value, true);
+
+  failCancel = true;
+  await f.flow.cancelActiveOperation();
+  assert.equal(cancelCalls.length, 1);
+  assert.match(f.flow.operationError.value, /停止生成失败/);
+
+  failCancel = false;
+  await f.flow.cancelActiveOperation();
+  assert.deepEqual(cancelCalls, [[1, 77], [1, 77]]);
+  assert.match(f.flow.notice.value, /已停止生成/);
+  f.stop();
+});

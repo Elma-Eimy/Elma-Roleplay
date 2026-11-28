@@ -28,6 +28,7 @@
           </view>
         </view>
         <text class="member-picker-hint">切换成员，查看各自的状态、立绘与记忆。</text>
+        <text v-if="promptError" class="drawer-inline-error">{{ promptError }}</text>
       </view>
     </template>
 
@@ -101,7 +102,41 @@
       </view>
 
       <view class="panel-section">
+        <text class="section-title">背景人物</text>
+        <view class="member-chips">
+          <view
+            class="member-chip"
+            :class="{ 'is-active': !focusedPersonaId }"
+            role="button"
+            @tap="emit('update:focused-persona-id', null)"
+          >
+            <text class="member-chip-name">跟随发言</text>
+          </view>
+          <view
+            v-for="item in group.members"
+            :key="`bg-${item.persona_id}`"
+            class="member-chip"
+            :class="{ 'is-active': focusedPersonaId === item.persona_id }"
+            role="button"
+            @tap="emit('update:focused-persona-id', item.persona_id)"
+          >
+            <text class="member-chip-name">{{ item.character.name }}</text>
+          </view>
+        </view>
+        <text class="member-picker-hint">选择“跟随发言”或固定展示某位成员的立绘背景。</text>
+      </view>
+
+      <view class="panel-section">
         <text class="section-title">群聊管理</text>
+        <view
+          class="action-btn outline"
+          :class="{ 'is-disabled': operationBusy || deleting || renaming }"
+          role="button"
+          @tap="!(operationBusy || deleting || renaming) && emit('rename-group')"
+        >
+          <image class="btn-icon" src="/static/icons/char_pencil.svg" mode="aspectFit" />
+          <text class="btn-text">重命名群聊</text>
+        </view>
         <view
           class="action-btn outline"
           :class="{ 'is-disabled': loadingGroup || deleting }"
@@ -155,11 +190,16 @@ const props = defineProps<{
   loadingGroup: boolean;
   deleting: boolean;
   groupError: string;
+  focusedPersonaId?: number | null;
+  promptError?: string;
+  renaming?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "close"): void;
   (e: "update:background-mode", mode: "clean" | "character"): void;
+  (e: "update:focused-persona-id", personaId: number | null): void;
+  (e: "rename-group"): void;
   (e: "delete-session"): void;
   (e: "select-member", personaId: number): void;
   (e: "open-prompt-preview", personaId: number): void;
