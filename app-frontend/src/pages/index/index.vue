@@ -67,7 +67,7 @@
               <AvatarImage
                 v-if="featuredBackgroundAvatar"
                 class="featured-art"
-                :src="getAvatarUrl(featuredBackgroundAvatar)"
+                :src="getAvatarUrl(featuredBackgroundAvatar, 'card')"
                 :lazy-load="false"
               />
               <view class="featured-image-wash"></view>
@@ -84,7 +84,7 @@
                       <AvatarImage
                         v-if="avatar.avatarPath"
                         class="featured-group-avatar-img"
-                        :src="getAvatarUrl(avatar.avatarPath)"
+                        :src="getAvatarUrl(avatar.avatarPath, 'sm')"
                         :lazy-load="false"
                       />
                       <text v-else class="featured-group-avatar-initial">{{ avatar.name.slice(0, 1) }}</text>
@@ -143,7 +143,7 @@
                     <AvatarImage
                       v-if="character.avatar_path"
                       class="character-portrait"
-                      :src="getAvatarUrl(character.avatar_path)"
+                      :src="getAvatarUrl(character.avatar_path, 'card')"
                     />
                     <text v-else class="character-initial">{{ (character.name || '角色').slice(0, 1) }}</text>
                     <view class="portrait-shade"></view>
@@ -185,7 +185,7 @@
                 <AvatarImage
                   v-if="story.kind === 'single'"
                   class="story-avatar"
-                  :src="getAvatarUrl(story.avatars[0]?.avatarPath || '')"
+                  :src="getAvatarUrl(story.avatars[0]?.avatarPath || '', 'sm')"
                 />
                 <view
                   v-else
@@ -201,7 +201,7 @@
                     <AvatarImage
                       v-if="avatar.avatarPath"
                       class="group-avatar-img"
-                      :src="getAvatarUrl(avatar.avatarPath)"
+                      :src="getAvatarUrl(avatar.avatarPath, 'sm')"
                     />
                     <text v-else class="group-avatar-fallback">{{ avatar.name.slice(0, 1) }}</text>
                   </view>
@@ -270,7 +270,7 @@
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
-import { usePersonaStore } from "@/store/personaStore";
+import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
 import {
   getRecentSessions,
   getAllSessions,
@@ -402,7 +402,7 @@ const loadRecentStories = async () => {
 };
 
 const loadHomeData = async () => {
-  await personaStore.loadCharacters(QUICK_CHARACTER_LIMIT, 0);
+  await personaStore.ensureCharactersLoaded(CHARACTER_PAGE_SIZE);
   await loadRecentStories();
 };
 

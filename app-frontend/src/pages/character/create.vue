@@ -43,7 +43,7 @@
           <view class="avatar-section" @tap="chooseAvatar">
             <AvatarImage
               v-if="avatarPreview"
-              :src="getAvatarUrl(avatarPreview)"
+              :src="getAvatarUrl(avatarPreview, 'card')"
               class="avatar-upload has-image"
               :lazy-load="false"
             />
@@ -197,7 +197,7 @@ import AvatarImage from "@/components/common/AvatarImage.vue";
 import CharacterImportSheet from "@/components/character/CharacterImportSheet.vue";
 import CharacterGreetings from "@/components/character/CharacterGreetings.vue";
 import NewSessionModal from "@/components/common/NewSessionModal.vue";
-import { getCardGreetings, getEmbeddedEntries, cardImportError } from "@/utils/characterCard";
+import { getCardGreetings, getCardMetadata, getEmbeddedEntries, cardImportError } from "@/utils/characterCard";
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
 type AdvancedSectionKey = "identity" | "dialogue" | "system" | "openings";
@@ -359,7 +359,7 @@ const chooseAvatar = () => {
 
 const importCharacterCard = () => { isImportOpen.value = true; };
 const onCharxImported = async (id: number, result: CharxImportResult) => {
-  await personaStore.loadCharacters();
+  personaStore.markCharacterListDirty();
   uni.redirectTo({ url: `/pages/character/detail?id=${id}`, success: () => {
     uni.showToast({ title: `${result.created ? "角色已创建" : "图片已补充"}，新增 ${result.portraits_added} 张立绘，跳过重复 ${result.duplicates_skipped ?? 0} 张`, icon: "none" });
   } });
@@ -373,7 +373,12 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
     const characterData = { ...form.value, avatar_path: avatarPreview.value };
     if (isEditMode.value && editingCharId.value !== null) {
       await updateCharacter(editingCharId.value, characterData);
-      await personaStore.loadCharacters();
+      personaStore.patchCharacterInList(editingCharId.value, {
+        name: characterData.name,
+        avatar_path: characterData.avatar_path || "",
+        description: characterData.description,
+        creator: getCardMetadata(characterData).creator,
+      });
       uni.hideLoading();
       uni.navigateBack();
     } else {
@@ -387,7 +392,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
         }
         id = response.character_id; savedNewCharacterId.value = id;
       } else await updateCharacter(id, characterData);
-      await personaStore.loadCharacters();
+      personaStore.markCharacterListDirty();
       if (story) {
         const session = await createSession({ character_id: id, title: story.title, greeting_index: story.greeting_index === null ? undefined : story.greeting_index });
         uni.redirectTo({ url: `/pages/chat/chat?sessionId=${session.session_id}` });

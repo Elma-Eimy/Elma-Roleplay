@@ -7,7 +7,7 @@
       subtitle="收藏每一位故事主角"
     />
 
-    <scroll-view scroll-y class="character-scroll" @scrolltolower="loadNextPage">
+    <scroll-view scroll-y class="character-scroll" :lower-threshold="360" @scrolltolower="loadNextPage">
       <view class="gallery-content">
         <view class="gallery-toolbar">
           <view class="gallery-toolbar-left">
@@ -52,7 +52,7 @@
           >
             <AvatarImage
               class="character-art"
-              :src="getAvatarUrl(char.avatar_path || '')"
+              :src="getAvatarUrl(char.avatar_path || '', 'card')"
             />
             <view class="card-content-gradient"></view>
 
@@ -110,7 +110,7 @@
         </view>
 
         <view
-          v-else-if="!hasMore && personaStore.characterList.length > limit"
+          v-else-if="!personaStore.characterListHasMore && personaStore.characterList.length > CHARACTER_PAGE_SIZE"
           class="pagination-state pagination-end"
         >
           <view class="pagination-line"></view>
@@ -138,7 +138,7 @@
 import { computed, ref } from "vue";
 import { plainCardText } from "@/utils/characterCard";
 import { onShow } from "@dcloudio/uni-app";
-import { usePersonaStore } from "@/store/personaStore";
+import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import TabBar from "@/components/common/TabBar.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
@@ -151,9 +151,6 @@ import type { CharacterSummary } from "@/api/characters";
 
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
-const limit = 15;
-const offset = ref(0);
-const hasMore = ref(true);
 const searchQuery = ref("");
 
 const filteredCharacters = computed(() => {
@@ -180,21 +177,14 @@ const isInitialLoading = computed(
 );
 
 const loadNextPage = async () => {
-  if (personaStore.isLoadingCharacters || !hasMore.value) return;
-  const count = await personaStore.loadCharacters(limit, offset.value, offset.value > 0);
-  if (count < limit) {
-    hasMore.value = false;
-  }
-  offset.value += count;
+  await personaStore.loadMoreCharacters(CHARACTER_PAGE_SIZE);
 };
 
 onShow(() => {
   // #ifndef H5
   uni.hideTabBar({ animation: false });
   // #endif
-  offset.value = 0;
-  hasMore.value = true;
-  loadNextPage();
+  void personaStore.ensureCharactersLoaded(CHARACTER_PAGE_SIZE);
 });
 
 const goToDetail = (char: CharacterSummary) => {
