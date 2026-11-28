@@ -18,13 +18,14 @@
 
 * **Base URL**: `http://127.0.0.1:8000`
 * **Content-Type**: `application/json` (except file uploads)
-* **Authentication**: Business API endpoints require the `X-API-Key` header when `ACCESS_API_KEY` is configured in `.env`. Public avatar files under `/assets/avatars/` are exempt; the built-in `/docs`, `/redoc`, and `/openapi.json` pages are also currently public.
+* **Authentication**: Business API endpoints require the `X-API-Key` header when `ACCESS_API_KEY` is configured in `.env`. Public avatar files under `/assets/avatars/` and `/assets/avatar-thumbs/` are exempt; the built-in `/docs`, `/redoc`, and `/openapi.json` pages are also currently public.
   - Header: `X-API-Key: <your-secret>`
   - If `ACCESS_API_KEY` is empty (local dev), the header can be omitted.
   - Missing or wrong key returns `403 Forbidden`.
 * **CORS**: Enabled for `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS` methods and all headers.
 * **Static Assets & Audio**: 
   - Uploaded avatars: `http://127.0.0.1:8000/assets/avatars/{filename}`
+  - On-demand WebP thumbnails (`sm` / `card`): `http://127.0.0.1:8000/assets/avatar-thumbs/{preset}/{filename}` (public, no API key required)
   - Synthesized speech: `http://127.0.0.1:8000/audio/{filename}` (requires the authentication header; see [audio recovery limitations](docs/api/GENERAL.md#get-audiofilename))
   - Static asset URLs must be public or short-lived signed URLs. Clients must never put the long-lived API key in URL query parameters.
 
@@ -39,6 +40,7 @@
 | :--- | :--- | :--- |
 | **GET** | `/` | Service health status check |
 | **POST** | `/upload/avatar` | Upload raw avatar image |
+| **GET** | `/assets/avatar-thumbs/{preset}/{filename}` | Generate and serve cached WebP avatar thumbnail (`sm` / `card`) |
 | **GET** | `/utils/settings` | Retrieve active customizable dialogue and retrieval settings |
 | **PUT** | `/utils/settings` | Update customizable dialogue and retrieval settings (instant & persistent) |
 | **POST** | `/utils/tts` | Synthesize speech from text (returns audio URL) |

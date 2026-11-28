@@ -436,7 +436,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 ### 静态资源认证约定
 
-- **头像**：`/assets/avatars/{filename}` 是公开静态地址，图片组件可以直接访问，不需要认证请求头。接口中的 `avatar_path` 应为该公开资源的相对路径，或无需客户端长期密钥的短期签名绝对 URL；不得在头像 URL 中拼接长期 API Key。
+- **头像与缩略图**：`/assets/avatars/{filename}`（原图）与 `/assets/avatar-thumbs/{preset}/{filename}`（按需生成的 `sm` / `card` WebP 缩略图）均为公开静态地址，图片组件可以直接访问，不需要认证请求头。缩略图独立缓存于 `assets/avatar_thumbs/` 并带分级 `Cache-Control` 缓存头，Outbox 删除未引用原图时会同步清理派生缩略图；不得在头像 URL 中拼接长期 API Key。
 - **音频**：后端返回 `/audio/{filename}` 相对 URL。该资源不是公开静态文件，客户端必须使用带 `X-API-Key` 请求头的下载请求获取临时文件后播放。
 - **外部绝对 URL**：后端若返回外部绝对资源 URL，该 URL 必须本身公开或为短期签名地址，客户端不会向外部域名发送本后端的长期 API Key。
 
