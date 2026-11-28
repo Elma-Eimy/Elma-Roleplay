@@ -28,6 +28,12 @@ class AvatarCleanupTests(unittest.TestCase):
     def test_delete_avatar_removes_unreferenced_managed_file(self):
         avatar = self.avatar_root / "character.png"
         avatar.write_bytes(b"png")
+        sm_thumb = Path(self.temp_dir.name) / "avatar_thumbs" / "sm" / "character.png.webp"
+        card_thumb = Path(self.temp_dir.name) / "avatar_thumbs" / "card" / "character.png.webp"
+        sm_thumb.parent.mkdir(parents=True, exist_ok=True)
+        card_thumb.parent.mkdir(parents=True, exist_ok=True)
+        sm_thumb.write_bytes(b"webp-sm")
+        card_thumb.write_bytes(b"webp-card")
 
         with patch.object(
             outbox_worker,
@@ -39,10 +45,15 @@ class AvatarCleanupTests(unittest.TestCase):
             )
 
         self.assertFalse(avatar.exists())
+        self.assertFalse(sm_thumb.exists())
+        self.assertFalse(card_thumb.exists())
 
     def test_delete_avatar_keeps_file_still_referenced(self):
         avatar = self.avatar_root / "shared.png"
         avatar.write_bytes(b"png")
+        sm_thumb = Path(self.temp_dir.name) / "avatar_thumbs" / "sm" / "shared.png.webp"
+        sm_thumb.parent.mkdir(parents=True, exist_ok=True)
+        sm_thumb.write_bytes(b"webp-sm")
 
         with patch.object(
             outbox_worker,
@@ -54,6 +65,7 @@ class AvatarCleanupTests(unittest.TestCase):
             )
 
         self.assertTrue(avatar.exists())
+        self.assertTrue(sm_thumb.exists())
 
     def test_delete_avatar_refuses_path_outside_managed_root(self):
         outside = Path(self.temp_dir.name) / "outside.png"
@@ -72,6 +84,9 @@ class AvatarCleanupTests(unittest.TestCase):
 
     def test_delete_avatar_is_idempotent_when_file_is_missing(self):
         missing = self.avatar_root / "missing.png"
+        orphan_thumb = Path(self.temp_dir.name) / "avatar_thumbs" / "card" / "missing.png.webp"
+        orphan_thumb.parent.mkdir(parents=True, exist_ok=True)
+        orphan_thumb.write_bytes(b"webp-orphan")
 
         with patch.object(
             outbox_worker,
@@ -81,6 +96,8 @@ class AvatarCleanupTests(unittest.TestCase):
             outbox_worker.handle_delete_avatar(
                 json.dumps({"file_path": str(missing)})
             )
+
+        self.assertFalse(orphan_thumb.exists())
 
 
 if __name__ == "__main__":

@@ -45,6 +45,10 @@
   ],
   [
     "GET",
+    "/assets/avatar-thumbs/{preset}/{filename}"
+  ],
+  [
+    "GET",
     "/audio/{filename}"
   ],
   [

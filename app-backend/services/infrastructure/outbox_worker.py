@@ -310,6 +310,8 @@ def _avatar_is_still_referenced(target_path: Path) -> bool:
 
 def handle_delete_avatar(payload_str: str):
     """Idempotently delete an unreferenced avatar owned by this application."""
+    from services.media.avatar_thumbnails import delete_avatar_thumbnails
+
     payload = json.loads(payload_str)
     file_path = payload.get("file_path")
     target_path = _resolve_managed_avatar_path(file_path)
@@ -322,10 +324,12 @@ def handle_delete_avatar(payload_str: str):
         return
 
     if not target_path.exists():
+        delete_avatar_thumbnails(target_path)
         log_event(logger, logging.DEBUG, "outbox_avatar_absent")
         return
     if not target_path.is_file():
         raise ValueError(f"Avatar cleanup target is not a file: {target_path}")
 
     target_path.unlink()
+    delete_avatar_thumbnails(target_path)
     log_event(logger, logging.DEBUG, "outbox_avatar_deleted")

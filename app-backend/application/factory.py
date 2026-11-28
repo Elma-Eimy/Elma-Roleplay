@@ -7,10 +7,26 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 
+from services.media.avatar_thumbnails import cache_control_for_avatar
+
+
+class CachedStaticFiles(StaticFiles):
+    """为受管不可变头像静态资源补充长缓存头。"""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        normalized = path.replace("\\", "/").lstrip("/")
+        if response.status_code == 200 and normalized.startswith("avatars/"):
+            filename = Path(normalized).name
+            if filename:
+                response.headers.setdefault("Cache-Control", cache_control_for_avatar(filename))
+        return response
+
 
 def create_app() -> FastAPI:
     from core.auth import verify_api_key
     from routers import characters_router, chat_router, lorebooks_router, sessions_router, utils_router
+    from routers.assets import router as assets_router
     from routers.audio import router as audio_router
     from routers.group_sessions import router as group_sessions_router
     from application.lifecycle import lifespan
@@ -35,7 +51,10 @@ def create_app() -> FastAPI:
     )
     assets = Path(__file__).resolve().parents[1] / "assets"
     (assets / "avatars").mkdir(parents=True, exist_ok=True)
-    app.mount("/assets", StaticFiles(directory=assets), name="assets")
+    (assets / "avatar_thumbs").mkdir(parents=True, exist_ok=True)
+    # 缩略图动态路由需在 StaticFiles 挂载前注册，并保持公开免鉴权访问。
+    app.include_router(assets_router)
+    app.mount("/assets", CachedStaticFiles(directory=assets), name="assets")
     dependencies = [Depends(verify_api_key)]
     app.include_router(audio_router, dependencies=dependencies)
     app.include_router(utils_router, dependencies=dependencies)
