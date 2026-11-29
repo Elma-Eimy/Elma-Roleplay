@@ -65,9 +65,12 @@ def run(args, backend):
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=backend, capture_output=True, text=True).stdout.strip())
     fingerprint = hashlib.sha256()
     for relative in ("services/memory/memory_consolidation_service.py", "services/memory/memory_consolidation_scan.py", "services/memory/memory_consolidation_guard.py", "services/memory/memory_visibility.py",
-                     "services/memory/memory_manager.py", "core/models.py", "scripts/memory_quality/worker.py", "scripts/memory_quality/cases.py"):
-        fingerprint.update(relative.encode())
-        fingerprint.update((backend / relative).read_bytes())
+                     "services/memory/memory_manager.py", "core/models", "scripts/memory_quality/worker.py", "scripts/memory_quality/cases.py"):
+        target = backend / relative
+        files = sorted(p for p in target.rglob("*.py") if "__pycache__" not in p.parts) if target.is_dir() else [target]
+        for path in files:
+            fingerprint.update(path.relative_to(backend).as_posix().encode())
+            fingerprint.update(path.read_bytes())
     request = {"run_id": run_id, "suite": suite, "suite_hash": suite_hash, "repeat": args.repeat,
                "mode": "online" if args.online else "offline", "model": args.model if args.online else "fixture-replay",
                "base_url": args.base_url if args.online else None, "revision": revision, "dirty": dirty,

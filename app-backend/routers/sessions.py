@@ -1,37 +1,47 @@
 """
 会话接口路由 (Session Endpoints Router)
 
-负责接收并响应前端关于会话管理、聊天历史记录、消息管理（编辑/删除/Swipe 切换）
-以及 RAG 记忆操作等所有的 RESTful HTTP 请求。
-
-本路由层采用解耦设计：
-1. 仅负责 HTTP 路由定义（REST API Path）、接口输入校验模型校验、HTTP 权限/异常控制与 JSON 序列化返回。
-2. 具体的业务逻辑处理（如会话继承深拷贝、消息删除状态回滚、音频异步清除等）委托给
-   [session_service.py](file:///app-backend/services/session_service.py) 业务层执行。
+负责聚合单聊会话管理、聊天历史、立绘/角色状态、上下文压缩、Prompt 预览，
+并挂载消息、记忆与记忆巩固子路由。
 """
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from typing import Literal, Optional
 from sqlalchemy.orm import Session
-from core.database import get_db
-from core import models
-from services.conversation.session_access import get_single_session
-from core.models import MessageRole
-from schemas import SessionCreate, SessionTitleUpdate, MessageUpdate, MemoryCreateRequest, MemoryUpdateRequest
-from schemas import MemoryConsolidationPreviewRequest, MemoryConsolidationApplyRequest, MemoryConsolidationReviewRequest
-from schemas import RoleStateUpdate, PortraitSelectionUpdate
-import services.memory.memory_extraction_service as memory_extraction_service
-import services.memory.cognition_service as cognition_service
-from core.config import settings
-from core.locking import cleanup_session_lock, is_session_locked, get_session_lock
-import services.conversation.session_service as session_service
-import services.conversation.session_query_service as session_query_service
-import services.conversation.message_service as message_service
-import services.memory.session_memory_service as session_memory_service
-import services.memory.session_memory_query_service as session_memory_query_service
-import services.memory.memory_consolidation_service as memory_consolidation_service
+
 from application.session_routes import SessionAPIRouter
+from core import models
+from core.config import settings
+from core.database import get_db
+from core.locking import cleanup_session_lock, get_session_lock, is_session_locked
+from routers.session_consolidations import (
+    _consolidation_response,
+    apply_memory_consolidation,
+    list_memory_consolidations,
+    preview_memory_consolidation,
+    review_memory_consolidation_group,
+    router as session_consolidations_router,
+    undo_memory_consolidation,
+)
+from routers.session_memories import (
+    create_session_memory,
+    delete_session_memory,
+    get_memory_processing_status,
+    get_session_memories,
+    router as session_memories_router,
+    trigger_cognition_update,
+    trigger_memory_summary,
+    update_session_memory,
+)
+from routers.session_messages import (
+    delete_message,
+    router as session_messages_router,
+    update_message,
+)
+from schemas import PortraitSelectionUpdate, RoleStateUpdate, SessionCreate, SessionTitleUpdate
+from services.conversation.session_access import get_single_session
+import services.conversation.session_query_service as session_query_service
+import services.conversation.session_service as session_service
 
 router = SessionAPIRouter()
 
@@ -193,11 +203,11 @@ def get_session_history(
             "is_active": m.is_active,
             "audio_path": m.audio_path,
         }
-        
+
         if m.role.value == "assistant":
             # 查找此轮对话的所有候选回复列表
             candidates = candidate_groups.get(m.parent_id) or [m]
-                
+
             msg_dict["candidates"] = [
                 {
                     "id": c.id,
@@ -210,14 +220,14 @@ def get_session_history(
                 }
                 for c in candidates
             ]
-            
+
             active_idx = 0
             for idx, c in enumerate(candidates):
                 if c.id == m.id:
                     active_idx = idx
                     break
             msg_dict["active_index"] = active_idx
-            
+
         session_history.append(msg_dict)
 
     return {
@@ -256,218 +266,6 @@ def delete_session(session_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=str(e))
 
 
-@router.get("/{session_id}/memory-processing")
-def get_memory_processing_status(session_id: int, db: Session = Depends(get_db)):
-    """只读本故事的提纯任务状态，不入队或调用模型。"""
-    session = get_single_session(session_id, db)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if session.persona is None:
-        raise HTTPException(status_code=409, detail="Session has no persona")
-    from services.memory.memory_extraction_jobs import processing_status
-    return {"session_id": session_id, **processing_status(session.persona.id, db)}
-
-
-@router.post("/{session_id}/trigger_summary")
-def trigger_memory_summary(session_id: int, db: Session = Depends(get_db)):
-    """手动触发指定会话的记忆提纯流程"""
-    session = get_single_session(session_id, db)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    from services.memory.memory_extraction_jobs import processing_status, request_capture
-    if session.persona is None:
-        raise HTTPException(status_code=409, detail="Session has no persona")
-    request_capture(session.persona.id, db, force=True)
-    state = processing_status(session.persona.id, db)
-
-    return {
-        "message": ("记忆提纯已完成" if state["status"] == "completed" else
-                    "消息来源已变化，旧候选已取消" if state["status"] == "failed" else
-                    "部分记忆待重试，将自动重试" if state["status"] == "retrying" else "记忆已接收，后台处理中"),
-        "session_id": session_id,
-        "extracted_count": 0,
-        **state,
-    }
-
-
-@router.post("/{session_id}/trigger_cognition")
-def trigger_cognition_update(session_id: int, db: Session = Depends(get_db)):
-    """手动触发指定会话的认知状态更新"""
-    session = get_single_session(session_id, db)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if not session.persona:
-        raise HTTPException(status_code=404, detail="Session has no persona")
-
-    new_cognition = cognition_service.update_cognition_state(session.persona.id, db)
-
-    return {
-        "message": "认知更新已完成",
-        "session_id": session_id,
-        "cognition_state": new_cognition,
-    }
-
-
-@router.put("/messages/{message_id}")
-def update_message(message_id: int, request: MessageUpdate, db: Session = Depends(get_db)):
-    """编辑/更新单条聊天消息内容"""
-    try:
-        return message_service.update_message(message_id, request.content, db)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@router.delete("/messages/{message_id}")
-@router.post("/messages/{message_id}/delete")
-def delete_message(message_id: int, db: Session = Depends(get_db)):
-    """
-    删除单条聊天消息，并执行好感度与心情回滚缓冲，同时提供未提纯和认知指针的安全降级保护。
-    """
-    try:
-        result = message_service.delete_message(message_id, db)
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-
-@router.get("/{session_id}/memories")
-def get_session_memories(
-    session_id: int,
-    q: str | None = Query(None, max_length=200, description="搜索关键词"),
-    scope: Literal["all", "local", "inherited"] = Query("all"),
-    status: Literal["active", "superseded", "all"] = Query("active"),
-    limit: int = Query(20, ge=1, le=100, description="获取记忆卡片的条数限制"),
-    offset: int = Query(0, ge=0, description="获取记忆卡片的偏移量"),
-    db: Session = Depends(get_db)
-):
-    """获取指定故事线可见记忆；筛选与统计均在数据库分页前完成。"""
-    try:
-        return session_memory_query_service.query_session_memories(
-            session_id=session_id,
-            q=q,
-            scope=scope,
-            status=status,
-            limit=limit,
-            offset=offset,
-            db=db,
-        )
-    except session_memory_query_service.MemoryQueryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@router.post("/{session_id}/memories")
-def create_session_memory(session_id: int, request: MemoryCreateRequest, db: Session = Depends(get_db)):
-    """手动在指定会话下添加一条事实记忆（写入 SQLite 和 ChromaDB）"""
-    try:
-        chunk = session_memory_service.create_memory(
-            session_id=session_id,
-            content=request.content,
-            memory_type=request.memory_type,
-            importance_score=request.importance_score,
-            db=db,
-        )
-    except session_memory_service.SessionMemoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    return {
-        "message": "Memory added successfully",
-        "memory": {
-            "id": chunk.id,
-            "content": chunk.content,
-            "memory_type": chunk.memory_type.value,
-            "importance_score": chunk.importance_score,
-            "is_local": True,
-            "created_at": chunk.created_at.isoformat() if chunk.created_at else None,
-            "origin_session_id": chunk.origin_session_id,
-            "source_start_message_id": chunk.source_start_message_id,
-            "source_message_id": chunk.source_message_id,
-            "supersedes_id": chunk.supersedes_id,
-            "is_superseded": False,
-        }
-    }
-
-
-@router.put("/{session_id}/memories/{memory_id}")
-def update_session_memory(session_id: int, memory_id: int, request: MemoryUpdateRequest, db: Session = Depends(get_db)):
-    """更新某条属于当前会话的本地记忆（继承的只读记忆不允许在此更新）"""
-    try:
-        updated_chunk = session_memory_service.update_memory(
-            session_id=session_id,
-            memory_id=memory_id,
-            content=request.content,
-            importance_score=request.importance_score,
-            db=db,
-        )
-        return {
-            "message": "Memory updated successfully",
-            "memory": {
-                "id": updated_chunk.id,
-                "content": updated_chunk.content,
-                "importance_score": updated_chunk.importance_score,
-                "source_start_message_id": updated_chunk.source_start_message_id,
-                "source_message_id": updated_chunk.source_message_id,
-                "supersedes_id": updated_chunk.supersedes_id,
-            }
-        }
-    except session_memory_service.InheritedMemoryMutationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except session_memory_service.ProtectedMemoryMutationError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except session_memory_service.SessionMemoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@router.delete("/{session_id}/memories/{memory_id}")
-def delete_session_memory(session_id: int, memory_id: int, db: Session = Depends(get_db)):
-    """删除属于当前会话的某条本地记忆（继承的只读记忆不允许在此删除）"""
-    try:
-        session_memory_service.delete_memory(session_id, memory_id, db)
-    except session_memory_service.InheritedMemoryMutationError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except session_memory_service.ProtectedMemoryMutationError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except session_memory_service.SessionMemoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return {"message": "Memory deleted successfully", "memory_id": memory_id}
-
-
-def _consolidation_response(action, *args):
-    try:
-        return action(*args)
-    except session_memory_service.SessionMemoryNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except memory_consolidation_service.ConsolidationConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except memory_consolidation_service.ConsolidationModelError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.get("/{session_id}/memory-consolidations")
-def list_memory_consolidations(session_id: int, limit: int = Query(10, ge=1, le=20), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    return _consolidation_response(memory_consolidation_service.list_batches, session_id, db, limit, offset)
-
-
-@router.post("/{session_id}/memory-consolidations/preview")
-def preview_memory_consolidation(session_id: int, request: MemoryConsolidationPreviewRequest, db: Session = Depends(get_db)):
-    return _consolidation_response(memory_consolidation_service.preview, session_id, request.after_id, db, request.mode)
-
-
-@router.post("/{session_id}/memory-consolidations/{batch_id}/apply")
-def apply_memory_consolidation(session_id: int, batch_id: int, request: MemoryConsolidationApplyRequest, db: Session = Depends(get_db)):
-    return _consolidation_response(memory_consolidation_service.apply, session_id, batch_id, request.group_ids, db, request.expected_revision)
-
-
-@router.put("/{session_id}/memory-consolidations/{batch_id}/groups/{group_id}")
-def review_memory_consolidation_group(session_id: int, batch_id: int, group_id: int, request: MemoryConsolidationReviewRequest, db: Session = Depends(get_db)):
-    return _consolidation_response(memory_consolidation_service.review_group, session_id, batch_id, group_id, request, db)
-
-
-@router.post("/{session_id}/memory-consolidations/{batch_id}/undo")
-def undo_memory_consolidation(session_id: int, batch_id: int, db: Session = Depends(get_db)):
-    return _consolidation_response(memory_consolidation_service.undo, session_id, batch_id, db)
-
-
 @router.get("/{session_id}/compile_prompt")
 async def compile_session_prompt(
     session_id: int,
@@ -484,11 +282,11 @@ async def compile_session_prompt(
     session = get_single_session(session_id, db)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    
+
     persona = session.persona
     if not persona:
         raise HTTPException(status_code=404, detail="Session has no persona")
-        
+
     character = persona.character
     if not character:
         raise HTTPException(status_code=404, detail="Character not found")
@@ -544,3 +342,8 @@ async def compile_session_prompt(
         "messages": messages,
         "token_estimate": estimate_prompt_tokens(messages),
     }
+
+
+router.include_router(session_messages_router)
+router.include_router(session_memories_router)
+router.include_router(session_consolidations_router)

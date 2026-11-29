@@ -260,6 +260,42 @@ class RouterServiceBoundaryTests(unittest.TestCase):
         )
         self.assertEqual([session_id], result["session_ids"])
 
+    def test_models_package_reexports_all_tables_and_enums(self):
+        import core.models as models
+
+        expected = {
+            "Base", "Character", "CharacterPackageImport", "CharacterPortrait", "CharacterTranslation",
+            "ChatMessage", "ContextCheckpoint", "GraphEntity", "GraphRelation",
+            "GroupContentItem", "GroupContentUnit", "GroupContentVisibility", "GroupDirectorStep",
+            "GroupDispatch", "GroupInheritedMemorySnapshot", "GroupMemberInsight", "GroupMemoryCapture",
+            "GroupPersonaOrigin", "GroupRecallCard", "GroupRound", "GroupRoundCandidate",
+            "GroupRoundOperation", "GroupUnitVisibility", "Lorebook", "MemoryChunk",
+            "MemoryConsolidation", "MemoryConsolidationScan", "MemoryConsolidationScope",
+            "MemoryConsolidationSource", "MemoryEventBuffer", "MemoryExtractionJob",
+            "MemoryType", "MessageRole", "OutboxJob", "OutboxJobStatus",
+            "Session", "SessionPersona", "_install_group_recall_triggers", "character_lorebooks",
+        }
+        self.assertTrue(expected.issubset(set(models.__all__)))
+        for name in expected:
+            self.assertTrue(hasattr(models, name), name)
+        self.assertIn("group_recall_cards", models.Base.metadata.tables)
+        self.assertIn("character_lorebooks", models.Base.metadata.tables)
+
+    def test_sessions_subrouters_preserve_single_boundary_and_compat_exports(self):
+        from application.session_routes import SingleChatRoute
+        from routers import session_consolidations, session_memories, session_messages, sessions
+
+        for subrouter in (session_messages.router, session_memories.router, session_consolidations.router):
+            self.assertIs(subrouter.route_class, SingleChatRoute)
+        for name in (
+            "update_message", "delete_message",
+            "get_memory_processing_status", "trigger_memory_summary", "trigger_cognition_update",
+            "get_session_memories", "create_session_memory", "update_session_memory", "delete_session_memory",
+            "list_memory_consolidations", "preview_memory_consolidation",
+            "apply_memory_consolidation", "review_memory_consolidation_group", "undo_memory_consolidation",
+        ):
+            self.assertTrue(hasattr(sessions, name), name)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,87 @@
+"""角色扮演记忆系统数据库模型子包；保持 ``from core.models import ...`` 全量兼容导出。"""
+
+from core.models.base import Base, MemoryType, MessageRole
+from core.models.character import (
+    Character,
+    CharacterPackageImport,
+    CharacterPortrait,
+    CharacterTranslation,
+)
+from core.models.group import (
+    GroupContentItem,
+    GroupContentUnit,
+    GroupContentVisibility,
+    GroupDirectorStep,
+    GroupDispatch,
+    GroupInheritedMemorySnapshot,
+    GroupMemberInsight,
+    GroupMemoryCapture,
+    GroupPersonaOrigin,
+    GroupRecallCard,
+    GroupRound,
+    GroupRoundCandidate,
+    GroupRoundOperation,
+    GroupUnitVisibility,
+    _install_group_recall_triggers,
+)
+from core.models.infra import OutboxJob, OutboxJobStatus
+from core.models.lorebook import Lorebook, character_lorebooks
+from core.models.memory import (
+    GraphEntity,
+    GraphRelation,
+    MemoryChunk,
+    MemoryConsolidation,
+    MemoryConsolidationScan,
+    MemoryConsolidationScope,
+    MemoryConsolidationSource,
+    MemoryEventBuffer,
+    MemoryExtractionJob,
+)
+from core.models.session import (
+    ChatMessage,
+    ContextCheckpoint,
+    Session,
+    SessionPersona,
+)
+
+__all__ = [
+    "Base",
+    "Character",
+    "CharacterPackageImport",
+    "CharacterPortrait",
+    "CharacterTranslation",
+    "ChatMessage",
+    "ContextCheckpoint",
+    "GraphEntity",
+    "GraphRelation",
+    "GroupContentItem",
+    "GroupContentUnit",
+    "GroupContentVisibility",
+    "GroupDirectorStep",
+    "GroupDispatch",
+    "GroupInheritedMemorySnapshot",
+    "GroupMemberInsight",
+    "GroupMemoryCapture",
+    "GroupPersonaOrigin",
+    "GroupRecallCard",
+    "GroupRound",
+    "GroupRoundCandidate",
+    "GroupRoundOperation",
+    "GroupUnitVisibility",
+    "Lorebook",
+    "MemoryChunk",
+    "MemoryConsolidation",
+    "MemoryConsolidationScan",
+    "MemoryConsolidationScope",
+    "MemoryConsolidationSource",
+    "MemoryEventBuffer",
+    "MemoryExtractionJob",
+    "MemoryType",
+    "MessageRole",
+    "OutboxJob",
+    "OutboxJobStatus",
+    "Session",
+    "SessionPersona",
+    "_install_group_recall_triggers",
+    "character_lorebooks",
+]
