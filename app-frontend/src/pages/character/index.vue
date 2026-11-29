@@ -9,12 +9,20 @@
 
     <scroll-view scroll-y class="character-scroll" :lower-threshold="360" @scrolltolower="loadNextPage">
       <view class="gallery-content">
-        <view class="gallery-toolbar">
+        <view v-if="personaStore.characterList.length > 0" class="gallery-toolbar">
           <view class="gallery-toolbar-left">
             <text class="gallery-toolbar-label">你收藏的故事主角</text>
             <text v-if="personaStore.characterList.length > 0" class="gallery-toolbar-count">{{ filteredCharacters.length }}</text>
           </view>
-          <view class="gallery-import-pill" role="button" @tap="goToImport">
+          <view
+            class="gallery-import-pill"
+            role="button"
+            aria-label="导入角色卡"
+            tabindex="0"
+            @tap="goToImport"
+            @keydown.enter.prevent="goToImport"
+            @keydown.space.prevent="goToImport"
+          >
             <text class="gallery-import-pill-text">+ 导入角色卡</text>
           </view>
         </view>
@@ -28,7 +36,16 @@
             placeholder="搜索角色名、作者或简介…"
             placeholder-class="gallery-search-placeholder"
           />
-          <view v-if="searchQuery" class="gallery-search-clear" role="button" aria-label="清空搜索" @tap="searchQuery = ''">
+          <view
+            v-if="searchQuery"
+            class="gallery-search-clear"
+            role="button"
+            aria-label="清空搜索"
+            tabindex="0"
+            @tap="searchQuery = ''"
+            @keydown.enter.prevent="searchQuery = ''"
+            @keydown.space.prevent="searchQuery = ''"
+          >
             <text>×</text>
           </view>
         </view>
@@ -46,7 +63,12 @@
             v-for="char in filteredCharacters"
             :key="char.id"
             class="character-card"
+            role="button"
+            :aria-label="`查看${char.name || '未命名角色'}的档案`"
+            tabindex="0"
             @tap="goToDetail(char)"
+            @keydown.enter.prevent="goToDetail(char)"
+            @keydown.space.prevent="goToDetail(char)"
             @longpress="onCharacterLongPress(char)"
             @contextmenu.prevent="onCharacterLongPress(char)"
           >
@@ -125,7 +147,10 @@
       class="create-fab"
       role="button"
       aria-label="创建角色"
+      tabindex="0"
       @tap="goToCreate"
+      @keydown.enter.prevent="goToCreate"
+      @keydown.space.prevent="goToCreate"
     >
       <image class="create-fab-icon" src="/static/icons/header_plus.svg" mode="aspectFit" />
     </view>
@@ -305,7 +330,10 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 }
 
 .gallery-import-pill {
+  min-height: 64rpx;
   padding: 10rpx 22rpx;
+  display: flex;
+  align-items: center;
   border-radius: 999rpx;
   background-color: rgba(112, 174, 155, 0.14);
   border: 1px solid rgba(112, 174, 155, 0.24);
@@ -315,6 +343,13 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 .gallery-import-pill:active {
   background-color: rgba(112, 174, 155, 0.24);
   transform: scale(0.97);
+}
+
+.gallery-import-pill:focus-visible,
+.create-fab:focus-visible,
+.gallery-search-clear:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
 }
 
 .gallery-import-pill-text {
@@ -387,6 +422,11 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 .character-card:active {
   box-shadow: 0 8rpx 24rpx rgba(20, 34, 28, 0.18);
   transform: scale(0.978);
+}
+
+.character-card:focus-visible {
+  outline: 4rpx solid rgba(66, 122, 106, 0.36);
+  outline-offset: 4rpx;
 }
 
 .character-art {

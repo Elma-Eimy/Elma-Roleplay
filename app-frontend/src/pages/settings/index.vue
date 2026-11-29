@@ -1,20 +1,19 @@
 <template>
   <view class="page-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`">
-    <!-- 自定义导航栏 -->
-    <view class="nav-bar">
-      <text class="nav-title">设置</text>
-    </view>
+    <AppPageHeader
+      title="设置"
+      eyebrow="PREFERENCES"
+      subtitle="让故事按你的方式运行"
+    />
 
     <scroll-view scroll-y class="settings-scroll">
       <view class="settings-list">
         <view class="settings-hero">
-          <text class="hero-eyebrow">APP PREFERENCES</text>
-          <text class="hero-title">让故事按你的方式运行</text>
           <text class="hero-description">从分类入口调整体验。主页面只保留当前状态，需要时再展开具体参数。</text>
           <view class="hero-status-row">
             <view class="hero-status">
               <view class="status-dot" :class="{ 'is-mock': isMock }"></view>
-              <text>{{ isMock ? 'Mock 模式' : 'API 已连接' }}</text>
+              <text>{{ isMock ? 'Mock 本地模式' : 'API 模式 · 未检测连接' }}</text>
             </view>
             <view class="hero-status">
               <view class="status-dot" :class="{ 'is-ready': apiKeyConfigured || isMock }"></view>
@@ -24,7 +23,17 @@
         </view>
 
         <view class="category-grid">
-          <view class="category-card" :class="{ 'is-active': activeCategory === 'appearance' }" @tap="toggleCategory('appearance')">
+          <view
+            class="category-card"
+            :class="{ 'is-active': activeCategory === 'appearance' }"
+            role="button"
+            aria-label="外观与沉浸"
+            :aria-expanded="activeCategory === 'appearance'"
+            tabindex="0"
+            @tap="toggleCategory('appearance')"
+            @keydown.enter.prevent="toggleCategory('appearance')"
+            @keydown.space.prevent="toggleCategory('appearance')"
+          >
             <view class="category-icon-wrap mint">
               <image class="category-icon" src="/static/icons/settings_font.svg" mode="aspectFit" />
             </view>
@@ -32,7 +41,17 @@
             <text class="category-status">{{ appearanceSummary }}</text>
           </view>
 
-          <view class="category-card" :class="{ 'is-active': activeCategory === 'engine' }" @tap="toggleCategory('engine')">
+          <view
+            class="category-card"
+            :class="{ 'is-active': activeCategory === 'engine' }"
+            role="button"
+            aria-label="模型与生成"
+            :aria-expanded="activeCategory === 'engine'"
+            tabindex="0"
+            @tap="toggleCategory('engine')"
+            @keydown.enter.prevent="toggleCategory('engine')"
+            @keydown.space.prevent="toggleCategory('engine')"
+          >
             <view class="category-icon-wrap blue">
               <image class="category-icon" src="/static/icons/settings_database.svg" mode="aspectFit" />
             </view>
@@ -40,7 +59,17 @@
             <text class="category-status">温度 {{ engineSettings.temperature.toFixed(1) }}</text>
           </view>
 
-          <view class="category-card" :class="{ 'is-active': activeCategory === 'memory' }" @tap="toggleCategory('memory')">
+          <view
+            class="category-card"
+            :class="{ 'is-active': activeCategory === 'memory' }"
+            role="button"
+            aria-label="记忆与世界"
+            :aria-expanded="activeCategory === 'memory'"
+            tabindex="0"
+            @tap="toggleCategory('memory')"
+            @keydown.enter.prevent="toggleCategory('memory')"
+            @keydown.space.prevent="toggleCategory('memory')"
+          >
             <view class="category-icon-wrap gold">
               <image class="category-icon" src="/static/icons/modal_book_gray.svg" mode="aspectFit" />
             </view>
@@ -48,15 +77,36 @@
             <text class="category-status">管理世界书库</text>
           </view>
 
-          <view class="category-card" :class="{ 'is-active': activeCategory === 'connection' }" @tap="toggleCategory('connection')">
+          <view
+            class="category-card"
+            :class="{ 'is-active': activeCategory === 'connection' }"
+            role="button"
+            aria-label="连接与安全"
+            :aria-expanded="activeCategory === 'connection'"
+            tabindex="0"
+            @tap="toggleCategory('connection')"
+            @keydown.enter.prevent="toggleCategory('connection')"
+            @keydown.space.prevent="toggleCategory('connection')"
+          >
             <view class="category-icon-wrap lilac">
               <image class="category-icon" src="/static/icons/settings_globe.svg" mode="aspectFit" />
             </view>
             <text class="category-name">连接与安全</text>
-            <text class="category-status">{{ isMock ? 'Mock 模拟' : 'API 联调' }}</text>
+            <text class="category-status">{{ isMock ? 'Mock 本地' : 'API 模式' }}</text>
           </view>
 
-          <view class="category-card category-card-wide" :class="{ 'is-active': activeCategory === 'data' }" @tap="toggleCategory('data')">
+          <view
+            v-if="isMock"
+            class="category-card category-card-wide"
+            :class="{ 'is-active': activeCategory === 'data' }"
+            role="button"
+            aria-label="数据管理"
+            :aria-expanded="activeCategory === 'data'"
+            tabindex="0"
+            @tap="toggleCategory('data')"
+            @keydown.enter.prevent="toggleCategory('data')"
+            @keydown.space.prevent="toggleCategory('data')"
+          >
             <view class="category-icon-wrap neutral">
               <image class="category-icon" src="/static/icons/drawer_trash.svg" mode="aspectFit" />
             </view>
@@ -74,7 +124,15 @@
               <text class="detail-eyebrow">当前分类</text>
               <text class="detail-title">{{ activeCategoryTitle }}</text>
             </view>
-            <view class="detail-close" @tap="activeCategory = null">×</view>
+            <view
+              class="detail-close"
+              role="button"
+              aria-label="收起设置分类"
+              tabindex="0"
+              @tap="activeCategory = null"
+              @keydown.enter.prevent="activeCategory = null"
+              @keydown.space.prevent="activeCategory = null"
+            >×</view>
           </view>
 
           <view v-show="activeCategory === 'appearance'" class="setting-group">
@@ -89,7 +147,12 @@
                   :key="item.value"
                   class="appearance-pill"
                   :class="{ 'is-active': chatSettingsStore.readingPrefs.colorTheme === item.value }"
+                  role="button"
+                  :aria-pressed="chatSettingsStore.readingPrefs.colorTheme === item.value"
+                  tabindex="0"
                   @tap="chatSettingsStore.updateReadingPrefs({ colorTheme: item.value })"
+                  @keydown.enter.prevent="chatSettingsStore.updateReadingPrefs({ colorTheme: item.value })"
+                  @keydown.space.prevent="chatSettingsStore.updateReadingPrefs({ colorTheme: item.value })"
                 >{{ item.label }}</view>
               </view>
             </view>
@@ -104,7 +167,12 @@
                   :key="item.value"
                   class="appearance-pill"
                   :class="{ 'is-active': chatSettingsStore.readingPrefs.fontFamily === item.value }"
+                  role="button"
+                  :aria-pressed="chatSettingsStore.readingPrefs.fontFamily === item.value"
+                  tabindex="0"
                   @tap="chatSettingsStore.updateReadingPrefs({ fontFamily: item.value })"
+                  @keydown.enter.prevent="chatSettingsStore.updateReadingPrefs({ fontFamily: item.value })"
+                  @keydown.space.prevent="chatSettingsStore.updateReadingPrefs({ fontFamily: item.value })"
                 >{{ item.label }}</view>
               </view>
             </view>
@@ -116,7 +184,12 @@
                   :key="item.value"
                   class="appearance-pill"
                   :class="{ 'is-active': chatSettingsStore.readingPrefs.fontScale === item.value }"
+                  role="button"
+                  :aria-pressed="chatSettingsStore.readingPrefs.fontScale === item.value"
+                  tabindex="0"
                   @tap="chatSettingsStore.updateReadingPrefs({ fontScale: item.value })"
+                  @keydown.enter.prevent="chatSettingsStore.updateReadingPrefs({ fontScale: item.value })"
+                  @keydown.space.prevent="chatSettingsStore.updateReadingPrefs({ fontScale: item.value })"
                 >{{ item.label }}</view>
               </view>
             </view>
@@ -128,7 +201,12 @@
                   :key="item.value"
                   class="appearance-pill"
                   :class="{ 'is-active': chatSettingsStore.readingPrefs.lineSpacing === item.value }"
+                  role="button"
+                  :aria-pressed="chatSettingsStore.readingPrefs.lineSpacing === item.value"
+                  tabindex="0"
                   @tap="chatSettingsStore.updateReadingPrefs({ lineSpacing: item.value })"
+                  @keydown.enter.prevent="chatSettingsStore.updateReadingPrefs({ lineSpacing: item.value })"
+                  @keydown.space.prevent="chatSettingsStore.updateReadingPrefs({ lineSpacing: item.value })"
                 >{{ item.label }}</view>
               </view>
             </view>
@@ -140,7 +218,12 @@
                   :key="item.value"
                   class="appearance-pill"
                   :class="{ 'is-active': chatSettingsStore.readingPrefs.bubbleStyle === item.value }"
+                  role="button"
+                  :aria-pressed="chatSettingsStore.readingPrefs.bubbleStyle === item.value"
+                  tabindex="0"
                   @tap="chatSettingsStore.updateReadingPrefs({ bubbleStyle: item.value })"
+                  @keydown.enter.prevent="chatSettingsStore.updateReadingPrefs({ bubbleStyle: item.value })"
+                  @keydown.space.prevent="chatSettingsStore.updateReadingPrefs({ bubbleStyle: item.value })"
                 >{{ item.label }}</view>
               </view>
             </view>
@@ -156,7 +239,15 @@
           </view>
 
           <view v-show="activeCategory === 'memory'" class="setting-group">
-            <view class="setting-item" @tap="goToLorebooks">
+            <view
+              class="setting-item"
+              role="button"
+              aria-label="独立世界书库"
+              tabindex="0"
+              @tap="goToLorebooks"
+              @keydown.enter.prevent="goToLorebooks"
+              @keydown.space.prevent="goToLorebooks"
+            >
               <view class="setting-item-left">
                 <image class="item-icon" src="/static/icons/modal_book_gray.svg" mode="aspectFit" />
                 <view class="setting-info">
@@ -186,9 +277,17 @@
                   <text class="setting-desc">当前应用使用的数据来源</text>
                 </view>
               </view>
-              <text class="status-tag" :class="{ 'is-mock': isMock }">{{ isMock ? 'Mock 模拟' : 'API 联调' }}</text>
+              <text class="status-tag" :class="{ 'is-mock': isMock }">{{ isMock ? 'Mock 本地' : 'API 模式' }}</text>
             </view>
-            <view class="setting-item" @tap="openUrlModal">
+            <view
+              class="setting-item"
+              role="button"
+              aria-label="服务器连接地址"
+              tabindex="0"
+              @tap="openUrlModal"
+              @keydown.enter.prevent="openUrlModal"
+              @keydown.space.prevent="openUrlModal"
+            >
               <view class="setting-item-left">
                 <image class="item-icon" src="/static/icons/settings_globe.svg" mode="aspectFit" />
                 <view class="setting-info">
@@ -198,7 +297,15 @@
               </view>
               <image class="chevron" src="/static/icons/settings_chevron.svg" mode="aspectFit" />
             </view>
-            <view class="setting-item" @tap="openKeyModal">
+            <view
+              class="setting-item"
+              role="button"
+              aria-label="API 访问密钥"
+              tabindex="0"
+              @tap="openKeyModal"
+              @keydown.enter.prevent="openKeyModal"
+              @keydown.space.prevent="openKeyModal"
+            >
               <view class="setting-item-left">
                 <image class="item-icon" src="/static/icons/settings_key.svg" mode="aspectFit" />
                 <view class="setting-info">
@@ -212,7 +319,15 @@
 
           <view v-show="activeCategory === 'data'" class="danger-zone">
             <text class="danger-zone-label">危险操作</text>
-            <view class="setting-item danger-item" @tap="handleResetDatabase">
+            <view
+              class="setting-item danger-item"
+              role="button"
+              aria-label="重置本地 Mock 数据库"
+              tabindex="0"
+              @tap="handleResetDatabase"
+              @keydown.enter.prevent="handleResetDatabase"
+              @keydown.space.prevent="handleResetDatabase"
+            >
               <view class="setting-item-left">
                 <image class="item-icon danger-icon" src="/static/icons/drawer_trash.svg" mode="aspectFit" />
                 <view class="setting-info">
@@ -228,7 +343,7 @@
         <view class="about-card">
           <view class="about-copy">
             <text class="about-title">AI 角色扮演</text>
-            <text class="about-description">测试中ing</text>
+            <text class="about-description">单用户私有化故事工作区</text>
           </view>
           <text class="version-text">v1.0</text>
         </view>
@@ -260,6 +375,7 @@
 import { ref, reactive, computed, onUnmounted } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import TabBar from "@/components/common/TabBar.vue";
+import AppPageHeader from "@/components/common/AppPageHeader.vue";
 import { USE_MOCK, getSavedBaseUrl, setSavedBaseUrl, setSavedApiKey } from "@/api/config";
 import { getSettings, updateSettings, DEFAULT_SETTINGS } from "@/api/settings";
 import type { AppSettings } from "@/api/settings";

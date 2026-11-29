@@ -466,6 +466,9 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 }
 
 .form-content {
+  width: 100%;
+  max-width: 840px;
+  margin: 0 auto;
   padding: 38rpx var(--app-page-gutter, 36rpx) 240rpx;
   display: flex;
   flex-direction: column;
@@ -805,7 +808,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 
 .save-btn {
   height: 88rpx;
-  background-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-strong, #427a6a);
   border-radius: 44rpx;
   display: flex;
   align-items: center;
@@ -814,7 +817,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 }
 
 .save-btn:active {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: #386556;
   transform: scale(0.975);
 }
 
@@ -879,6 +882,16 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 .greeting-textarea, .notes-textarea { height: 360rpx; overflow-y: auto; }
 .greeting-actions { display: flex; flex-wrap: wrap; gap: 16rpx; margin: 20rpx 0; }
 .greeting-actions button { margin: 0; font-size: 23rpx; color: #4f8e7c; }
+@media screen and (min-width: 900px) {
+  .footer {
+    left: 50%;
+    width: 840px;
+    transform: translateX(-50%);
+    border-right: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+    border-left: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+    border-radius: 24px 24px 0 0;
+  }
+}
 </style>
 
 <style scoped>
