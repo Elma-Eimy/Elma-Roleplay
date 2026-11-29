@@ -54,9 +54,9 @@ page {
   --app-color-surface-elevated: rgba(255, 255, 255, 0.92);
   --app-color-text-primary: #26332e;
   --app-color-text-secondary: #64716b;
-  --app-color-text-muted: #89958f;
+  --app-color-text-muted: #68766f;
   --app-color-primary: #70ae9b;
-  --app-color-primary-strong: #4f8e7c;
+  --app-color-primary-strong: #427a6a;
   --app-color-primary-soft: rgba(112, 174, 155, 0.14);
   --app-color-secondary: #8bb8dc;
   --app-color-warm: #f1c98d;
