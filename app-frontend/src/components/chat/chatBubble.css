@@ -1,0 +1,301 @@
+/* ===== 元数据区域 ===== */
+.meta-area {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 8rpx;
+  margin-left: 8rpx;
+}
+
+.meta-tag {
+  font-size: 20rpx;
+  padding: 3rpx 12rpx;
+  border-radius: 40rpx;
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.5));
+  color: var(--app-color-text-secondary, #7c8983);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+}
+
+.meta-tag.emotion {
+  font-weight: 500;
+}
+
+.meta-tag.affection {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+}
+
+.affection-pop {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  color: var(--app-color-primary-strong, #4f8e7c);
+  font-size: 24rpx;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: affection-float 1.8s ease-out both;
+}
+
+.affection-pop.negative {
+  color: var(--app-color-danger, #d9655d);
+}
+
+@keyframes affection-float {
+  0% { opacity: 0; transform: translate(-50%, 8rpx); }
+  15% { opacity: 1; transform: translate(-50%, 0); }
+  70% { opacity: 1; transform: translate(-50%, -16rpx); }
+  100% { opacity: 0; transform: translate(-50%, -28rpx); }
+}
+
+.meta-tag.affection.positive {
+  color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  border-color: rgba(112, 174, 155, 0.18);
+  font-weight: 600;
+}
+
+.meta-tag.affection.negative {
+  color: var(--app-color-danger, #d9655d);
+  background-color: rgba(217, 101, 93, 0.07);
+  border-color: rgba(217, 101, 93, 0.16);
+  font-weight: 600;
+}
+
+.affection-heart-icon-bubble {
+  width: 20rpx;
+  height: 20rpx;
+  flex-shrink: 0;
+}
+
+.meta-tag.model-used {
+  color: var(--app-color-text-muted, #a4aea9);
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* ===== TTS Button & Waveform Styles ===== */
+.tts-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tts-btn.is-playing {
+  color: var(--app-color-primary-strong, #4f8e7c);
+  border-color: rgba(112, 174, 155, 0.2);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.tts-icon {
+  width: 20rpx;
+  height: 20rpx;
+  flex-shrink: 0;
+}
+
+.tts-text {
+  font-size: 19rpx;
+  font-weight: 500;
+}
+
+.waveform {
+  display: flex;
+  align-items: flex-end;
+  gap: 3rpx;
+  width: 20rpx;
+  height: 20rpx;
+}
+
+.wave-bar {
+  width: 3rpx;
+  height: 6rpx;
+  background-color: var(--app-color-primary, #70ae9b);
+  border-radius: 2rpx;
+  animation: bounce 0.8s ease-in-out infinite alternate;
+}
+
+.bar-1 {
+  animation-delay: 0.1s;
+}
+
+.bar-2 {
+  animation-delay: 0.3s;
+  height: 12rpx;
+}
+
+.bar-3 {
+  animation-delay: 0.5s;
+}
+
+@keyframes bounce {
+  from {
+    height: 6rpx;
+  }
+  to {
+    height: 18rpx;
+  }
+}
+
+/* ===== 状态指示器 ===== */
+.status-indicator {
+  height: 24rpx;
+  display: flex;
+  align-items: center;
+}
+
+.dot-typing {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background-color: rgba(79, 142, 124, 0.7);
+  box-shadow:
+    16rpx 0 0 0 rgba(79, 142, 124, 0.48),
+    32rpx 0 0 0 rgba(79, 142, 124, 0.28);
+  animation: typing 1s infinite linear;
+  margin-left: 4rpx;
+}
+
+@keyframes typing {
+  0% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.48), 32rpx 0 0 0 rgba(79, 142, 124, 0.28); }
+  33% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.7), 32rpx 0 0 0 rgba(79, 142, 124, 0.48); }
+  66% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.28), 32rpx 0 0 0 rgba(79, 142, 124, 0.7); }
+  100% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.48), 32rpx 0 0 0 rgba(79, 142, 124, 0.28); }
+}
+
+.cursor-blink {
+  display: inline-block;
+  width: 4rpx;
+  height: 26rpx;
+  background-color: var(--app-color-primary-strong, #4f8e7c);
+  vertical-align: middle;
+  margin-left: 4rpx;
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* ===== AI 思考动态点（流式输出中且尚无内容） ===== */
+.streaming-indicator {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ai-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 6rpx 4rpx;
+}
+
+.ai-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background-color: var(--app-color-primary, #70ae9b);
+  animation: ai-bounce 1.4s ease-in-out infinite;
+}
+
+.ai-dot.delay-1 {
+  animation-delay: 0.2s;
+}
+
+.ai-dot.delay-2 {
+  animation-delay: 0.4s;
+}
+
+@keyframes ai-bounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-8rpx);
+    opacity: 1;
+  }
+}
+
+.error-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 8rpx;
+}
+
+.error-text {
+  font-size: 22rpx;
+  color: var(--app-color-danger, #d9655d);
+}
+
+.retry-link {
+  padding: 4rpx 16rpx;
+  border: 1px solid rgba(217, 101, 93, 0.24);
+  border-radius: var(--app-radius-pill, 999rpx);
+  color: var(--app-color-danger, #d9655d);
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.retry-link:active {
+  background-color: rgba(217, 101, 93, 0.08);
+}
+
+/* ===== AI 候选版本切换器 (Swipe Multi-Replies) ===== */
+.candidate-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 8rpx;
+  margin-top: 8rpx;
+  margin-left: 8rpx;
+  padding: 2rpx 4rpx;
+  background-color: transparent;
+  border: 0;
+  transition: all 0.2s;
+  z-index: 10;
+}
+
+.candidate-pager:active {
+  background-color: transparent;
+}
+
+.pager-btn {
+  width: 44rpx;
+  height: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.pager-btn:active {
+  transform: scale(0.85);
+}
+
+.pager-arrow {
+  font-size: 34rpx;
+  color: var(--app-color-text-muted, #a4aea9);
+  font-weight: 300;
+}
+
+.candidate-pager.is-disabled {
+  opacity: 0.45;
+}
+
+.pager-text {
+  font-size: 22rpx;
+  color: var(--app-color-text-secondary, #64716b);
+  font-weight: 600;
+  min-width: 64rpx;
+  text-align: center;
+  letter-spacing: 0.5px;
+}

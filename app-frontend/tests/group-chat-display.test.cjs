@@ -29,6 +29,7 @@ function fixture(initialStorage = []) {
       },
     },
   })('utils/chatDrafts.ts');
+  const groupDetailView = createLoader()('utils/groupDetailView.ts');
   const state = Object.fromEntries(source.match(/const \{ group,([\s\S]*?)\} = state;/)[0]
     .replace(/const \{|\} = state;/g, '').split(',').map(name => [name.trim(), vue.ref(null)]));
   Object.assign(state, { group: vue.ref({ session_id: 1, members }), rounds: vue.ref([]),
@@ -64,6 +65,7 @@ function fixture(initialStorage = []) {
       if (name.endsWith('/characters')) return { getAvatarUrl: value => value };
       if (name.endsWith('/useStoryKeepsakes')) return { STORY_PALETTES: [{}] };
       if (name.endsWith('/groupRounds')) return {};
+      if (name.endsWith('/groupDetailView')) return groupDetailView;
       if (name.endsWith('/chatDrafts')) return chatDrafts;
       throw new Error(`Unexpected dependency: ${name}`);
     } }, { filename });
