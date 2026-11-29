@@ -7,8 +7,12 @@
       'is-loading': loading,
     }"
     role="button"
+    :aria-label="label"
     :aria-disabled="disabled || loading"
+    tabindex="0"
     @tap="handleTap"
+    @keydown.enter.prevent="handleTap"
+    @keydown.space.prevent="handleTap"
   >
     <view v-if="loading" class="button-spinner" aria-hidden="true"></view>
     <slot v-else name="icon"></slot>
@@ -53,8 +57,8 @@ const handleTap = () => {
   gap: 12rpx;
   padding: 0 32rpx;
   border-radius: var(--app-radius-pill, 999rpx);
-  background-color: var(--app-color-primary, #70ae9b);
-  box-shadow: 0 12rpx 28rpx rgba(79, 142, 124, 0.2);
+  background-color: var(--app-color-primary-strong, #427a6a);
+  box-shadow: 0 12rpx 28rpx rgba(56, 101, 86, 0.2);
   color: #ffffff;
   transition:
     transform var(--app-motion-fast, 160ms) ease,
@@ -63,8 +67,13 @@ const handleTap = () => {
 }
 
 .app-primary-button:active {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: #386556;
   transform: scale(0.97);
+}
+
+.app-primary-button:focus-visible {
+  outline: 4rpx solid rgba(66, 122, 106, 0.28);
+  outline-offset: 4rpx;
 }
 
 .app-primary-button.is-block {

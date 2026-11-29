@@ -60,7 +60,12 @@
 
             <view
               class="featured-card"
+              role="button"
+              :aria-label="`继续故事${featuredStory.title}`"
+              tabindex="0"
               @tap="goToStory(featuredStory)"
+              @keydown.enter.prevent="goToStory(featuredStory)"
+              @keydown.space.prevent="goToStory(featuredStory)"
               @longpress="onStoryLongPress(featuredStory)"
               @contextmenu.prevent="onStoryLongPress(featuredStory)"
             >
@@ -137,7 +142,10 @@
                   :class="{ 'has-portrait': !!character.avatar_path }"
                   role="button"
                   :aria-label="`查看${character.name || '未命名角色'}的档案`"
+                  tabindex="0"
                   @tap="goToCharacter(character.id)"
+                  @keydown.enter.prevent="goToCharacter(character.id)"
+                  @keydown.space.prevent="goToCharacter(character.id)"
                 >
                   <view class="character-portrait-wrap">
                     <AvatarImage
@@ -154,7 +162,15 @@
                   </view>
                 </view>
 
-                <view class="character-shortcut add-character-shortcut" @tap="goToCreateCharacter">
+                <view
+                  class="character-shortcut add-character-shortcut"
+                  role="button"
+                  aria-label="创建新角色"
+                  tabindex="0"
+                  @tap="goToCreateCharacter"
+                  @keydown.enter.prevent="goToCreateCharacter"
+                  @keydown.space.prevent="goToCreateCharacter"
+                >
                   <view class="character-portrait-wrap add-character-portrait">
                     <text class="add-character-plus">＋</text>
                   </view>
@@ -178,7 +194,12 @@
                 v-for="story in recentStories"
                 :key="story.key"
                 class="story-row"
+                role="button"
+                :aria-label="`继续故事${story.title}`"
+                tabindex="0"
                 @tap="goToStory(story)"
+                @keydown.enter.prevent="goToStory(story)"
+                @keydown.space.prevent="goToStory(story)"
                 @longpress="onStoryLongPress(story)"
                 @contextmenu.prevent="onStoryLongPress(story)"
               >

@@ -6,7 +6,10 @@
         class="back-button app-icon-button"
         role="button"
         aria-label="返回"
+        tabindex="0"
         @tap="handleBack"
+        @keydown.enter.prevent="handleBack"
+        @keydown.space.prevent="handleBack"
       >
         <image
           class="back-icon"

@@ -3,7 +3,15 @@
     class="custom-header"
     :class="{ 'is-android': isAndroid, 'is-faded': isFaded }"
   >
-    <view class="header-btn left-btn" @tap="emit('back')">
+    <view
+      class="header-btn left-btn"
+      role="button"
+      aria-label="返回"
+      tabindex="0"
+      @tap="emit('back')"
+      @keydown.enter.prevent="emit('back')"
+      @keydown.space.prevent="emit('back')"
+    >
       <image
         class="back-icon"
         src="/static/icons/header_back.svg"
@@ -11,7 +19,15 @@
       />
     </view>
 
-    <view class="header-center" @tap="emit('open-status')">
+    <view
+      class="header-center"
+      role="button"
+      aria-label="查看角色状态"
+      tabindex="0"
+      @tap="emit('open-status')"
+      @keydown.enter.prevent="emit('open-status')"
+      @keydown.space.prevent="emit('open-status')"
+    >
       <AvatarImage
         v-if="avatarUrl"
         class="header-avatar"
@@ -41,7 +57,10 @@
         class="header-keepsake-pill"
         role="button"
         aria-label="打开回忆册"
+        tabindex="0"
         @tap="emit('open-keepsake')"
+        @keydown.enter.prevent="emit('open-keepsake')"
+        @keydown.space.prevent="emit('open-keepsake')"
       >
         <text class="header-keepsake-text">回忆册</text>
         <text class="header-keepsake-count">{{ keepsakeCount ? String(keepsakeCount).padStart(2, '0') : '＋' }}</text>
@@ -49,8 +68,12 @@
       <view
         v-if="showPortraitToggle"
         class="header-btn"
+        role="button"
         aria-label="查看立绘"
+        tabindex="0"
         @tap="emit('toggle-portrait-view')"
+        @keydown.enter.prevent="emit('toggle-portrait-view')"
+        @keydown.space.prevent="emit('toggle-portrait-view')"
       >
         <image
           class="camera-icon"
@@ -58,7 +81,15 @@
           mode="aspectFit"
         />
       </view>
-      <view class="header-btn right-btn" @tap="emit('open-status')">
+      <view
+        class="header-btn right-btn"
+        role="button"
+        aria-label="打开聊天设置"
+        tabindex="0"
+        @tap="emit('open-status')"
+        @keydown.enter.prevent="emit('open-status')"
+        @keydown.space.prevent="emit('open-status')"
+      >
         <image
           class="info-icon"
           src="/static/icons/header_info.svg"
@@ -124,6 +155,7 @@ const emit = defineEmits<{
 }
 
 .header-btn {
+  position: relative;
   width: 72rpx;
   height: 72rpx;
   display: flex;
@@ -137,9 +169,23 @@ const emit = defineEmits<{
     background-color var(--app-motion-fast, 160ms) ease;
 }
 
+.header-btn::after {
+  content: "";
+  position: absolute;
+  inset: -8rpx;
+}
+
 .header-btn:active {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   transform: scale(0.94);
+}
+
+.header-btn:focus-visible,
+.header-center:focus-visible,
+.header-keepsake-pill:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
+  border-radius: 24rpx;
 }
 
 .left-btn {
@@ -153,6 +199,7 @@ const emit = defineEmits<{
 }
 
 .header-keepsake-pill {
+  position: relative;
   min-height: 58rpx;
   padding: 0 18rpx;
   display: inline-flex;

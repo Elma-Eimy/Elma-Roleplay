@@ -12,14 +12,26 @@
 
 /* ===== 顶部操作与菜单 ===== */
 .plus-btn {
+  position: relative;
   width: 72rpx;
   height: 72rpx;
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   transition: transform var(--app-motion-normal, 240ms) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.plus-btn::after {
+  content: "";
+  position: absolute;
+  inset: -8rpx;
+}
+
 .plus-btn:active {
   transform: scale(0.94);
+}
+
+.plus-btn:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
 }
 
 .plus-btn.is-active {
@@ -151,6 +163,13 @@
 
 .featured-card:active {
   transform: scale(0.986);
+}
+
+.featured-card:focus-visible,
+.story-row:focus-visible,
+.character-shortcut:focus-visible {
+  outline: 4rpx solid rgba(66, 122, 106, 0.32);
+  outline-offset: 4rpx;
 }
 
 .featured-art {
