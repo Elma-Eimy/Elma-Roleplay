@@ -1,0 +1,506 @@
+.panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 28rpx;
+}
+
+/* ===== 宣纸书房 × 精密仪器双字体语义类 ===== */
+.atelier-serif {
+  font-family: Georgia, "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif;
+}
+
+.atelier-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 外置小节眉标 + 温润分组卡 ===== */
+.section-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.section-header {
+  padding: 0 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.section-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+}
+
+.section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 23rpx;
+  font-weight: 680;
+  letter-spacing: 0.8rpx;
+}
+
+.section-title::before {
+  content: "";
+  width: 6rpx;
+  height: 18rpx;
+  border-radius: 999rpx;
+  background-color: var(--app-color-primary, #70ae9b);
+  flex-shrink: 0;
+}
+
+.section-text-btn {
+  padding: 6rpx 12rpx;
+  color: var(--app-color-primary-strong, #427a6a);
+  font-size: 23rpx;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  border-radius: 12rpx;
+  transition: opacity var(--app-motion-fast, 160ms) ease, background-color var(--app-motion-fast, 160ms) ease;
+}
+
+.section-text-btn:active {
+  opacity: 0.72;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.section-text-btn:focus-visible,
+.panel-card-header.is-clickable:focus-visible,
+.quick-pill:focus-visible,
+.step-btn:focus-visible,
+.panel-action-row:focus-visible,
+.feature-entry-card:focus-visible {
+  outline: 4rpx solid rgba(66, 122, 106, 0.28);
+  outline-offset: 2rpx;
+}
+
+.panel-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  border-radius: 28rpx;
+  background-color: var(--app-color-surface-elevated, rgba(252, 253, 251, 0.92));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    var(--app-shadow-soft, 0 8rpx 26rpx rgba(36, 58, 49, 0.05));
+  overflow: hidden;
+}
+
+.panel-card-body {
+  padding: 24rpx 28rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.panel-card-header {
+  padding: 24rpx 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.panel-card-header.is-clickable {
+  cursor: pointer;
+}
+
+.panel-card-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.panel-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.panel-card-title {
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 27rpx;
+  font-weight: 640;
+}
+
+.panel-card-desc {
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 22rpx;
+  line-height: 1.48;
+}
+
+/* ===== 未保存微圆点与托管小标签 ===== */
+.dirty-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background-color: var(--app-color-warning, #d69c4a);
+  flex-shrink: 0;
+}
+
+.lock-badge {
+  padding: 3rpx 12rpx;
+  border-radius: 10rpx;
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-muted, #68766f);
+  font-size: 20rpx;
+  font-weight: 560;
+  flex-shrink: 0;
+}
+
+.notice-banner {
+  padding: 16rpx 22rpx;
+  border-radius: 18rpx;
+  border: 1px solid rgba(214, 156, 74, 0.22);
+  background-color: rgba(214, 156, 74, 0.08);
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+/* ===== 紧凑指标速览栏 ===== */
+.metric-strip {
+  padding: 18rpx 22rpx;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8rpx;
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.07));
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+}
+
+.metric-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rpx;
+  text-align: center;
+}
+
+.metric-label {
+  color: var(--app-color-text-muted, #75827c);
+  font-size: 19rpx;
+  letter-spacing: 0.4rpx;
+}
+
+.metric-value {
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 25rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 分组内参数行 ===== */
+.param-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.param-row {
+  padding: 24rpx 28rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  position: relative;
+}
+
+.param-row + .param-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 28rpx;
+  right: 28rpx;
+  height: 1px;
+  background-color: var(--app-color-border, rgba(38, 51, 46, 0.07));
+}
+
+.param-row.is-disabled {
+  opacity: 0.56;
+}
+
+.param-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.param-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.param-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.param-name {
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 27rpx;
+  font-weight: 620;
+}
+
+.param-desc {
+  color: var(--app-color-text-secondary, #75827c);
+  font-size: 22rpx;
+  line-height: 1.44;
+}
+
+.param-value-num {
+  color: var(--app-color-primary-strong, #427a6a);
+  font-size: 28rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* ===== 专业感滑块组 + 两端极淡刻度 ===== */
+.slider-wrap {
+  padding: 0 6rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.param-slider {
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.slider-bounds {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4rpx;
+}
+
+.slider-bound-text {
+  color: var(--app-color-text-muted, #8a9790);
+  font-size: 19rpx;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 纤细一体式步进器 ===== */
+.stepper {
+  height: 56rpx;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 18rpx;
+  background-color: var(--app-color-surface-muted, #eff3f0);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.step-btn {
+  width: 54rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 28rpx;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--app-motion-fast, 160ms) ease;
+}
+
+.step-btn:active {
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
+}
+
+.step-value {
+  min-width: 66rpx;
+  padding: 0 6rpx;
+  text-align: center;
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 25rpx;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 柔和无硬边快捷档位芯片 ===== */
+.quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.quick-pill {
+  height: 48rpx;
+  padding: 0 18rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14rpx;
+  border: 1px solid transparent;
+  background-color: var(--app-color-surface-muted, #eff3f0);
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 21rpx;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background-color var(--app-motion-fast, 160ms) ease,
+    color var(--app-motion-fast, 160ms) ease;
+}
+
+.quick-pill.is-active {
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
+  color: var(--app-color-primary-strong, #427a6a);
+  font-weight: 660;
+}
+
+.quick-pill.is-disabled {
+  pointer-events: none;
+  opacity: 0.52;
+}
+
+/* ===== 列表操作行 ===== */
+.panel-action-row {
+  padding: 22rpx 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18rpx;
+  position: relative;
+  cursor: pointer;
+  transition: background-color var(--app-motion-fast, 160ms) ease;
+}
+
+.panel-action-row + .panel-action-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 28rpx;
+  right: 28rpx;
+  height: 1px;
+  background-color: var(--app-color-border, rgba(38, 51, 46, 0.07));
+}
+
+.panel-action-row:active {
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+}
+
+.panel-action-left {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-icon-badge {
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--app-color-surface-muted, #eff3f0);
+  flex-shrink: 0;
+}
+
+.panel-action-icon {
+  width: 32rpx;
+  height: 32rpx;
+  filter: var(--app-icon-filter, none);
+}
+
+.panel-action-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-action-title {
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 27rpx;
+  font-weight: 620;
+}
+
+.panel-action-desc {
+  color: var(--app-color-text-secondary, #75827c);
+  font-size: 22rpx;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+
+.panel-chevron {
+  width: 26rpx;
+  height: 26rpx;
+  flex-shrink: 0;
+  opacity: 0.58;
+  filter: var(--app-icon-filter, none);
+  transition: transform var(--app-motion-fast, 160ms) ease;
+}
+
+.panel-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* ===== 轻盈输入框与柔底选择器 ===== */
+.panel-input {
+  width: 100%;
+  height: 76rpx;
+  box-sizing: border-box;
+  padding: 0 22rpx;
+  border: 1px solid transparent;
+  border-radius: 16rpx;
+  background-color: var(--app-color-surface-muted, #eff3f0);
+  color: var(--app-color-text-primary, #26332e);
+  font-size: 25rpx;
+}
+
+.panel-input:focus {
+  border-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-surface, #ffffff);
+}
+
+.panel-select-value {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14rpx;
+  min-height: 76rpx;
+  padding: 10rpx 22rpx;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 16rpx;
+  background-color: var(--app-color-surface-muted, #eff3f0);
+  font-size: 25rpx;
+  color: var(--app-color-text-primary, #26332e);
+}
+
+.panel-select-arrow {
+  flex-shrink: 0;
+  color: var(--app-color-text-secondary, #64716b);
+}
+
+.field-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.field-label {
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 22rpx;
+  font-weight: 600;
+}
