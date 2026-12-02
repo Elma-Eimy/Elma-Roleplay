@@ -1,5 +1,5 @@
 <template>
-  <view v-if="isOpen" class="modal-backdrop">
+  <view v-if="isOpen" class="modal-backdrop" @tap.self="close">
     <view class="edit-modal">
       <text class="modal-title">服务器连接地址配置</text>
       <text class="modal-desc">请在此输入后端服务器的 API 访问地址（例如：http://127.0.0.1:8000）。修改后会实时生效并保存于本地缓存中。</text>
@@ -130,12 +130,12 @@ const save = () => {
 }
 
 .modal-btn.cancel {
-  background-color: rgba(38, 51, 46, 0.05);
+  background-color: var(--app-color-surface-muted, #f1f5f3);
   color: var(--app-color-text-secondary, #64716b);
 }
 
 .modal-btn.cancel:active {
-  background-color: rgba(38, 51, 46, 0.1);
+  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .modal-btn.save {

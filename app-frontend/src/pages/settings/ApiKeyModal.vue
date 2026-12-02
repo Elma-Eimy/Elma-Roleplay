@@ -1,5 +1,5 @@
 <template>
-  <view v-if="isOpen" class="modal-backdrop">
+  <view v-if="isOpen" class="modal-backdrop" @tap.self="close">
     <view class="edit-modal">
       <text class="modal-title">API 访问密钥配置</text>
       <text class="modal-desc">当后端开启 ACCESS_API_KEY 访问控制时，请在此配置匹配的 X-API-Key 密钥。</text>
@@ -8,6 +8,8 @@
         v-model="inputValue"
         placeholder="请输入密钥..."
         password
+        confirm-type="done"
+        @confirm="save"
       />
       <view class="modal-actions">
         <view class="modal-btn cancel" @tap="close">取消</view>
@@ -120,12 +122,12 @@ const save = () => {
 }
 
 .modal-btn.cancel {
-  background-color: rgba(38, 51, 46, 0.05);
+  background-color: var(--app-color-surface-muted, #f1f5f3);
   color: var(--app-color-text-secondary, #64716b);
 }
 
 .modal-btn.cancel:active {
-  background-color: rgba(38, 51, 46, 0.1);
+  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .modal-btn.save {
