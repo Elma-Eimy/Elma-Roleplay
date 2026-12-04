@@ -159,6 +159,7 @@
       :isOpen="isBranchTreeOpen"
       :isLoading="isBranchTreeLoading"
       :sessions="sessionsList"
+      :currentSessionId="currentSessionId"
       @close="isBranchTreeOpen = false"
       @tap-node="switchSession"
       @longpress-node="handleTreeNodeLongpress"

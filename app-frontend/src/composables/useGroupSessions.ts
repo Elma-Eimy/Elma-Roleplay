@@ -207,6 +207,15 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
     member.greetingIndex = index;
     member.greetingContent = member.greetings[index].content;
   }
+  function moveMember(index: number, delta: -1 | 1) {
+    if (locked.value) return;
+    const target = index + delta;
+    if (index < 0 || index >= members.value.length || target < 0 || target >= members.value.length) return;
+    const next = [...members.value];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    members.value = next;
+  }
   async function loadSources(member: DraftMember, more = false) {
     if (!scope.active() || locked.value || member.loadingSources || member.mode !== "single_snapshot" || !members.value.includes(member)
       || (more && !member.hasMoreSources)) return;
@@ -261,7 +270,7 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
   }
   return { title, nickname, sharedSetting, characters, members, loadingCharacters, hasMoreCharacters,
     characterError, submitting, error, uncertain, created, locked, validation, supportsSnapshots,
-    loadCharacters, toggleCharacter, setMode, loadSources, loadGreetings, selectGreeting, submit,
+    loadCharacters, toggleCharacter, moveMember, setMode, loadSources, loadGreetings, selectGreeting, submit,
     show() {
       if (!scope.activate()) return;
       void loadCharacters();

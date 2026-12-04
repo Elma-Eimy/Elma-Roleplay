@@ -16,11 +16,8 @@
         <!-- 导入入口 -->
         <view class="import-card" @tap="triggerFileInput">
           <view class="import-icon-container">
-            <svg class="import-svg-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M4 19.5C4 18.6716 4.67157 18 5.5 18H20V4H5.5C4.67157 4 4 4.67157 4 5.5V19.5Z" stroke="#007aff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M4 19.5C4 20.3284 4.67157 21 5.5 21H20" stroke="#007aff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M12 7V13M12 13L9.5 10.5M12 13L14.5 10.5" stroke="#007aff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            <image class="import-icon" src="/static/icons/modal_book_gray.svg" mode="aspectFit" />
+            <view class="import-plus-badge"><text class="import-plus-text">+</text></view>
           </view>
           <view class="import-info">
             <text class="import-title">导入世界书</text>
@@ -360,6 +357,7 @@ const onLongPress = (lb: LorebookSummary) => {
 }
 
 .import-icon-container {
+  position: relative;
   width: 88rpx;
   height: 88rpx;
   border-radius: 20rpx;
@@ -370,9 +368,31 @@ const onLongPress = (lb: LorebookSummary) => {
   flex-shrink: 0;
 }
 
-.import-svg-icon {
-  width: 48rpx;
-  height: 48rpx;
+.import-icon {
+  width: 44rpx;
+  height: 44rpx;
+  filter: var(--app-icon-filter, none);
+}
+
+.import-plus-badge {
+  position: absolute;
+  right: 8rpx;
+  bottom: 8rpx;
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  background-color: var(--app-color-primary, #70ae9b);
+  border: 2rpx solid var(--app-color-surface, #ffffff);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.import-plus-text {
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .import-info {
@@ -448,6 +468,7 @@ const onLongPress = (lb: LorebookSummary) => {
   width: 38rpx;
   height: 38rpx;
   flex-shrink: 0;
+  filter: var(--app-icon-filter, none);
 }
 
 .book-name {

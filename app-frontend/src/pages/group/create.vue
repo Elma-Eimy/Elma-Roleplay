@@ -1,5 +1,6 @@
 <template>
-  <view class="group-page" :class="`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`">
+  <view class="group-page app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`">
+    <AppSoftGlow />
     <AppPageHeader title="创建群聊" eyebrow="NEW GROUP" subtitle="为这次相遇选择共同的起点" show-back />
     <scroll-view class="group-scroll" scroll-y>
       <view class="group-content">
@@ -16,20 +17,80 @@
         <view class="group-card">
           <view class="group-row"><text class="group-heading">选择角色</text><text class="group-caption">已选 {{ members.length }}/3</text></view>
           <text class="group-copy">选择 2–3 名角色，同一张角色卡不能重复加入。</text>
+          <view v-if="characters.length > 0" class="character-search-box">
+            <input
+              v-model="searchQuery"
+              class="character-search-input"
+              type="text"
+              confirm-type="search"
+              :disabled="locked"
+              placeholder="搜索角色名、作者或简介…"
+            />
+            <view
+              v-if="searchQuery"
+              class="character-search-clear"
+              role="button"
+              aria-label="清空搜索"
+              @tap="searchQuery = ''"
+            >
+              <text>×</text>
+            </view>
+          </view>
           <AppStatusState v-if="loadingCharacters && !characters.length" kind="loading" title="正在读取角色" />
           <AppStatusState v-else-if="characterError && !characters.length" kind="error" title="角色读取失败" :description="characterError" action-label="重新加载" @action="reloadCharacters" />
           <AppStatusState v-else-if="!characters.length" kind="empty" title="还没有角色" description="先到角色库创建角色，再回来邀请他们加入。" />
-          <view v-for="character in characters" :key="character.id" class="character-option" :class="{ selected: selected(character.id) }" role="checkbox" :aria-checked="selected(character.id)" :aria-disabled="locked" @tap="state.toggleCharacter(character)">
-            <AvatarImage class="group-avatar" :src="getAvatarUrl(character.avatar_path || '', 'sm')" />
-            <view class="character-copy"><view class="character-name-row"><text class="group-label">{{ character.name }}</text><text v-if="character.creator" class="character-creator">· {{ character.creator }}</text></view><text class="character-description">{{ character.description || '从角色卡设定开始' }}</text></view>
-            <text class="selection-mark">{{ selected(character.id) ? '✓' : '＋' }}</text>
-          </view>
+          <template v-else>
+            <view
+              v-for="character in filteredCharacters"
+              :key="character.id"
+              class="character-option"
+              :class="{ selected: selected(character.id) }"
+              role="checkbox"
+              :aria-checked="selected(character.id)"
+              :aria-disabled="locked"
+              @tap="state.toggleCharacter(character)"
+            >
+              <AvatarImage class="group-avatar" :src="getAvatarUrl(character.avatar_path || '', 'sm')" />
+              <view class="character-copy">
+                <view class="character-name-row">
+                  <text class="group-label">{{ character.name }}</text>
+                  <text v-if="character.creator" class="character-creator">· {{ character.creator }}</text>
+                </view>
+                <text class="character-description">{{ plainCardText(character.description) || '从角色卡设定开始' }}</text>
+              </view>
+              <text class="selection-mark">{{ selected(character.id) ? '✓' : '＋' }}</text>
+            </view>
+            <view v-if="!filteredCharacters.length" class="character-search-empty">
+              <text class="group-copy">没有找到与“{{ searchQuery.trim() }}”匹配的角色</text>
+              <view class="group-action" role="button" @tap="searchQuery = ''">清空搜索</view>
+            </view>
+          </template>
           <text v-if="characterError && characters.length" class="group-error">{{ characterError }}</text>
           <view v-if="hasMoreCharacters" class="group-action" role="button" :aria-disabled="loadingCharacters || locked" @tap="moreCharacters">{{ loadingCharacters ? '正在读取…' : '加载更多角色' }}</view>
         </view>
 
-        <view v-for="member in members" :key="member.character.id" class="group-card">
-          <view class="group-row"><text class="group-heading">{{ member.character.name }}的起点</text><view class="group-action" role="button" :aria-disabled="locked" @tap="state.toggleCharacter(member.character)">移除</view></view>
+        <view v-for="(member, idx) in members" :key="member.character.id" class="group-card">
+          <view class="group-row member-card-head">
+            <view class="member-title-wrap">
+              <text class="member-slot-pill">成员 {{ idx + 1 }}</text>
+              <text class="group-heading">{{ member.character.name }}的起点</text>
+            </view>
+            <view class="member-head-actions">
+              <button
+                class="member-order-btn"
+                :disabled="locked || idx === 0"
+                aria-label="上移成员"
+                @tap="state.moveMember(idx, -1)"
+              >↑</button>
+              <button
+                class="member-order-btn"
+                :disabled="locked || idx === members.length - 1"
+                aria-label="下移成员"
+                @tap="state.moveMember(idx, 1)"
+              >↓</button>
+              <view class="group-action group-danger" role="button" :aria-disabled="locked" @tap="state.toggleCharacter(member.character)">移除</view>
+            </view>
+          </view>
           <picker :range="modeLabels" :value="member.mode === 'card' ? 0 : 1" :disabled="locked" @change="changeMode(member.character.id, $event)">
             <view class="group-picker">{{ member.mode === 'card' ? '从原卡开始' : '导入单聊快照' }}　⌄</view>
           </picker>
@@ -68,20 +129,33 @@
 </template>
 
 <script setup lang="ts">
+import { computed, ref } from "vue";
 import { onShow, onHide, onUnload } from "@dcloudio/uni-app";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
+import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
 import AppStatusState from "@/components/common/AppStatusState.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import { getAvatarUrl } from "@/api/characters";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { useGroupSessionCreate } from "@/composables/useGroupSessions";
+import { plainCardText } from "@/utils/characterCard";
 
 const chatSettingsStore = useChatSettingsStore();
 const state = useGroupSessionCreate(group => uni.redirectTo({ url: `/pages/group/detail?sessionId=${group.session_id}` }));
 const { title, nickname, sharedSetting, characters, members, loadingCharacters, hasMoreCharacters,
   characterError, submitting, error, uncertain, created, locked, validation, supportsSnapshots } = state;
 const modeLabels = supportsSnapshots ? ["从原卡开始", "导入单聊快照"] : ["从原卡开始"];
+const searchQuery = ref("");
+const filteredCharacters = computed(() => {
+  const keyword = searchQuery.value.trim().toLowerCase();
+  if (!keyword) return characters.value;
+  return characters.value.filter((char) => {
+    const haystack = [char.name || "", char.creator || "", plainCardText(char.description || "")].join(" ").toLowerCase();
+    return haystack.includes(keyword);
+  });
+});
+
 onShow(state.show); onHide(state.hide); onUnload(state.hide);
 const selected = (id: number) => members.value.some(member => member.character.id === id);
 const reloadCharacters = () => state.loadCharacters();
@@ -109,7 +183,56 @@ const openCreated = () => { if (created.value) uni.redirectTo({ url: `/pages/gro
 
 <style scoped>
 @import "./group.css";
-.character-option { display: flex; align-items: center; gap: 20rpx; padding: 20rpx 12rpx; margin-top: 16rpx; border: 1px solid var(--app-color-border); border-radius: var(--app-radius-sm); }
+.character-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-top: 20rpx;
+}
+.character-search-input {
+  width: 100%;
+  height: 74rpx;
+  padding: 0 64rpx 0 24rpx;
+  border: 1px solid var(--app-color-border-strong);
+  border-radius: var(--app-radius-sm);
+  background-color: var(--app-color-background);
+  color: var(--app-color-text-primary);
+  font-size: var(--app-font-size-body-sm);
+  box-sizing: border-box;
+}
+.character-search-clear {
+  position: absolute;
+  right: 14rpx;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--app-color-surface-muted);
+  color: var(--app-color-text-secondary);
+  font-size: 26rpx;
+  line-height: 1;
+}
+.character-search-empty {
+  padding: 28rpx 0 8rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+.character-option {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 20rpx 18rpx;
+  margin-top: 16rpx;
+  border: 1px solid var(--app-color-border);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-color-background);
+  transition: background-color var(--app-motion-fast, 160ms) ease, border-color var(--app-motion-fast, 160ms) ease, transform var(--app-motion-fast, 160ms) ease;
+}
+.character-option:active { transform: scale(0.99); }
 .character-option.selected { background: var(--app-color-primary-soft); border-color: var(--app-color-primary); }
 .character-copy { flex: 1; min-width: 0; }
 .character-name-row { display: flex; align-items: baseline; gap: 8rpx; min-width: 0; margin: 0 0 8rpx; }
@@ -117,4 +240,31 @@ const openCreated = () => { if (created.value) uni.redirectTo({ url: `/pages/gro
 .character-creator { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--app-font-size-caption); color: var(--app-color-text-secondary); }
 .character-description { display: block; color: var(--app-color-text-secondary); font-size: var(--app-font-size-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selection-mark { color: var(--app-color-primary-strong); font-size: 34rpx; padding: 12rpx; }
+.member-card-head { margin-bottom: 12rpx; }
+.member-title-wrap { display: flex; align-items: center; gap: 12rpx; min-width: 0; flex: 1; }
+.member-slot-pill {
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: var(--app-color-primary-soft);
+  color: var(--app-color-primary-strong);
+  font-size: 20rpx;
+  font-weight: 650;
+}
+.member-head-actions { display: flex; align-items: center; gap: 8rpx; flex-shrink: 0; }
+.member-order-btn {
+  margin: 0;
+  width: 56rpx;
+  height: 56rpx;
+  padding: 0;
+  line-height: 56rpx;
+  border-radius: 50%;
+  border: 1px solid var(--app-color-border-strong);
+  background: var(--app-color-surface-muted);
+  color: var(--app-color-text-primary);
+  font-size: 24rpx;
+  font-weight: 650;
+}
+.member-order-btn::after { border: 0; }
+.member-order-btn[disabled] { opacity: 0.35; }
 </style>

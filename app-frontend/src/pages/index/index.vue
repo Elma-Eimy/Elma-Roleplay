@@ -272,16 +272,15 @@
     </scroll-view>
 
     <!-- 重命名会话模态框 -->
-    <view v-if="renamingSessionId !== null" class="rename-modal-backdrop">
-      <view class="rename-modal">
-        <text class="modal-title">{{ renamingKind === 'group' ? '重命名群聊' : '重命名会话' }}</text>
-        <input class="rename-input" v-model="newSessionTitle" maxlength="50" placeholder="请输入新名称..." :focus="true" />
-        <view class="modal-actions">
-          <view class="modal-btn cancel" @tap="cancelRename">取消</view>
-          <view class="modal-btn save" @tap="saveRename">保存</view>
-        </view>
-      </view>
-    </view>
+    <RenameSessionModal
+      :is-open="renamingSessionId !== null"
+      :title="newSessionTitle"
+      :heading="renamingKind === 'group' ? '重命名群聊' : '重命名会话'"
+      placeholder="请输入新名称..."
+      :saving="isRenamingSession"
+      @close="cancelRename"
+      @save="saveRename"
+    />
     <!-- 自定义底部导航栏 -->
     <TabBar activeTab="index" />
   </view>
@@ -310,6 +309,7 @@ import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
+import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import { getAvatarUrl } from "@/api/characters";
 
 const personaStore = usePersonaStore();
@@ -319,6 +319,7 @@ const isMenuOpen = ref(false);
 const renamingSessionId = ref<number | null>(null);
 const renamingKind = ref<"single" | "group">("single");
 const newSessionTitle = ref("");
+const isRenamingSession = ref(false);
 
 const singleSessions = ref<HomeSingleSession[]>([]);
 const groupSessions = ref<GroupSessionDetail[]>([]);
@@ -588,23 +589,27 @@ const onStoryLongPress = (story: HomeStoryItem) => {
 };
 
 const cancelRename = () => {
+  if (isRenamingSession.value) return;
   renamingSessionId.value = null;
   renamingKind.value = "single";
   newSessionTitle.value = "";
 };
 
-const saveRename = async () => {
-  if (renamingSessionId.value !== null && newSessionTitle.value.trim() !== "") {
+const saveRename = async (submittedTitle?: string) => {
+  const nextTitle = (typeof submittedTitle === "string" ? submittedTitle : newSessionTitle.value).trim();
+  if (renamingSessionId.value !== null && nextTitle !== "" && !isRenamingSession.value) {
+    isRenamingSession.value = true;
     try {
-      const nextTitle = newSessionTitle.value.trim();
       if (renamingKind.value === "group") {
         await updateGroupSessionTitle(renamingSessionId.value, nextTitle);
       } else {
         await updateSessionTitle(renamingSessionId.value, nextTitle);
       }
+      isRenamingSession.value = false;
       cancelRename();
       await loadRecentStories();
     } catch (e) {
+      isRenamingSession.value = false;
       console.error("Failed to update session title", e);
       const errMessage = e instanceof Error ? e.message : "重命名失败，请稍后重试";
       uni.showToast({ title: errMessage || "重命名失败", icon: "none" });

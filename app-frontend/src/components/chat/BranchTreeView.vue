@@ -20,6 +20,7 @@
             :depth="0"
             :is-last="true"
             :latest-session-id="latestSessionId"
+            :current-session-id="currentSessionId"
             @tap-node="emitTapNode"
             @longpress-node="emitLongpressNode"
             @branch-node="emitBranchNode"
@@ -46,6 +47,7 @@ import type { BranchTreeSession, BranchTreeNodeData } from "@/types/chat";
 
 const props = defineProps<{
   sessions: BranchTreeSession[];
+  currentSessionId?: number | null;
 }>();
 
 const emit = defineEmits<{

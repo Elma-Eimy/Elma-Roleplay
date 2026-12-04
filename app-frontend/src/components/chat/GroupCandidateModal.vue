@@ -260,24 +260,13 @@ const previewPortraits = computed(
   width: 92vw;
   max-width: 780rpx;
   height: 84vh;
-  background-color: #f6f8f7;
-  color: #26332e;
-  --app-color-text-primary: #26332e;
-  --app-color-text-secondary: #64716b;
-  --app-color-text-muted: #7c8983;
-  --app-color-primary-strong: #3f7e6d;
-  --app-color-primary-soft: #e8f1ed;
-  --app-color-border: #e6ebe8;
-  --app-color-border-strong: #d3ddd8;
-  --app-color-surface: #ffffff;
-  --app-color-surface-soft: #ffffff;
-  --app-color-background: #f6f8f7;
-  --app-color-danger: #d9655d;
+  background-color: var(--app-color-background, #f7f9f7);
+  color: var(--app-color-text-primary, #26332e);
   border-radius: 32rpx;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 24rpx 64rpx rgba(18, 30, 25, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: var(--app-shadow-raised, 0 24rpx 64rpx rgba(18, 30, 25, 0.2));
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   animation: modalScaleUp 0.24s cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
 }
@@ -293,8 +282,8 @@ const previewPortraits = computed(
   align-items: center;
   gap: 20rpx;
   padding: 28rpx 32rpx 22rpx;
-  background-color: #ffffff;
-  border-bottom: 1px solid #e9eeeb;
+  background-color: var(--app-color-surface, #ffffff);
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .header-copy {
@@ -308,13 +297,13 @@ const previewPortraits = computed(
 .modal-title {
   font-size: 32rpx;
   font-weight: 700;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 
 .modal-subtitle {
   font-size: 22rpx;
   line-height: 1.4;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 .header-actions {
@@ -332,9 +321,9 @@ const previewPortraits = computed(
   margin: 0;
   padding: 0 20rpx;
   border-radius: 999rpx;
-  border: 1px solid #dce4e0;
-  background-color: #f6f8f7;
-  color: #3f7e6d;
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-primary-strong, #427a6a);
   font-size: 24rpx;
   font-weight: 600;
   line-height: 1;
@@ -351,26 +340,28 @@ const previewPortraits = computed(
 .pill-icon {
   width: 24rpx;
   height: 24rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .close-btn {
   width: 56rpx;
   height: 56rpx;
   border-radius: 50%;
-  background-color: rgba(38, 51, 46, 0.06);
+  background-color: var(--app-color-surface-muted, rgba(38, 51, 46, 0.06));
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .close-btn:active {
-  background-color: rgba(38, 51, 46, 0.12);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
 }
 
 .close-icon {
   width: 24rpx;
   height: 24rpx;
-  opacity: 0.7;
+  opacity: 0.72;
+  filter: var(--app-icon-filter, none);
 }
 
 .modal-scroll {
@@ -394,9 +385,9 @@ const previewPortraits = computed(
   display: block;
   padding: 18rpx 22rpx;
   border-radius: 18rpx;
-  background-color: #ffffff;
-  border: 1px solid #e6ebe8;
-  color: #64716b;
+  background-color: var(--app-color-surface, #ffffff);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  color: var(--app-color-text-secondary, #64716b);
   font-size: 23rpx;
   line-height: 1.55;
 }
@@ -408,7 +399,7 @@ const previewPortraits = computed(
 .candidate-status-text {
   display: block;
   font-size: 24rpx;
-  color: #64716b;
+  color: var(--app-color-text-secondary, #64716b);
   line-height: 1.6;
 }
 
@@ -416,9 +407,9 @@ const previewPortraits = computed(
   display: block;
   padding: 16rpx 20rpx;
   border-radius: 16rpx;
-  background-color: #fdf2f1;
-  border: 1px solid #f4d3d0;
-  color: #d9655d;
+  background-color: rgba(217, 101, 93, 0.1);
+  border: 1px solid rgba(217, 101, 93, 0.24);
+  color: var(--app-color-danger, #d9655d);
   font-size: 24rpx;
   line-height: 1.6;
   overflow-wrap: anywhere;
@@ -433,8 +424,8 @@ const previewPortraits = computed(
 .candidate-card {
   padding: 22rpx 24rpx;
   border-radius: 22rpx;
-  background-color: #ffffff;
-  border: 2rpx solid #e6ebe8;
+  background-color: var(--app-color-surface, #ffffff);
+  border: 2rpx solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   display: flex;
   flex-direction: column;
   gap: 16rpx;
@@ -447,13 +438,13 @@ const previewPortraits = computed(
 }
 
 .candidate-card.is-selected {
-  background-color: #f4faf7;
-  border-color: #b7d7ca;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.12));
+  border-color: var(--app-color-primary, #70ae9b);
 }
 
 .candidate-card.is-previewing {
-  border-color: #3f7e6d;
-  box-shadow: 0 8rpx 24rpx rgba(63, 126, 109, 0.14);
+  border-color: var(--app-color-primary-strong, #427a6a);
+  box-shadow: 0 8rpx 24rpx rgba(112, 174, 155, 0.16);
 }
 
 .candidate-card-head {
@@ -466,7 +457,7 @@ const previewPortraits = computed(
 .candidate-version {
   font-size: 28rpx;
   font-weight: 650;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 
 .candidate-badges {
@@ -481,23 +472,23 @@ const previewPortraits = computed(
   border-radius: 999rpx;
   font-size: 21rpx;
   font-weight: 600;
-  background-color: #eef3f0;
-  color: #64716b;
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 .candidate-badge.is-adopted {
-  background-color: #e2eee8;
-  color: #3f7e6d;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
+  color: var(--app-color-primary-strong, #427a6a);
 }
 
 .candidate-badge.is-paused {
-  background-color: #fcf3e3;
-  color: #9e6a1c;
+  background-color: rgba(214, 156, 74, 0.14);
+  color: var(--app-color-warning, #d69c4a);
 }
 
 .candidate-badge.is-failed {
-  background-color: #fdf0ef;
-  color: #d9655d;
+  background-color: rgba(217, 101, 93, 0.12);
+  color: var(--app-color-danger, #d9655d);
 }
 
 .candidate-actions {
@@ -511,9 +502,9 @@ const previewPortraits = computed(
   min-height: 60rpx;
   padding: 0 22rpx;
   border-radius: 999rpx;
-  border: 1px solid #d7e0dc;
-  background-color: #ffffff;
-  color: #26332e;
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+  background-color: var(--app-color-surface, #ffffff);
+  color: var(--app-color-text-primary, #26332e);
   font-size: 23rpx;
   font-weight: 560;
   line-height: 60rpx;
@@ -528,22 +519,22 @@ const previewPortraits = computed(
 }
 
 .candidate-action-btn.is-previewing {
-  border-color: #3f7e6d;
-  background-color: #eef7f3;
-  color: #2f6c5b;
+  border-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  color: var(--app-color-primary-strong, #427a6a);
   font-weight: 620;
 }
 
 .candidate-action-btn.is-primary {
-  background-color: #3f7e6d;
-  border-color: #3f7e6d;
+  background-color: var(--app-color-primary, #70ae9b);
+  border-color: var(--app-color-primary, #70ae9b);
   color: #ffffff;
 }
 
 .candidate-action-btn.is-accent {
-  border-color: #9ac6b5;
-  background-color: #eef7f3;
-  color: #2f6c5b;
+  border-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  color: var(--app-color-primary-strong, #427a6a);
 }
 
 .candidate-load-more {
@@ -551,9 +542,9 @@ const previewPortraits = computed(
   width: 100%;
   min-height: 68rpx;
   border-radius: 18rpx;
-  border: 1px dashed #cdd8d2;
-  background-color: #ffffff;
-  color: #3f7e6d;
+  border: 1px dashed var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+  background-color: var(--app-color-surface, #ffffff);
+  color: var(--app-color-primary-strong, #427a6a);
   font-size: 24rpx;
   font-weight: 600;
   line-height: 68rpx;
@@ -570,7 +561,7 @@ const previewPortraits = computed(
 .candidate-preview {
   margin-top: 8rpx;
   padding-top: 24rpx;
-  border-top: 1px solid #dfe6e2;
+  border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   display: flex;
   flex-direction: column;
   gap: 16rpx;
@@ -585,14 +576,14 @@ const previewPortraits = computed(
 .preview-title {
   font-size: 27rpx;
   font-weight: 650;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 
 .preview-transcript {
   padding: 16rpx 8rpx;
   border-radius: 22rpx;
-  background-color: #ffffff;
-  border: 1px solid #e6ebe8;
+  background-color: var(--app-color-surface, #ffffff);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .preview-section-label {
@@ -600,7 +591,7 @@ const previewPortraits = computed(
   margin-top: 8rpx;
   font-size: 26rpx;
   font-weight: 650;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 
 @media (prefers-reduced-motion: reduce) {

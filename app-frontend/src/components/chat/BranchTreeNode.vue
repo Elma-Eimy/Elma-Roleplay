@@ -4,21 +4,27 @@
     <view class="node-card-row">
       <!-- 非根节点的连接线区域 -->
       <view v-if="depth > 0" class="connector-line-wrapper">
-        <view class="connector-line-vertical" :class="{ 'is-last': isLast }"></view>
-        <view class="connector-line-horizontal"></view>
+        <view class="connector-line-curve"></view>
+        <view v-if="!isLast" class="connector-line-tail"></view>
       </view>
 
       <!-- 卡片主体 -->
       <view 
         class="node-card" 
-        :class="{ 'is-latest': node.id === latestSessionId }"
+        :class="{ 'is-latest': node.id === latestSessionId, 'is-current': currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId }"
         @tap="onTap"
         @longpress="onLongPress"
         @contextmenu.prevent="onLongPress"
       >
-        <!-- 最新活跃时空徽章 -->
-        <view v-if="node.id === latestSessionId" class="latest-badge">
-          <text class="latest-badge-text">最新活跃</text>
+        <!-- 状态徽章 -->
+        <view v-if="(currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId) || node.id === latestSessionId" class="card-badges">
+          <view v-if="currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId" class="current-badge">
+            <view class="current-badge-dot"></view>
+            <text class="current-badge-text">当前宇宙</text>
+          </view>
+          <view v-if="node.id === latestSessionId" class="latest-badge">
+            <text class="latest-badge-text">最新活跃</text>
+          </view>
         </view>
 
         <!-- 卡片头部信息 -->
@@ -67,6 +73,7 @@
         :depth="depth + 1"
         :is-last="index === node.children.length - 1"
         :latest-session-id="latestSessionId"
+        :current-session-id="currentSessionId"
         @tap-node="emitTapNode"
         @longpress-node="emitLongpressNode"
         @branch-node="emitBranchNode"
@@ -90,6 +97,7 @@ const props = defineProps<{
   depth: number;
   isLast: boolean;
   latestSessionId: number | null;
+  currentSessionId?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -150,27 +158,25 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
   flex-shrink: 0;
 }
 
-.connector-line-vertical {
+.connector-line-curve {
   position: absolute;
-  left: 20rpx;
+  left: 18rpx;
   top: -24rpx;
-  width: 2rpx;
-  background-color: rgba(0, 0, 0, 0.08);
-  bottom: -24rpx;
+  width: 22rpx;
+  height: 68rpx;
+  border-left: 2rpx solid var(--app-color-border-strong, rgba(38, 51, 46, 0.16));
+  border-bottom: 2rpx solid var(--app-color-border-strong, rgba(38, 51, 46, 0.16));
+  border-bottom-left-radius: 14rpx;
+  box-sizing: border-box;
 }
 
-.connector-line-vertical.is-last {
-  bottom: auto;
-  height: calc(44rpx + 24rpx); /* 延伸到水平线高度即停止 */
-}
-
-.connector-line-horizontal {
+.connector-line-tail {
   position: absolute;
-  left: 20rpx;
-  top: 44rpx;
-  width: 20rpx;
-  height: 2rpx;
-  background-color: rgba(0, 0, 0, 0.08);
+  left: 18rpx;
+  top: 30rpx;
+  bottom: -24rpx;
+  width: 2rpx;
+  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.16));
 }
 
 /* ===== 故事卡片主体 ===== */
@@ -199,18 +205,54 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 .node-card.is-latest {
   border-color: rgba(112, 174, 155, 0.42);
   box-shadow: 0 8rpx 22rpx rgba(79, 142, 124, 0.1), 0 0 0 1px rgba(112, 174, 155, 0.18);
-  background: linear-gradient(to bottom right, #ffffff, #f3f8f5);
+  background: linear-gradient(145deg, var(--app-color-surface, #ffffff), var(--app-color-surface-muted, #f1f5f3));
 }
 
-.latest-badge {
+.node-card.is-current {
+  border-color: var(--app-color-primary, #70ae9b);
+  box-shadow: 0 10rpx 26rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.16)), 0 0 0 2rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.2));
+}
+
+.card-badges {
   position: absolute;
   top: -16rpx;
   right: 20rpx;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  z-index: 2;
+}
+
+.current-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  background-color: var(--app-color-surface, #ffffff);
+  border: 1px solid var(--app-color-primary, #70ae9b);
+  border-radius: 8rpx;
+  padding: 3rpx 12rpx;
+  box-shadow: 0 4rpx 12rpx rgba(45, 72, 62, 0.12);
+}
+
+.current-badge-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background-color: var(--app-color-primary, #70ae9b);
+}
+
+.current-badge-text {
+  font-size: 20rpx;
+  color: var(--app-color-primary-strong, #427a6a);
+  font-weight: 650;
+  letter-spacing: 0.4px;
+}
+
+.latest-badge {
   background-color: var(--app-color-primary-strong, #4f8e7c);
   border-radius: 8rpx;
   padding: 4rpx 12rpx;
   box-shadow: 0 4rpx 12rpx rgba(79, 142, 124, 0.24);
-  z-index: 2;
 }
 
 .latest-badge-text {
@@ -329,12 +371,13 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 .action-icon {
   width: 26rpx;
   height: 26rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .action-text {
   font-size: 22rpx;
   font-weight: 600;
-  color: #48484a;
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 .action-text.enter-text {

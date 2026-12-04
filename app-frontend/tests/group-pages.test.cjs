@@ -504,3 +504,31 @@ test("deleting after history recovery is checked clears saved rounds", async () 
   assert.equal(f.state.group.value, null); assert.equal(f.state.rounds.value.length, 0);
   assert.deepEqual(f.navigations, ['deleted']); f.scope.stop();
 });
+
+test("group creation moveMember reorders members safely and respects boundaries and locks", async () => {
+  const pending = deferred();
+  const f = fixture("create", { createGroupSession: () => pending.promise });
+  f.state.show(); await flush();
+  f.state.title.value = "群聊";
+  f.state.toggleCharacter(character(1));
+  f.state.toggleCharacter(character(2));
+  f.state.toggleCharacter(character(3));
+  await flush();
+  assert.deepEqual(plain(f.state.members.value.map(item => item.character.id)), [1, 2, 3]);
+
+  f.state.moveMember(0, -1);
+  f.state.moveMember(2, 1);
+  assert.deepEqual(plain(f.state.members.value.map(item => item.character.id)), [1, 2, 3]);
+
+  f.state.moveMember(2, -1);
+  assert.deepEqual(plain(f.state.members.value.map(item => item.character.id)), [1, 3, 2]);
+  f.state.moveMember(0, 1);
+  assert.deepEqual(plain(f.state.members.value.map(item => item.character.id)), [3, 1, 2]);
+
+  const saving = f.state.submit();
+  f.state.moveMember(0, 1);
+  assert.deepEqual(plain(f.state.members.value.map(item => item.character.id)), [3, 1, 2]);
+  pending.resolve(group(60));
+  await saving;
+  f.scope.stop();
+});
