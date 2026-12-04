@@ -28,8 +28,25 @@
       @keydown.enter.prevent="emit('open-status')"
       @keydown.space.prevent="emit('open-status')"
     >
+      <view
+        v-if="groupAvatars && groupAvatars.length"
+        class="header-group-avatars"
+      >
+        <view
+          v-for="(item, idx) in groupAvatars.slice(0, 3)"
+          :key="idx"
+          class="header-group-avatar-item"
+        >
+          <AvatarImage
+            v-if="item.avatarUrl"
+            class="header-group-avatar-img"
+            :src="item.avatarUrl"
+          />
+          <text v-else class="header-group-avatar-initial">{{ item.name.slice(0, 1) }}</text>
+        </view>
+      </view>
       <AvatarImage
-        v-if="avatarUrl"
+        v-else-if="avatarUrl"
         class="header-avatar"
         :src="avatarUrl"
       />
@@ -108,6 +125,7 @@ defineProps<{
   currentMood?: string;
   affectionScore?: number;
   avatarUrl?: string;
+  groupAvatars?: Array<{ name: string; avatarUrl: string }>;
   isAndroid: boolean;
   isFaded?: boolean;
   showPortraitToggle?: boolean;
@@ -253,6 +271,40 @@ const emit = defineEmits<{
   border-radius: 22rpx;
   border: 1px solid rgba(255, 255, 255, 0.72);
   flex-shrink: 0;
+}
+
+.header-group-avatars {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.header-group-avatar-item {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  border: 2rpx solid var(--app-color-surface, #ffffff);
+  box-shadow: 0 4rpx 10rpx rgba(25, 37, 32, 0.12);
+}
+
+.header-group-avatar-item + .header-group-avatar-item {
+  margin-left: -14rpx;
+}
+
+.header-group-avatar-img {
+  width: 100%;
+  height: 100%;
+}
+
+.header-group-avatar-initial {
+  color: var(--app-color-primary-strong, #427a6a);
+  font-size: 20rpx;
+  font-weight: 650;
 }
 
 .header-titles {

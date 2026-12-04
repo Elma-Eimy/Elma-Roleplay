@@ -134,6 +134,7 @@ const themeSwatches: ReadonlyArray<{
 }> = [
   { value: "system", label: "跟随系统", sub: "自动日夜" },
   { value: "light", label: "日间宣纸", sub: "柔白浅松" },
+  { value: "warm", label: "暖羊皮", sub: "柔光书页" },
   { value: "dark", label: "夜间深松林", sub: "沉静护眼" },
 ];
 
@@ -268,11 +269,17 @@ function updatePref(key: keyof ChatReadingPrefs, value: string) {
   line-height: var(--preview-line-height);
 }
 
-/* ===== 三联可视化主题色板卡片 ===== */
+/* ===== 四联可视化主题色板卡片 ===== */
 .theme-swatch-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12rpx;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14rpx;
+}
+
+@media screen and (min-width: 560px) {
+  .theme-swatch-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .theme-swatch-card {
@@ -324,6 +331,16 @@ function updatePref(key: keyof ChatReadingPrefs, value: string) {
 
 .swatch-orb.is-light {
   background: linear-gradient(145deg, #fbfcfa 0%, #eaf2ed 100%);
+}
+
+.swatch-orb.is-warm {
+  background: linear-gradient(145deg, #fbf7ef 0%, #eadec8 100%);
+  border-color: rgba(150, 114, 76, 0.28);
+}
+
+.swatch-orb.is-warm .swatch-orb-accent {
+  background-color: #96724c;
+  box-shadow: 0 0 0 4rpx rgba(251, 247, 239, 0.72);
 }
 
 .swatch-orb.is-dark {

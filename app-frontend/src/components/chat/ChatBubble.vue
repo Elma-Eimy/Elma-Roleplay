@@ -6,7 +6,9 @@
       'is-user': isUser,
       'is-ai-continuation': !isUser && !showAvatar,
       'is-entering': animateEntry,
+      'has-speaker-accent': !isUser && !!speakerAccent,
     }"
+    :style="speakerAccentStyle"
   >
     <AvatarImage
       v-if="!isUser && showAvatar"
@@ -17,7 +19,10 @@
 
     <view class="bubble-content-area">
       <!-- AI 姓名标签 -->
-      <text v-if="!isUser && showName" class="name-tag">{{ characterName }}</text>
+      <view v-if="!isUser && showName" class="name-row">
+        <view v-if="speakerAccent" class="name-dot"></view>
+        <text class="name-tag">{{ characterName }}</text>
+      </view>
 
       <!-- 消息气泡 -->
       <view
@@ -148,6 +153,12 @@ import {
 } from "@/utils/chatBubbleContent";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 
+export interface ChatSpeakerAccent {
+  light: string;
+  dark: string;
+  soft: string;
+}
+
 export interface ChatBubbleMessage {
   id?: number;
   role: "user" | "assistant" | "system";
@@ -178,6 +189,7 @@ const props = withDefaults(
     isBusy?: boolean;
     isPlayingAudio?: boolean;
     userNickname?: string;
+    speakerAccent?: ChatSpeakerAccent | null;
   }>(),
   {
     avatarUrl: "",
@@ -190,8 +202,18 @@ const props = withDefaults(
     isBusy: false,
     isPlayingAudio: false,
     userNickname: "",
+    speakerAccent: null,
   }
 );
+
+const speakerAccentStyle = computed(() => {
+  if (!props.speakerAccent || props.message?.role === "user") return undefined;
+  return {
+    "--speaker-accent": props.speakerAccent.light,
+    "--speaker-accent-dark": props.speakerAccent.dark,
+    "--speaker-accent-soft": props.speakerAccent.soft,
+  };
+});
 
 const emit = defineEmits<{
   (e: "longpress-message", message: ChatBubbleMessage): void;

@@ -127,6 +127,8 @@ test("reading preferences normalize invalid values and persist across story rese
   const plain = value => JSON.parse(JSON.stringify(value));
   assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" })),
     { fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" })),
+    { fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" });
   assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "huge", fontFamily: "mono", lineSpacing: null, bubbleStyle: 123, colorTheme: "neon" })),
     plain(display.DEFAULT_READING_PREFS));
 
@@ -141,11 +143,14 @@ test("reading preferences normalize invalid values and persist across story rese
   });
   const settings = load("store/chatSettingsStore.ts").useChatSettingsStore();
   assert.deepEqual(plain(settings.readingPrefs), { fontScale: "xl", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
-  settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad", fontFamily: "invalid" });
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", fontFamily: "sans", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+  settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad", fontFamily: "invalid", colorTheme: "warm" });
+  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", fontFamily: "sans", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "warm" });
   settings.$reset();
   assert.equal(settings.readingPrefs.bubbleStyle, "novel", "device reading prefs survive session reset");
+  assert.equal(settings.readingPrefs.colorTheme, "warm", "warm theme survives session reset");
   assert.deepEqual(JSON.parse(storage.get("chat_reading_prefs_v1")), plain(settings.readingPrefs));
+  settings.resetReadingPrefs();
+  assert.deepEqual(plain(settings.readingPrefs), plain(display.DEFAULT_READING_PREFS));
 });
 
 test("immersive header fades on downward scroll and restores near the top or on upward scroll", () => {

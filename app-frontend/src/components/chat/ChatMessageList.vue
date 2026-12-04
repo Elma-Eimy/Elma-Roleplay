@@ -168,8 +168,18 @@ const messagesAt = (index: number) => props.messages[index];
 
 .time-divider {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 16rpx;
   padding: 20rpx 32rpx 10rpx;
+}
+
+.time-divider::before,
+.time-divider::after {
+  content: "";
+  width: 48rpx;
+  height: 1px;
+  background-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .time-divider-text {

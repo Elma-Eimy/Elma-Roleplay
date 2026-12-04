@@ -62,12 +62,30 @@
 }
 
 /* ===== 名字标签 ===== */
-.name-tag {
+.name-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
   margin-bottom: 8rpx;
   margin-left: 10rpx;
+}
+
+.name-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--speaker-accent, var(--app-color-primary, #70ae9b));
+}
+
+.name-tag {
   color: var(--app-color-primary-strong, #4f8e7c);
   font-size: var(--app-font-size-caption, 22rpx);
   font-weight: 650;
+}
+
+.chat-bubble-wrapper.has-speaker-accent .name-tag {
+  color: var(--speaker-accent, var(--app-color-primary-strong, #4f8e7c));
 }
 
 /* ===== 气泡基础样式 ===== */
@@ -124,14 +142,14 @@
 
 .markdown-content :deep(.md-em) {
   font-style: italic;
-  color: var(--app-color-text-secondary, #7c8983);
+  color: var(--chat-narration-color, var(--app-color-text-secondary, #64716b));
   padding: 0 4rpx;
   font-weight: normal;
 }
 
 .markdown-content :deep(.md-dialogue) {
-  color: var(--app-color-text-primary, #26332e);
-  font-weight: 650;
+  color: var(--chat-dialogue-color, var(--app-color-text-primary, #26332e));
+  font-weight: 620;
 }
 
 .markdown-content :deep(.md-status-card),
@@ -139,10 +157,10 @@
   max-width: 100%;
   margin: 16rpx 0;
   overflow: hidden;
-  border: 1px solid rgba(112, 174, 155, 0.2);
+  border: 1px solid var(--chat-status-border, rgba(112, 174, 155, 0.2));
   border-left: 5rpx solid var(--app-color-primary, #70ae9b);
   border-radius: 16rpx;
-  background-color: rgba(228, 241, 235, 0.58);
+  background-color: var(--chat-status-card-bg, rgba(228, 241, 235, 0.58));
   word-break: break-word;
 }
 
@@ -152,8 +170,8 @@
   align-items: center;
   gap: 10rpx;
   padding: 12rpx 18rpx;
-  border-bottom: 1px solid rgba(112, 174, 155, 0.13);
-  background-color: rgba(255, 255, 255, 0.32);
+  border-bottom: 1px solid var(--chat-status-border, rgba(112, 174, 155, 0.13));
+  background-color: var(--chat-status-header-bg, rgba(255, 255, 255, 0.32));
 }
 
 .markdown-content :deep(.md-status-dot),

@@ -12,13 +12,3 @@
 .group-composer { flex-shrink: 0; }
 .group-composer .group-card { margin: 0; padding: 0 32rpx; background: transparent; border: 0; }
 .group-composer .group-copy, .group-composer .group-error { margin: 8rpx 0; font-size: var(--app-font-size-caption); }
-.rename-modal-backdrop { position: fixed; inset: 0; z-index: 360; background: rgba(15, 27, 24, 0.45); display: flex; align-items: center; justify-content: center; padding: 36rpx; }
-.rename-modal { width: 100%; max-width: 620rpx; padding: 36rpx; border-radius: 28rpx; background: var(--app-color-surface, #ffffff); border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); box-shadow: 0 24rpx 60rpx rgba(15, 27, 24, 0.22); display: flex; flex-direction: column; gap: 24rpx; }
-.rename-modal-title { font-size: 32rpx; font-weight: 700; color: var(--app-color-text-primary, #26332e); }
-.rename-modal-input { height: 84rpx; padding: 0 24rpx; border-radius: 16rpx; border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14)); background: var(--app-color-surface-soft, #f4f7f5); font-size: 28rpx; color: var(--app-color-text-primary, #26332e); box-sizing: border-box; }
-.rename-modal-actions { display: flex; justify-content: flex-end; gap: 16rpx; }
-.rename-modal-btn { margin: 0; min-width: 140rpx; height: 72rpx; line-height: 72rpx; border-radius: 999rpx; font-size: 26rpx; font-weight: 600; border: none; }
-.rename-modal-btn::after { border: none; }
-.rename-modal-btn.cancel { background: var(--app-color-surface-muted, #eef2ef); color: var(--app-color-text-secondary, #64716b); }
-.rename-modal-btn.save { background: var(--app-color-primary, #70ae9b); color: #ffffff; }
-.rename-modal-btn[disabled] { opacity: 0.45; }

@@ -610,6 +610,27 @@
 .reading-pill { min-width: 72rpx; height: 50rpx; padding: 0 18rpx; display: inline-flex; align-items: center; justify-content: center; border-radius: 999rpx; border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.1)); background-color: var(--app-color-surface, #ffffff); color: var(--app-color-text-secondary, #64716b); font-size: 22rpx; font-weight: 560; }
 .reading-pill.is-active { border-color: var(--app-color-primary, rgba(79, 142, 124, 0.45)); background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14)); color: var(--app-color-primary-strong, #3f7e6d); font-weight: 650; }
 
+/* ===== 抽屉暖羊皮护眼色调 ===== */
+.app-theme-warm .status-panel {
+  --app-color-background: #f5efe4;
+  --app-color-surface: #fbf7ef;
+  --app-color-surface-muted: #ece4d5;
+  --app-color-text-primary: #332a22;
+  --app-color-text-secondary: #6f6255;
+  --app-color-text-muted: #8a7b6c;
+  --app-color-primary: #96724c;
+  --app-color-primary-strong: #6d4e2e;
+  --app-color-primary-soft: rgba(150, 114, 76, 0.14);
+  --app-color-border: rgba(51, 42, 34, 0.09);
+  --app-color-border-strong: rgba(51, 42, 34, 0.16);
+  --app-icon-filter: sepia(0.28) brightness(0.88);
+}
+
+.app-theme-warm .progress-bar-gradient {
+  background: linear-gradient(90deg, #b58d63 0%, #96724c 68%, #c9866b 100%);
+  box-shadow: 0 2rpx 8rpx rgba(150, 114, 76, 0.22);
+}
+
 /* ===== 抽屉夜间深松林色调 ===== */
 .app-theme-dark .status-panel {
   --app-color-background: #141c19;

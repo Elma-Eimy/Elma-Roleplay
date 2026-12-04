@@ -200,7 +200,7 @@ export const useChatSettingsStore = defineStore("chatSettings", () => {
   const syncRootThemeClass = (colorTheme: ChatReadingPrefs["colorTheme"]) => {
     if (typeof document === "undefined" || !document.documentElement?.classList) return;
     const { classList } = document.documentElement;
-    classList.remove("app-theme-system", "app-theme-light", "app-theme-dark");
+    classList.remove("app-theme-system", "app-theme-light", "app-theme-warm", "app-theme-dark");
     classList.add(`app-theme-${colorTheme}`);
   };
   const readingPrefs = ref<ChatReadingPrefs>(readReadingPrefs());

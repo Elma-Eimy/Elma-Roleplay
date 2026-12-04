@@ -21,6 +21,7 @@
       <ChatHeader
         :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
         :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '', 'sm') : ''"
+        :group-avatars="headerGroupAvatars"
         :is-android="isAndroid" :show-portrait-toggle="isImmersive && !isSplitStage" @back="backToList" @open-status="openDetails"
         @toggle-portrait-view="isPortraitOnly = true"
       />
@@ -157,16 +158,15 @@
       @select="selectCandidate"
       @resume="resumeCandidate"
     />
-    <view v-if="isRenameOpen" class="rename-modal-backdrop" @tap="cancelRename">
-      <view class="rename-modal" @tap.stop>
-        <text class="rename-modal-title">重命名群聊</text>
-        <input v-model="renameInput" class="rename-modal-input" maxlength="50" placeholder="请输入新的群聊标题…" :focus="isRenameOpen" />
-        <view class="rename-modal-actions">
-          <button class="rename-modal-btn cancel" :disabled="renaming" @tap="cancelRename">取消</button>
-          <button class="rename-modal-btn save" :disabled="renaming || !renameInput.trim()" @tap="submitRename">{{ renaming ? '保存中…' : '保存' }}</button>
-        </view>
-      </view>
-    </view>
+    <RenameSessionModal
+      :is-open="isRenameOpen"
+      :title="renameInput"
+      heading="重命名群聊"
+      placeholder="请输入新的群聊标题…"
+      :saving="renaming"
+      @close="cancelRename"
+      @save="submitRename"
+    />
   </view>
 </template>
 
@@ -179,6 +179,7 @@ import GroupChatDrawer from "@/components/chat/GroupChatDrawer.vue";
 import GroupCandidateModal from "@/components/chat/GroupCandidateModal.vue";
 import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 import PromptPreviewModal from "@/components/chat/PromptPreviewModal.vue";
+import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import { compileGroupMemberPrompt } from "@/api/groupSessions";
 import type { GroupCandidateSummary, GroupPromptPreview } from "@/types/groupSessions";
 import GenerationSettingsSheet from "@/components/chat/GenerationSettingsSheet.vue";
@@ -193,6 +194,7 @@ import { getAvatarUrl } from "@/api/characters";
 import { useGroupSessionDetail } from "@/composables/useGroupSessions";
 import {
   buildGroupContinuationCopy,
+  buildGroupHeaderAvatars,
   buildGroupWaitingSubtitle,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
@@ -452,8 +454,8 @@ const cancelRename = () => {
   isRenameOpen.value = false;
   renameInput.value = "";
 };
-const submitRename = async () => {
-  const trimmed = renameInput.value.trim();
+const submitRename = async (nextTitle?: string) => {
+  const trimmed = (typeof nextTitle === "string" ? nextTitle : renameInput.value).trim();
   if (!trimmed || renaming.value) return;
   renaming.value = true;
   try {
@@ -555,6 +557,9 @@ const resumeCandidate = async (candidate: GroupCandidateSummary) => {
   }
 };
 const memberNames = computed(() => group.value?.members.map(member => member.character.name).join(" · ") || "");
+const headerGroupAvatars = computed(() =>
+  buildGroupHeaderAvatars(group.value?.members || [], path => getAvatarUrl(path, "sm"))
+);
 onLoad(options => state.setSessionId(Number(options?.sessionId)));
 onShow(() => {
   if (group.value) chatSettingsStore.activateSession(group.value.session_id);

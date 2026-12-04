@@ -37,7 +37,9 @@
           :message="{ id: -member.persona_id, role: 'assistant', status: 'done', content: member.greeting_content || '' }"
           :character-name="`${member.character.name} · 开场`"
           :avatar-url="getAvatarUrl(member.character.avatar_path || '', 'sm')"
+          :speaker-accent="resolveGroupSpeakerAccent(member.persona_id, group.members)"
           :user-nickname="group.user_nickname"
+          show-name
           read-only
         />
       </template>
@@ -136,6 +138,7 @@ import {
   isGroupRoundGenerating,
   resolveActiveRoundTab,
   resolveDisplayedUtterances,
+  resolveGroupSpeakerAccent,
   type GroupRoundTab,
   type GroupRoundViewContext,
 } from "@/utils/groupDetailView";

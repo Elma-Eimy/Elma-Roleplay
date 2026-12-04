@@ -165,6 +165,7 @@ test('group candidate modal resolves selected status, candidate labels and previ
 });
 
 test('group utterances fold avatar and name only for consecutive utterances from the same speaker', () => {
+  const groupDetailView = createLoader()('utils/groupDetailView.ts');
   const f = component('GroupUtterances', {
     utterances: [
       { item_id: 1, speaker_persona_id: 10, speaker_name: '甲', content: '一' },
@@ -178,11 +179,13 @@ test('group utterances fold avatar and name only for consecutive utterances from
     ],
   }, {
     '@/api/characters': { getAvatarUrl: path => path },
+    '@/utils/groupDetailView': groupDetailView,
   });
   assert.equal(f.state.shouldShowSpeaker(0), true);
   assert.equal(f.state.shouldShowSpeaker(1), false);
   assert.equal(f.state.shouldShowSpeaker(2), true);
   assert.equal(f.state.shouldShowSpeaker(3), true);
+  assert.notEqual(f.state.speakerAccent(10).light, f.state.speakerAccent(20).light);
   f.scope.stop();
 });
 
@@ -284,4 +287,20 @@ test('group detail view helpers compute waiting text, round actions, and tab swi
     JSON.parse(JSON.stringify(view.buildGroupRoundActions(round, ctx).map(item => item.key))),
     ['candidates', 'resume', 'regenerate', 'discard']
   );
+
+  const members = [
+    { persona_id: 1, slot: 1, character: { name: '甲', avatar_path: 'a.png' } },
+    { persona_id: 2, slot: 2, character: { name: '乙', avatar_path: null } },
+    { persona_id: 3, slot: 3, character: { name: '丙', avatar_path: 'c.png' } },
+    { persona_id: 4, slot: 4, character: { name: '丁', avatar_path: 'd.png' } },
+  ];
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(view.buildGroupHeaderAvatars(members, p => `/thumb/${p}`))),
+    [
+      { name: '甲', avatarUrl: '/thumb/a.png' },
+      { name: '乙', avatarUrl: '' },
+      { name: '丙', avatarUrl: '/thumb/c.png' },
+    ]
+  );
+  assert.notEqual(view.resolveGroupSpeakerAccent(1, members).light, view.resolveGroupSpeakerAccent(2, members).light);
 });

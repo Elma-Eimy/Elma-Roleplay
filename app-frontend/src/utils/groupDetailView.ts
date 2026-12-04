@@ -57,6 +57,45 @@ export interface GroupComposerFeedbackContext {
   rounds: GroupRound[];
 }
 
+export interface GroupSpeakerAccent {
+  light: string;
+  dark: string;
+  soft: string;
+}
+
+export const GROUP_SPEAKER_PALETTES: ReadonlyArray<GroupSpeakerAccent> = [
+  { light: "#3f7e6d", dark: "#9ad1bf", soft: "rgba(112, 174, 155, 0.16)" },
+  { light: "#4a6f9c", dark: "#9bc2ee", soft: "rgba(104, 148, 200, 0.16)" },
+  { light: "#9b6b3b", dark: "#e2b583", soft: "rgba(186, 134, 78, 0.16)" },
+  { light: "#7e5787", dark: "#cfa8d8", soft: "rgba(155, 114, 166, 0.16)" },
+  { light: "#a85c52", dark: "#e8a59c", soft: "rgba(198, 114, 102, 0.16)" },
+];
+
+export function resolveGroupSpeakerAccent(
+  personaId: number,
+  members: ReadonlyArray<{ persona_id: number; slot?: number }>
+): GroupSpeakerAccent {
+  const index = members.findIndex((member) => member.persona_id === personaId);
+  const slot = index >= 0 ? (members[index]?.slot ?? index + 1) : 1;
+  const paletteIndex = Math.abs(slot > 0 ? slot - 1 : 0) % GROUP_SPEAKER_PALETTES.length;
+  return GROUP_SPEAKER_PALETTES[paletteIndex];
+}
+
+export interface GroupHeaderAvatarItem {
+  name: string;
+  avatarUrl: string;
+}
+
+export function buildGroupHeaderAvatars(
+  members: ReadonlyArray<Pick<GroupSessionMember, "character">>,
+  resolveUrl: (avatarPath: string) => string
+): GroupHeaderAvatarItem[] {
+  return members.slice(0, 3).map((member) => ({
+    name: member.character?.name || "角",
+    avatarUrl: member.character?.avatar_path ? resolveUrl(member.character.avatar_path) : "",
+  }));
+}
+
 export function isLatestGroupRound(
   round: GroupRound,
   current: GroupCurrentState | null,

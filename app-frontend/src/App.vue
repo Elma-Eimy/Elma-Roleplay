@@ -213,6 +213,40 @@ page {
   }
 }
 
+/* ===== 全站暖羊皮护眼色调 ===== */
+.app-theme-warm,
+html.app-theme-warm,
+html.app-theme-warm body,
+html.app-theme-warm #app {
+  --app-color-background: #f5efe4;
+  --app-color-surface: #fbf7ef;
+  --app-color-surface-soft: rgba(251, 247, 239, 0.84);
+  --app-color-surface-translucent: rgba(251, 247, 239, 0.92);
+  --app-color-surface-muted: #ece4d5;
+  --app-color-surface-elevated: rgba(251, 247, 239, 0.94);
+  --app-color-text-primary: #332a22;
+  --app-color-text-secondary: #6f6255;
+  --app-color-text-muted: #8a7b6c;
+  --app-color-primary: #96724c;
+  --app-color-primary-strong: #6d4e2e;
+  --app-color-primary-soft: rgba(150, 114, 76, 0.14);
+  --app-color-border: rgba(51, 42, 34, 0.09);
+  --app-color-border-strong: rgba(51, 42, 34, 0.16);
+  --app-color-bubble-ai: rgba(252, 248, 240, 0.86);
+  --app-color-bubble-ai-border: rgba(122, 98, 72, 0.12);
+  --app-color-bubble-user: rgba(235, 224, 206, 0.92);
+  --app-color-bubble-user-border: rgba(150, 114, 76, 0.22);
+  --app-color-thought-bg: rgba(242, 234, 220, 0.78);
+  --app-color-thought-expanded-bg: rgba(238, 228, 211, 0.88);
+  --app-color-skeleton-base: rgba(236, 228, 213, 0.72);
+  --app-color-skeleton-shine: rgba(251, 247, 239, 0.96);
+  --app-shadow-soft: 0 12rpx 36rpx rgba(78, 59, 38, 0.08);
+  --app-shadow-raised: 0 20rpx 52rpx rgba(78, 59, 38, 0.13);
+  --app-icon-filter: sepia(0.28) brightness(0.88);
+  background-color: #f5efe4;
+  color: #332a22;
+}
+
 /* ===== 全站夜间深松林色调（支持手动切换与跟随系统） ===== */
 .app-theme-dark,
 html.app-theme-dark,

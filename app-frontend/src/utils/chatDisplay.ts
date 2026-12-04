@@ -69,7 +69,7 @@ export type ChatFontScale = "sm" | "md" | "lg" | "xl";
 export type ChatFontFamily = "sans" | "serif";
 export type ChatLineSpacing = "compact" | "comfortable";
 export type ChatBubbleStyle = "bubble" | "novel";
-export type ChatColorTheme = "system" | "light" | "dark";
+export type ChatColorTheme = "system" | "light" | "warm" | "dark";
 
 export interface ChatReadingPrefs {
   fontScale: ChatFontScale;
@@ -112,6 +112,7 @@ export const BUBBLE_STYLE_OPTIONS: ReadonlyArray<{ value: ChatBubbleStyle; label
 export const COLOR_THEME_OPTIONS: ReadonlyArray<{ value: ChatColorTheme; label: string }> = [
   { value: "system", label: "跟随系统" },
   { value: "light", label: "日间宣纸" },
+  { value: "warm", label: "暖羊皮" },
   { value: "dark", label: "夜间深松林" },
 ];
 
