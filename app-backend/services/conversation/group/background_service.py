@@ -83,15 +83,15 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                     snapshot, _ = restore_group_calls(db.get(GroupRoundCandidate, scope.candidate_id), guards.member_ids(session_id, db))
                     db.rollback()
                 budget = GroupRoundBudget(max(1, progress["remaining"]), 300, snapshot.call_timeout, director_ending=snapshot.director_ending)
-                async def execute(invoke):
+                async def execute(invoke, *, compress_context=False):
                     return await _execute_round(session_id, progress["user_content"], db, execution, snapshot, budget,
-                        invoke, False, 2, target=target, scope=scope, progress=progress)
+                        invoke, False, 2, target=target, scope=scope, progress=progress, compress_context=compress_context)
                 if progress["remaining"] == 0 or call_model is not None:
                     return await execute(call_model)
                 async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
                     async def invoke(stage, parameters):
                         return await client.chat.completions.create(**parameters)
-                    return await execute(invoke)
+                    return await execute(invoke, compress_context=True)
             except BaseException as exc:
                 if scope is not None:
                     try:

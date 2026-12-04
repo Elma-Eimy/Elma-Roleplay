@@ -1,11 +1,16 @@
 """共同群聊仅调用导演和 XML 角色，失败保留已完成前缀。"""
 import asyncio
+from datetime import datetime
 import json
 import unittest
 from uuid import uuid4
-from core.models import GroupContentItem, GroupDirectorStep
+from sqlalchemy import event
+from core.models import Character, GroupContentItem, GroupDirectorStep, GroupRound, SessionPersona
 from application.group_runtime import group_runtime
 from services.conversation.group import background_service as background
+from services.conversation.group import director_service as director
+from services.conversation.group.context_service import build_member_context
+from services.conversation.group.history_projection import member_history
 from services.conversation.group.query_service import get_group_candidate, compile_member_prompt
 from services.conversation.group.history_service import list_group_rounds
 from scripts.group_chat_prototype.worker import _response
@@ -224,3 +229,174 @@ class SharedChatTests(unittest.TestCase):
         with group_runtime(self.engine) as owner:
             asyncio.run(scenario(owner))
         self.assertEqual(['next_action', 'role_generation', 'next_action', 'role_generation'], stages)
+
+    def test_director_receives_public_profile_and_latest_mood_only_in_reply_target_mode(self):
+        sid, ids = self.group()
+        char1 = self.db.get(Character, 1)
+        char1.personality = "直爽护短的 {{char}}"
+        char1.description = "在酒馆认识 {{user}}。"
+        char1.system_prompt_override = "PRIVATE_SYS_PROMPT"
+        char1.post_history_instructions = "PRIVATE_PHI_PROMPT"
+        char1.mes_example = "PRIVATE_EXAMPLE"
+        char1.extensions = '{"secret": "PRIVATE_EXT"}'
+        self.db.commit()
+
+        async def model(stage, parameters):
+            if stage == "next_action":
+                payload = json.loads(parameters["messages"][1]["content"])
+                if any(row["count"] > 0 for row in payload["current_turn_counts"]):
+                    return _response('{"action":"end","reason_code":"wait_user"}')
+                basis = list(payload["response_sources"][str(ids[0])])[-1]
+                return _response(json.dumps({"action": "speak", "speaker_persona_id": ids[0],
+                    "reason_code": "direct_response", "basis": basis}))
+            return _response('<reply>我来照应大家。</reply><status emotion="雀跃" affection_change="1"/>')
+
+        async def scenario(owner):
+            seen, revision = self.observed(sid)
+            await background.submit_group_operation(
+                sid, str(uuid4()), "send", revision, self.db,
+                runtime=owner, call_model=model, user_content="今天怎么样？", model="fixture", **seen,
+            )
+            await self.drain(owner)
+            seen, revision = self.observed(sid)
+            receipt = await background.submit_group_operation(
+                sid, str(uuid4()), "send", revision, self.db,
+                runtime=owner, call_model=model, user_content="继续聊聊", model="fixture", **seen,
+            )
+            await self.drain(owner)
+            return receipt
+
+        with group_runtime(self.engine) as owner:
+            receipt = asyncio.run(scenario(owner))
+
+        cand = self.candidate(receipt)
+        self.db.get(GroupRound, cand.round_id).confirmed_at = datetime.utcnow()
+        self.db.commit()
+        shared_ctx = director.build_director_context(sid, self.db, reply_target=True)
+        shared_payload = json.loads(shared_ctx.payload_json)
+        first_member = next(row for row in shared_payload["members"] if row["persona_id"] == ids[0])
+        self.assertIn("直爽护短的", first_member["profile"])
+        self.assertIn("在酒馆认识", first_member["profile"])
+        self.assertNotIn("{{char}}", first_member["profile"])
+        self.assertNotIn("{{user}}", first_member["profile"])
+        self.assertEqual("雀跃", first_member["current_mood"])
+        for marker in ("PRIVATE_SYS_PROMPT", "PRIVATE_PHI_PROMPT", "PRIVATE_EXAMPLE", "PRIVATE_EXT"):
+            self.assertNotIn(marker, shared_ctx.payload_json)
+
+        legacy_ctx = director.build_director_context(sid, self.db, reply_target=False)
+        legacy_payload = json.loads(legacy_ctx.payload_json)
+        for row in legacy_payload["members"]:
+            self.assertNotIn("profile", row)
+            self.assertNotIn("current_mood", row)
+
+    def test_member_history_uses_natural_label_and_disambiguates_duplicate_names(self):
+        sid, ids = self.group()
+        second_char_name = self.db.get(Character, 2).name
+        captured_prompts = []
+
+        async def model(stage, parameters):
+            if stage == "next_action":
+                payload = json.loads(parameters["messages"][1]["content"])
+                counts = {row["persona_id"]: row["count"] for row in payload["current_turn_counts"]}
+                if counts[ids[1]] > 0:
+                    return _response('{"action":"end","reason_code":"wait_user"}')
+                speaker = ids[0] if counts[ids[0]] == 0 else ids[1]
+                basis = list(payload["response_sources"][str(speaker)])[-1]
+                return _response(json.dumps({"action": "speak", "speaker_persona_id": speaker,
+                    "reason_code": "direct_response", "basis": basis}))
+            captured_prompts.append(parameters["messages"])
+            return _response("<reply>先喝杯茶吧。</reply>")
+
+        async def scenario(owner):
+            seen, revision = self.observed(sid)
+            await background.submit_group_operation(
+                sid, str(uuid4()), "send", revision, self.db,
+                runtime=owner, call_model=model, user_content="开聊", model="fixture", max_steps=6, **seen,
+            )
+            await self.drain(owner)
+
+        with group_runtime(self.engine) as owner:
+            asyncio.run(scenario(owner))
+
+        second_member_msgs = json.dumps(captured_prompts[1], ensure_ascii=False)
+        self.assertIn(f"[群成员·{self.db.get(Character, 1).name}]\\n先喝杯茶吧。", second_member_msgs)
+        self.assertNotIn('"source": "group_member"', second_member_msgs)
+
+        # 若成员重名，应自动附加 #persona_id 区分；即使 speaker_names 不含自身 persona_id 也应区分与自己同名者
+        self.db.get(Character, 1).name = second_char_name
+        self.db.commit()
+        preview = compile_member_prompt(sid, ids[1], self.db)
+        preview_text = json.dumps(preview["messages"], ensure_ascii=False)
+        self.assertIn(f"[群成员·{second_char_name}#{ids[0]}]\\n先喝杯茶吧。", preview_text)
+
+        from types import SimpleNamespace
+        from services.conversation.prompting.compiler import build_group_messages
+        char_self = SimpleNamespace(name=second_char_name, description="", personality="", scenario="",
+                                    mes_example="", system_prompt_override="", post_history_instructions="", extensions="{}")
+        persona_self = SimpleNamespace(parent_persona_id=None, current_scenario_override=None,
+                                       cognition_state=None, affection_score=0, current_mood=None)
+        fake_item = SimpleNamespace(kind="utterance", speaker_persona_id=ids[0], content="仅传他人的发言",
+                                    round_id=1, visible_passages=(), visible_units=(), emotion_tag=None, affection_change=0)
+        built = build_group_messages(char_self, persona_self, [fake_item], {ids[0]: second_char_name},
+                                     persona_id=ids[1], user_nickname="用户", shared_setting=None,
+                                     current_role_state={}, protocol_version=1, current_round_id=1)
+        self.assertIn(f"[群成员·{second_char_name}#{ids[0]}]\n仅传他人的发言", json.dumps(built, ensure_ascii=False).replace("\\n", "\n"))
+
+    def test_long_history_keeps_sql_query_count_constant(self):
+        sid, ids = self.group()
+
+        async def model(stage, parameters):
+            if stage == "next_action":
+                payload = json.loads(parameters["messages"][1]["content"])
+                if any(row["count"] > 0 for row in payload["current_turn_counts"]):
+                    return _response('{"action":"end","reason_code":"wait_user"}')
+                speaker = ids[0]
+                basis = list(payload["response_sources"][str(speaker)])[-1]
+                return _response(json.dumps({"action": "speak", "speaker_persona_id": speaker,
+                    "reason_code": "direct_response", "basis": basis}))
+            return _response('<reply>长对话发言记录。</reply><status emotion="平静" affection_change="1"/>')
+
+        async def scenario(owner):
+            receipt = None
+            for idx in range(1, 26):
+                seen, revision = self.observed(sid)
+                receipt = await background.submit_group_operation(
+                    sid, str(uuid4()), "send", revision, self.db,
+                    runtime=owner, call_model=model, user_content=f"长历史第{idx}轮", model="fixture", **seen,
+                )
+                await self.drain(owner)
+            return receipt
+
+        with group_runtime(self.engine) as owner:
+            receipt = asyncio.run(scenario(owner))
+
+        cand = self.candidate(receipt)
+        round_ = self.db.get(GroupRound, cand.round_id)
+        queries = []
+
+        def count_sql(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("SELECT"):
+                queries.append(statement)
+
+        event.listen(self.engine, "before_cursor_execute", count_sql)
+        try:
+            queries.clear()
+            rows = member_history(sid, ids[0], round_, cand, 999, 500, self.db)
+            history_sql_count = len(queries)
+
+            queries.clear()
+            build_member_context(sid, ids[0], cand.id, cand.revision, self.db, history_limit=500, preview=True)
+            context_sql_count = len(queries)
+
+            round_.confirmed_at = datetime.utcnow()
+            self.db.commit()
+            queries.clear()
+            director.build_director_context(sid, self.db, reply_target=True)
+            director_sql_count = len(queries)
+        finally:
+            event.remove(self.engine, "before_cursor_execute", count_sql)
+
+        self.assertGreaterEqual(len(rows), 48)
+        self.assertLessEqual(director_sql_count, 30)
+        self.assertLessEqual(history_sql_count, 10)
+        self.assertLessEqual(context_sql_count, 25)

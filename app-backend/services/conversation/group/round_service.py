@@ -7,11 +7,13 @@ import time
 from datetime import datetime
 
 from core.locking import group_execution, require_group_execution, require_group_runtime
+from core.models import GroupRound
 from . import director_service as director, generation_service as generation
 from . import history_service as history
 from . import guards
 from . import checkpoint_service as checkpoints
 from .call_snapshot import capture_group_calls, persist_group_calls, require_executable_calls, DIRECTOR_CALL_LIMIT
+from .context_compression import maybe_compress_group_context
 from .context_service import build_member_context
 from services.conversation.session_access import group_session_operation
 from services.infrastructure.llm_provider import group_model_session
@@ -71,11 +73,20 @@ async def run_group_round(session_id, user_content, db, *, runtime, model=None, 
         async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
             async def invoke(stage, kwargs):
                 return await client.chat.completions.create(**kwargs)
-            return await _execute_round(session_id, user_content, db, execution, snapshot, budget, invoke, collect_inputs, protocol_version)
+            return await _execute_round(session_id, user_content, db, execution, snapshot, budget, invoke, collect_inputs, protocol_version,
+                                        compress_context=True)
+
+
+def _round_index(round_id, db):
+    try:
+        row = db.get(GroupRound, round_id)
+        return row.round_index if row is not None else None
+    finally:
+        db.rollback()
 
 
 async def _execute_round(session_id, user_content, db, execution, snapshot, budget, call_model, collect_inputs, protocol_version,
-                         *, target=None, scope=None, progress=None):
+                         *, target=None, scope=None, progress=None, compress_context=False):
     require_executable_calls(snapshot)
     calls = []
     runtime = execution.owner
@@ -145,6 +156,18 @@ async def _execute_round(session_id, user_content, db, execution, snapshot, budg
                     else:
                         target.update(exc.result)
                 raise
+        if compress_context and snapshot.shared_chat and not (progress and progress["checkpoint"] == "finish"):
+            remaining = budget.remaining()
+            if remaining > 5.0:
+                round_index = await generation._database(_round_index, target["round_id"], db)
+                if round_index is not None:
+                    await maybe_compress_group_context(
+                        session_id,
+                        round_index,
+                        db,
+                        history_limit=snapshot.history_limit,
+                        timeout=remaining,
+                    )
         finish_reason = (progress.get("finish_reason") if progress else None) or "step_limit"
         pending_speaker = progress["speaker"] if scope is not None else None
         iterations = progress["remaining"] if scope is not None else budget.max_steps
