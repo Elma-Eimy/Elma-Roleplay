@@ -304,3 +304,80 @@ test('group detail view helpers compute waiting text, round actions, and tab swi
   );
   assert.notEqual(view.resolveGroupSpeakerAccent(1, members).light, view.resolveGroupSpeakerAccent(2, members).light);
 });
+
+test('buildGroupStageMembers resolves focus priority, portrait fallback, mood, and speaker flags', () => {
+  const view = createLoader()('utils/groupDetailView.ts');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+      members: [],
+      portraitLayers: [],
+      adoptedStates: null,
+      focusedPersonaId: null,
+      activeSpeakerPersonaId: null,
+      lastSpeakerPersonaId: null,
+      failedUrls: [],
+      resolveUrl: p => `/img/${p}`,
+    }))),
+    []
+  );
+
+  const members = [
+    { persona_id: 1, slot: 1, character: { name: '甲', avatar_path: 'a.png' }, state: { current_mood: '平静' } },
+    { persona_id: 2, slot: 2, character: { name: '乙', avatar_path: 'b.png' }, state: { current_mood: '微醺' } },
+    { persona_id: 3, slot: 3, character: { name: '丙', avatar_path: 'c.png' }, state: { current_mood: '警惕' } },
+    { persona_id: 4, slot: 4, character: { name: '丁', avatar_path: 'd.png' }, state: { current_mood: '微笑' } },
+  ];
+
+  // Focus priority: focusedPersonaId > activeSpeakerPersonaId > lastSpeakerPersonaId > members[0]
+  // When > 3 members and active is outside first 3, includes [0, 1, active]
+  const pinnedStage = JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+    members,
+    portraitLayers: [
+      [{ persona_id: 4, image_path: 'd-portrait.png' }],
+      [{ persona_id: 1, image_path: 'a-portrait.png' }],
+    ],
+    adoptedStates: [{ persona_id: 4, current_mood: '惊喜' }],
+    focusedPersonaId: 4,
+    activeSpeakerPersonaId: 2,
+    lastSpeakerPersonaId: 1,
+    failedUrls: ['/img/d-portrait.png'],
+    resolveUrl: p => `/img/${p}`,
+  })));
+  assert.deepEqual(pinnedStage.map(item => item.personaId), [1, 2, 4]);
+  assert.equal(pinnedStage[0].imageUrl, '/img/a-portrait.png');
+  assert.equal(pinnedStage[1].isSpeaking, true);
+  assert.equal(pinnedStage[1].isActive, false);
+  // Failed portrait falls back to avatar
+  assert.equal(pinnedStage[2].imageUrl, '/img/d.png');
+  assert.equal(pinnedStage[2].mood, '惊喜');
+  assert.equal(pinnedStage[2].isActive, true);
+  assert.equal(pinnedStage[2].isPinned, true);
+
+  // Without manual focus, activeSpeakerPersonaId takes active spotlight; falls back to lastSpeakerPersonaId when idle
+  const speakingStage = JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+    members: members.slice(0, 3),
+    portraitLayers: [],
+    adoptedStates: null,
+    focusedPersonaId: null,
+    activeSpeakerPersonaId: 2,
+    lastSpeakerPersonaId: 3,
+    failedUrls: [],
+    resolveUrl: p => `/img/${p}`,
+  })));
+  assert.equal(speakingStage[1].isActive, true);
+  assert.equal(speakingStage[1].isSpeaking, true);
+  assert.equal(speakingStage[1].isPinned, false);
+
+  const idleLastSpeakerStage = JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+    members: members.slice(0, 3),
+    portraitLayers: [],
+    adoptedStates: null,
+    focusedPersonaId: null,
+    activeSpeakerPersonaId: null,
+    lastSpeakerPersonaId: 3,
+    failedUrls: [],
+    resolveUrl: p => `/img/${p}`,
+  })));
+  assert.equal(idleLastSpeakerStage[2].isActive, true);
+  assert.equal(idleLastSpeakerStage[2].isSpeaking, false);
+});

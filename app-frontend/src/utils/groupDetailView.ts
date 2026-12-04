@@ -96,6 +96,94 @@ export function buildGroupHeaderAvatars(
   }));
 }
 
+export interface GroupStageMember {
+  personaId: number;
+  slot: number;
+  name: string;
+  imageUrl: string;
+  mood: string;
+  accent: GroupSpeakerAccent;
+  isActive: boolean;
+  isSpeaking: boolean;
+  isPinned: boolean;
+}
+
+export interface BuildGroupStageMembersInput {
+  members: ReadonlyArray<GroupSessionMember>;
+  portraitLayers: ReadonlyArray<ReadonlyArray<{ persona_id: number; image_path?: string | null }> | undefined>;
+  adoptedStates?: ReadonlyArray<{ persona_id: number; current_mood?: string | null }> | null;
+  focusedPersonaId: number | null;
+  activeSpeakerPersonaId: number | null;
+  lastSpeakerPersonaId: number | null;
+  failedUrls: ReadonlyArray<string>;
+  resolveUrl: (path: string) => string;
+}
+
+/**
+ * 解析群聊宽屏多立绘同台展示列表（最多 3 名成员）。
+ * 主焦点优先级：手动锁定 > 当前正在发言 > 最近发言 > 首位成员。
+ */
+export function buildGroupStageMembers(input: BuildGroupStageMembersInput): GroupStageMember[] {
+  if (!input.members.length) return [];
+
+  const hasMember = (personaId: number | null | undefined): personaId is number =>
+    typeof personaId === "number" && input.members.some((member) => member.persona_id === personaId);
+
+  const activeId =
+    (hasMember(input.focusedPersonaId) && input.focusedPersonaId) ||
+    (hasMember(input.activeSpeakerPersonaId) && input.activeSpeakerPersonaId) ||
+    (hasMember(input.lastSpeakerPersonaId) && input.lastSpeakerPersonaId) ||
+    input.members[0].persona_id;
+
+  let visibleMembers: ReadonlyArray<GroupSessionMember>;
+  if (input.members.length <= 3) {
+    visibleMembers = input.members;
+  } else {
+    const firstThree = input.members.slice(0, 3);
+    if (firstThree.some((member) => member.persona_id === activeId)) {
+      visibleMembers = firstThree;
+    } else {
+      const activeMember = input.members.find((member) => member.persona_id === activeId);
+      visibleMembers = activeMember ? [...input.members.slice(0, 2), activeMember] : firstThree;
+    }
+  }
+
+  return visibleMembers.map((member, index) => {
+    const layerMatch = input.portraitLayers
+      .map((rows) => rows?.find((row) => row.persona_id === member.persona_id))
+      .find((row) => row !== undefined);
+    const rawCandidates = [layerMatch?.image_path, member.character?.avatar_path].filter(
+      (path): path is string => typeof path === "string" && path.trim().length > 0
+    );
+    const seenUrls = new Set<string>();
+    let imageUrl = "";
+    for (const rawPath of rawCandidates) {
+      const url = input.resolveUrl(rawPath);
+      if (!url || seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      if (!input.failedUrls.includes(url)) {
+        imageUrl = url;
+        break;
+      }
+    }
+
+    const adoptedMood = input.adoptedStates?.find((row) => row.persona_id === member.persona_id)?.current_mood;
+    const mood = (adoptedMood ?? member.state?.current_mood ?? "").trim();
+
+    return {
+      personaId: member.persona_id,
+      slot: member.slot ?? index + 1,
+      name: member.character?.name || "角色",
+      imageUrl,
+      mood,
+      accent: resolveGroupSpeakerAccent(member.persona_id, input.members),
+      isActive: member.persona_id === activeId,
+      isSpeaking: input.activeSpeakerPersonaId !== null && member.persona_id === input.activeSpeakerPersonaId,
+      isPinned: input.focusedPersonaId !== null && member.persona_id === input.focusedPersonaId,
+    };
+  });
+}
+
 export function isLatestGroupRound(
   round: GroupRound,
   current: GroupCurrentState | null,

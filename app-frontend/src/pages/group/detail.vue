@@ -10,9 +10,13 @@
       :src="backgroundUrl"
       :title="backgroundMember?.character.name || group?.title || '群聊故事'"
       :subtitle="group?.title || ''"
+      :members="stageMembers"
+      :pinned-persona-id="focusedPersona"
       can-expand
       @unavailable="onBackgroundUnavailable"
       @expand="isPortraitOnly = true"
+      @select-member="toggleStageFocus"
+      @reset-focus="focusedPersona = null"
     />
     <view v-if="isImmersive && isPortraitOnly" class="portrait-only-overlay" @tap="isPortraitOnly = false">
       <view class="portrait-exit-pill"><text class="portrait-exit-text">返回对话</text></view>
@@ -195,6 +199,7 @@ import { useGroupSessionDetail } from "@/composables/useGroupSessions";
 import {
   buildGroupContinuationCopy,
   buildGroupHeaderAvatars,
+  buildGroupStageMembers,
   buildGroupWaitingSubtitle,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
@@ -333,7 +338,13 @@ const isImmersive = computed(() => backgroundMode.value === 'character' && !!bac
 const isSplitStage = computed(() => isImmersive.value && isWideScreen.value && !isPortraitOnly.value);
 const onBackgroundUnavailable = (event: Event) => {
   const target = event.currentTarget as unknown as { dataset?: { source?: string } };
-  if (target?.dataset?.source === backgroundUrl.value) failedBackgrounds.value = [...failedBackgrounds.value, backgroundUrl.value];
+  const source = target?.dataset?.source;
+  if (!source || failedBackgrounds.value.includes(source)) return;
+  const knownUrls = new Set([backgroundUrl.value, ...stageMembers.value.map(item => item.imageUrl)].filter(Boolean));
+  if (knownUrls.has(source)) failedBackgrounds.value = [...failedBackgrounds.value, source];
+};
+const toggleStageFocus = (personaId: number) => {
+  focusedPersona.value = focusedPersona.value === personaId ? null : personaId;
 };
 const backgroundKey = () => `group_background_mode:${getBaseUrl()}:${group.value?.session_id}`;
 const setBackgroundMode = (mode: 'clean' | 'character') => {
@@ -380,6 +391,20 @@ const activeOperationKind = computed(() => submittingKind.value || pending.value
 const activeSpeaker = computed(() => {
   const id = current.value?.active_operation?.speaking_persona_id;
   return id ? group.value?.members.find(member => member.persona_id === id) || null : null;
+});
+const stageMembers = computed(() => {
+  const latest = lastSpokenRound.value;
+  const lastSpeakerId = latest?.utterances[latest.utterances.length - 1]?.speaker_persona_id ?? null;
+  return buildGroupStageMembers({
+    members: group.value?.members || [],
+    portraitLayers: [portraitData.value?.members, rounds.value[0]?.portraits, latest?.portraits],
+    adoptedStates: adoptedState.value?.state_preview.members || null,
+    focusedPersonaId: focusedPersona.value,
+    activeSpeakerPersonaId: activeSpeaker.value?.persona_id ?? null,
+    lastSpeakerPersonaId: lastSpeakerId,
+    failedUrls: failedBackgrounds.value,
+    resolveUrl: (path) => getAvatarUrl(path),
+  });
 });
 const hasPersistedNewSendRound = computed(() => {
   if (submittedBaseRoundId.value === null) return chronologicalRounds.value.length > 0;
