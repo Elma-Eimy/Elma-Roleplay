@@ -190,3 +190,84 @@ class GroupMemoryRecallTests(unittest.TestCase):
                 temporal_status="current", quote=record["text"], ref=record["ref"], replaces_id=9999)]}
             with self.assertRaisesRegex(ValueError, "覆盖目标"):
                 _validated_cards(value, evidence)
+
+    def test_semantic_query_preserves_short_question_alongside_long_passage(self):
+        from services.memory.group_memory_index import SemanticQuery, unified_memories
+        from core.models import GroupRecallCard
+        sid, (a, _) = self.group()
+        card = self.db.query(GroupRecallCard).filter_by(persona_id=a).first()
+        card.indexed = True
+        self.db.commit()
+        long_desc = "雨声敲打着酒馆的木质窗棂。" * 180
+        short_question = "钥匙放哪了？"
+        query = unified_memories(a, 1, card.id, (long_desc, short_question), self.db, None)
+        self.assertIsInstance(query, SemanticQuery)
+        self.assertLessEqual(len(query.passage), 2400)
+        self.assertIn(short_question, query.passage)
+        self.assertIn("雨声敲打着酒馆的木质窗棂。", query.passage)
+
+    def test_basis_on_member_utterance_still_recalls_visible_current_round_user_question(self):
+        from core.models import GroupInheritedMemorySnapshot, GroupRecallCard
+        from services.conversation.group.context_service import _member_memories
+        from services.conversation.group.director_service import NextAction
+        from services.conversation.group.history_projection import GroupHistoryItem
+        from services.conversation.group.history_service import _accept_action
+
+        sid, (a, b) = self.group("旧钥匙藏在壁炉左侧砖块后面。")
+        snap = GroupInheritedMemorySnapshot(
+            persona_id=b, content="阁楼铜钥匙藏在钟摆盒内。", memory_type="fact",
+            temporal_status="current", source_memory_id=999, source_persona_id=100,
+            source_session_id=10, content_fingerprint="fp-b-key",
+        )
+        secret_snap = GroupInheritedMemorySnapshot(
+            persona_id=b, content="秘密暗号Z99不能告诉外人。", memory_type="fact",
+            temporal_status="current", source_memory_id=998, source_persona_id=100,
+            source_session_id=10, content_fingerprint="fp-b-secret",
+        )
+        self.db.add_all([snap, secret_snap])
+        self.db.flush()
+        card = self.db.query(GroupRecallCard).filter_by(snapshot_id=snap.id).one()
+        secret_card = self.db.query(GroupRecallCard).filter_by(snapshot_id=secret_snap.id).one()
+        self.db.commit()
+
+        user_text = "铜钥匙在哪里？"
+        plan = UnitPlan((ContentUnit("user", start=0, end=len(user_text)),), ((a, b),))
+        target = history._prepare(
+            sid, user_text, (a, b), self.db, unit_plan=plan, model="fixture",
+            call_snapshot_json=json.dumps({
+                "policy_version": 2, "max_steps": 4, "history_limit": 10,
+                "call_timeout": 30, "shared_chat": True, "reply_target": True,
+                "inherited_recall": True, "group_card_limit": secret_card.id,
+            }),
+        )
+        user_item_id = self.db.query(history.GroupContentItem.id).filter_by(
+            candidate_id=target["candidate_id"], sequence=0).scalar()
+        target.update(_accept_action(
+            sid, target["candidate_id"], target["revision"],
+            NextAction("speak", a, "direct_response", f"item:{user_item_id}"),
+            "fixture", self.db,
+        ))
+        a_reply = "外面的雨水顺着屋檐往下淌，柜台上的煤油灯晃了晃。" * 10
+        saved_a = history._append(
+            sid, target["candidate_id"], a, a_reply, (a, b), target["revision"],
+            self.db, unit_plan=UnitPlan((ContentUnit("speech", a_reply),), ((a, b),)), model="fixture",
+        )
+        target.update(saved_a)
+        target.update(_accept_action(
+            sid, target["candidate_id"], target["revision"],
+            NextAction("speak", b, "follow_up", f"item:{saved_a['item_id']}"),
+            "fixture", self.db,
+        ))
+        ctx = build_member_context(sid, b, target["candidate_id"], target["revision"], self.db)
+        self.assertIn("阁楼铜钥匙藏在钟摆盒内。", ctx.messages_json)
+        self.assertNotIn("秘密暗号Z99不能告诉外人。", ctx.messages_json)
+
+        # 验证即便有 basis，用户轮次中未进入本人可见 rows 的隐藏片段也不能触发召回
+        round_ = self.db.get(history.GroupRound, target["round_id"])
+        candidate = self.db.get(GroupRoundCandidate, target["candidate_id"])
+        filtered_rows = (
+            GroupHistoryItem(user_item_id, round_.id, candidate.id, round_.round_index, 0, "user", None,
+                             user_text, visible_passages=(user_text,)),
+        )
+        recalled = _member_memories(b, round_, candidate, filtered_rows, [], {"content": a_reply}, self.db, {})
+        self.assertEqual(["阁楼铜钥匙藏在钟摆盒内。"], [row["content"] for row in recalled])
