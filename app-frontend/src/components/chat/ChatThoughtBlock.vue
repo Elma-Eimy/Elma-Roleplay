@@ -1,5 +1,5 @@
 <template>
-  <view class="thought-container" :class="{ 'is-expanded': isThoughtExpanded }">
+  <view class="thought-container" :class="{ 'is-expanded': isThoughtExpanded, 'is-thinking': isThinking }">
     <view class="thought-header" @tap.stop="isThoughtExpanded = !isThoughtExpanded">
       <view class="thought-header-left">
         <view class="brain-spark" :class="{ 'is-thinking': isThinking }"></view>
@@ -96,6 +96,22 @@ onUnmounted(() => {
   border-left-color: var(--app-color-primary, #70ae9b);
 }
 
+.thought-container.is-thinking {
+  border-left-color: var(--app-color-primary, #70ae9b);
+  animation: thought-border-glow 2.2s ease-in-out infinite;
+}
+
+@keyframes thought-border-glow {
+  0%, 100% {
+    border-left-color: rgba(112, 174, 155, 0.45);
+    box-shadow: inset 3rpx 0 0 rgba(112, 174, 155, 0.08);
+  }
+  50% {
+    border-left-color: var(--app-color-primary, #70ae9b);
+    box-shadow: inset 4rpx 0 12rpx rgba(112, 174, 155, 0.16);
+  }
+}
+
 .thought-header {
   display: flex;
   justify-content: space-between;
@@ -187,5 +203,16 @@ onUnmounted(() => {
 
 .thought-markdown-content :deep(.md-em) {
   font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thought-container.is-thinking,
+  .brain-spark.is-thinking {
+    animation: none !important;
+  }
+
+  .thought-arrow {
+    transition: none;
+  }
 }
 </style>

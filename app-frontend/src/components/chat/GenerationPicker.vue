@@ -104,7 +104,7 @@ watch(() => [effectiveId.value, capability.value?.thinking, props.effort, props.
   min-height: 76rpx;
   padding: 10rpx 22rpx;
   box-sizing: border-box;
-  border: 1px solid transparent;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 16rpx;
   background: var(--app-color-surface-muted, #eff3f0);
   font-size: 26rpx;

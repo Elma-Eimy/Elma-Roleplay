@@ -59,6 +59,7 @@
             <text class="status-sep">·</text>
             <image
               class="header-heart-icon"
+              :class="{ 'is-pulsing': isHeartPulsing }"
               src="/static/icons/meta_heart.svg"
               mode="aspectFit"
             />
@@ -118,9 +119,10 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from "vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 
-defineProps<{
+const props = defineProps<{
   characterName?: string;
   currentMood?: string;
   affectionScore?: number;
@@ -132,6 +134,36 @@ defineProps<{
   showKeepsake?: boolean;
   keepsakeCount?: number;
 }>();
+
+const isHeartPulsing = ref(false);
+let heartPulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(
+  [() => props.affectionScore, () => props.characterName],
+  ([nextScore, nextName], [prevScore, prevName]) => {
+    if (
+      typeof nextScore === "number" &&
+      typeof prevScore === "number" &&
+      nextScore !== prevScore &&
+      nextName === prevName
+    ) {
+      isHeartPulsing.value = false;
+      if (heartPulseTimer) clearTimeout(heartPulseTimer);
+      isHeartPulsing.value = true;
+      heartPulseTimer = setTimeout(() => {
+        isHeartPulsing.value = false;
+        heartPulseTimer = null;
+      }, 650);
+    }
+  }
+);
+
+onBeforeUnmount(() => {
+  if (heartPulseTimer) {
+    clearTimeout(heartPulseTimer);
+    heartPulseTimer = null;
+  }
+});
 
 const emit = defineEmits<{
   (event: "back"): void;
@@ -360,6 +392,26 @@ const emit = defineEmits<{
   width: 20rpx;
   height: 20rpx;
   flex-shrink: 0;
+  transform-origin: center;
+}
+
+.header-heart-icon.is-pulsing {
+  animation: header-heart-bounce 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes header-heart-bounce {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.38);
+  }
+  68% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .back-icon {
@@ -370,5 +422,11 @@ const emit = defineEmits<{
 .info-icon {
   width: 40rpx;
   height: 40rpx;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-heart-icon.is-pulsing {
+    animation: none !important;
+  }
 }
 </style>
