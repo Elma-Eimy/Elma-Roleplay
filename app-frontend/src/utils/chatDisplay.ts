@@ -3,6 +3,17 @@
  * 只描述界面行为，不参与消息、候选或分支的业务判断。
  */
 
+export function describeAffectionStage(score: number | null | undefined): string {
+  if (typeof score !== "number" || !Number.isFinite(score)) return "";
+  if (score < 0) return "疏离";
+  if (score < 20) return "初遇";
+  if (score < 40) return "初识";
+  if (score < 60) return "熟稔";
+  if (score < 80) return "信任";
+  if (score < 95) return "亲密";
+  return "羁绊";
+}
+
 export interface ScrollMetrics {
   scrollTop: number;
   scrollHeight: number;

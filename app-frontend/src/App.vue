@@ -74,6 +74,9 @@ page {
   --app-color-thought-expanded-bg: rgba(238, 246, 241, 0.82);
   --app-color-skeleton-base: rgba(255, 255, 255, 0.56);
   --app-color-skeleton-shine: rgba(255, 255, 255, 0.96);
+  --app-glow-primary: rgba(112, 174, 155, 0.14);
+  --app-glow-secondary: rgba(139, 184, 220, 0.13);
+  --app-glow-warm: rgba(241, 201, 141, 0.12);
   --app-icon-filter: none;
 
   --app-font-size-caption: 22rpx;
@@ -242,6 +245,9 @@ html.app-theme-warm #app {
   --app-color-skeleton-shine: rgba(251, 247, 239, 0.96);
   --app-shadow-soft: 0 12rpx 36rpx rgba(78, 59, 38, 0.08);
   --app-shadow-raised: 0 20rpx 52rpx rgba(78, 59, 38, 0.13);
+  --app-glow-primary: rgba(182, 138, 88, 0.16);
+  --app-glow-secondary: rgba(214, 172, 114, 0.14);
+  --app-glow-warm: rgba(236, 198, 134, 0.16);
   --app-icon-filter: sepia(0.28) brightness(0.88);
   background-color: #f5efe4;
   color: #332a22;
@@ -276,6 +282,9 @@ html.app-theme-dark #app {
   --app-color-skeleton-shine: rgba(43, 60, 54, 0.94);
   --app-shadow-soft: 0 12rpx 36rpx rgba(0, 0, 0, 0.28);
   --app-shadow-raised: 0 20rpx 52rpx rgba(0, 0, 0, 0.42);
+  --app-glow-primary: rgba(112, 174, 155, 0.16);
+  --app-glow-secondary: rgba(94, 138, 152, 0.12);
+  --app-glow-warm: rgba(176, 144, 102, 0.08);
   --app-icon-filter: brightness(0) invert(0.88);
   background-color: #141c19;
   color: #e7efe9;
@@ -310,6 +319,9 @@ html.app-theme-dark #app {
     --app-color-skeleton-shine: rgba(43, 60, 54, 0.94);
     --app-shadow-soft: 0 12rpx 36rpx rgba(0, 0, 0, 0.28);
     --app-shadow-raised: 0 20rpx 52rpx rgba(0, 0, 0, 0.42);
+    --app-glow-primary: rgba(112, 174, 155, 0.16);
+    --app-glow-secondary: rgba(94, 138, 152, 0.12);
+    --app-glow-warm: rgba(176, 144, 102, 0.08);
     --app-icon-filter: brightness(0) invert(0.88);
     background-color: #141c19;
     color: #e7efe9;

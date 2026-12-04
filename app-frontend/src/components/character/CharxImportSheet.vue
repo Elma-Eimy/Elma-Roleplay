@@ -126,34 +126,34 @@ function close() { if (!saving.value) emit("close"); }
 
 <style scoped>
 .charx-overlay { position: fixed; inset: 0; z-index: 370; display: flex; align-items: center; justify-content: center; padding: 20rpx; box-sizing: border-box; }
-.charx-backdrop { position: absolute; inset: 0; background: rgba(20, 36, 30, .5); }
-.charx-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 760px; height: 90vh; background: var(--app-color-surface, #fff); color: var(--app-color-text-primary, #26332e); border-radius: 24rpx; overflow: hidden; }
+.charx-backdrop { position: absolute; inset: 0; background: var(--app-color-mask, rgba(20, 36, 30, .5)); }
+.charx-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-width: 760px; height: 90vh; background: var(--app-color-surface, #fff); color: var(--app-color-text-primary, #26332e); border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); border-radius: 24rpx; overflow: hidden; }
 .charx-heading, .charx-pages { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 24rpx; }
-.charx-title { display: block; font-size: 30rpx; font-weight: 600; }
+.charx-title { display: block; font-size: 30rpx; font-weight: 600; color: var(--app-color-text-primary, #26332e); }
 .charx-scroll { flex: 1; min-height: 0; height: 0; }
 .charx-content { display: flex; flex-direction: column; gap: 20rpx; padding: 24rpx; }
 .charx-hint, .charx-warnings, .charx-name { font-size: 24rpx; line-height: 1.7; overflow-wrap: anywhere; }
-.charx-hint { color: var(--app-color-text-secondary, #7c8983); }
-.charx-badge { color: var(--app-color-primary, #4f8e7c); font-size: 22rpx; }
-.charx-warnings { padding: 18rpx; border-radius: 14rpx; background: var(--app-color-surface-soft, #f3f6f3); }
+.charx-hint { color: var(--app-color-text-secondary, #64716b); }
+.charx-badge { color: var(--app-color-primary-strong, #427a6a); font-size: 22rpx; }
+.charx-warnings { padding: 18rpx; border-radius: 14rpx; background: var(--app-color-surface-muted, #f1f5f3); }
 .charx-warnings text { display: block; margin-bottom: 10rpx; }
-.charx-error { font-size: 24rpx; color: var(--app-color-danger, #b94646); overflow-wrap: anywhere; }
-.charx-field input { height: 84rpx; box-sizing: border-box; border: 1px solid var(--app-color-border, #e1e8e2); border-radius: 12rpx; padding: 16rpx; margin-top: 12rpx; }
+.charx-error { font-size: 24rpx; color: var(--app-color-danger, #d9655d); overflow-wrap: anywhere; }
+.charx-field input { height: 84rpx; box-sizing: border-box; color: var(--app-color-text-primary, #26332e); background: var(--app-color-background, #f7f9f7); border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14)); border-radius: 12rpx; padding: 16rpx; margin-top: 12rpx; }
 .charx-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .charx-description { max-height: 240rpx; overflow: auto; font-size: 24rpx; }
 .charx-actions { display: flex; gap: 10rpx; flex-wrap: wrap; align-items: center; }
-.charx-sheet button { margin: 0; padding: 0 20rpx; height: 56rpx; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 23rpx; font-weight: 500; line-height: 1; border-radius: 12rpx; background: #f2f5f3; color: #3d4b45; border: 2rpx solid transparent; box-sizing: border-box; }
+.charx-sheet button { margin: 0; padding: 0 20rpx; height: 56rpx; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 23rpx; font-weight: 500; line-height: 1; border-radius: 12rpx; background: var(--app-color-surface-muted, #f1f5f3); color: var(--app-color-text-primary, #26332e); border: 2rpx solid transparent; box-sizing: border-box; }
 .charx-sheet button::after { border: 0; display: none; }
 .charx-sheet button[disabled] { opacity: 0.48; }
-.charx-pill-active { border-color: var(--app-color-primary, #4f8e7c) !important; background: rgba(112, 174, 155, 0.14) !important; color: #3b7666 !important; font-weight: 600 !important; }
+.charx-pill-active { border-color: var(--app-color-primary, #70ae9b) !important; background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14)) !important; color: var(--app-color-primary-strong, #427a6a) !important; font-weight: 600 !important; }
 .charx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; }
-.charx-asset { display: flex; flex-direction: column; gap: 12rpx; padding: 14rpx; border: 2rpx solid var(--app-color-border, #e1e8e2); border-radius: 18rpx; background: #fff; min-width: 0; }
-.charx-asset.chosen { border-color: var(--app-color-primary, #4f8e7c); background: rgba(112, 174, 155, 0.05); }
+.charx-asset { display: flex; flex-direction: column; gap: 12rpx; padding: 14rpx; border: 2rpx solid var(--app-color-border, rgba(38, 51, 46, 0.08)); border-radius: 18rpx; background: var(--app-color-surface, #fff); min-width: 0; }
+.charx-asset.chosen { border-color: var(--app-color-primary, #70ae9b); background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.08)); }
 .charx-asset .charx-name { font-size: 23rpx; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .charx-asset .charx-actions { flex-wrap: nowrap; gap: 8rpx; }
 .charx-asset .charx-actions button { flex: 1; min-width: 0; height: 48rpx; padding: 0 8rpx; font-size: 21rpx; border-radius: 10rpx; }
-.charx-thumbnail { width: 100%; height: 224rpx; border-radius: 12rpx; background: #f3f6f4; }
-.charx-placeholder { display: flex; align-items: center; justify-content: center; font-size: 22rpx; color: #7c8983; }
-.charx-footer { padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom)); border-top: 1px solid var(--app-color-border, #e1e8e2); }
-.charx-footer button { width: 100%; height: 76rpx; border-radius: 16rpx; background: var(--app-color-primary, #62a390); color: #fff; font-size: 26rpx; font-weight: 600; }
+.charx-thumbnail { width: 100%; height: 224rpx; border-radius: 12rpx; background: var(--app-color-surface-muted, #f1f5f3); }
+.charx-placeholder { display: flex; align-items: center; justify-content: center; font-size: 22rpx; color: var(--app-color-text-secondary, #64716b); }
+.charx-footer { padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom)); border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); }
+.charx-footer button { width: 100%; height: 76rpx; border-radius: 16rpx; background: var(--app-color-primary, #70ae9b); color: #fff; font-size: 26rpx; font-weight: 600; }
 </style>

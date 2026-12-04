@@ -245,3 +245,18 @@ test("render window slicing and bounded LRU cache cap work for long sessions", (
   assert.equal(cache.get("c"), 3);
   assert.equal(cache.size, 2);
 });
+
+test("describeAffectionStage maps affection scores to literary relationship stages", () => {
+  assert.equal(display.describeAffectionStage(null), "");
+  assert.equal(display.describeAffectionStage(undefined), "");
+  assert.equal(display.describeAffectionStage(Number.NaN), "");
+  assert.equal(display.describeAffectionStage(-5), "疏离");
+  assert.equal(display.describeAffectionStage(0), "初遇");
+  assert.equal(display.describeAffectionStage(19), "初遇");
+  assert.equal(display.describeAffectionStage(20), "初识");
+  assert.equal(display.describeAffectionStage(40), "熟稔");
+  assert.equal(display.describeAffectionStage(60), "信任");
+  assert.equal(display.describeAffectionStage(80), "亲密");
+  assert.equal(display.describeAffectionStage(95), "羁绊");
+  assert.equal(display.describeAffectionStage(100), "羁绊");
+});

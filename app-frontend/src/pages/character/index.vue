@@ -50,6 +50,30 @@
           </view>
         </view>
 
+        <scroll-view
+          v-if="creatorFilterOptions.length > 0"
+          scroll-x
+          class="creator-filter-scroll"
+          :show-scrollbar="false"
+        >
+          <view class="creator-filter-row">
+            <view
+              v-for="item in creatorFilterOptions"
+              :key="item.value"
+              class="creator-filter-pill"
+              :class="{ 'is-active': activeCreatorFilter === item.value }"
+              role="button"
+              :aria-pressed="activeCreatorFilter === item.value"
+              tabindex="0"
+              @tap="selectedCreator = item.value"
+              @keydown.enter.prevent="selectedCreator = item.value"
+              @keydown.space.prevent="selectedCreator = item.value"
+            >
+              <text class="creator-filter-text">{{ item.label }}</text>
+            </view>
+          </view>
+        </scroll-view>
+
         <view v-if="isInitialLoading" class="gallery-skeleton">
           <view
             v-for="index in 6"
@@ -96,12 +120,12 @@
           v-else-if="personaStore.characterList.length > 0"
           eyebrow="画册检索"
           title="没有找到匹配的角色"
-          :description="`未找到与“${searchQuery.trim()}”相关的角色。`"
+          :description="searchQuery.trim() ? `未找到与“${searchQuery.trim()}”相关的角色。` : '当前作者筛选下没有匹配的角色。'"
         >
           <template #actions>
             <view class="empty-actions-stack">
-              <view class="secondary-button" role="button" @tap="searchQuery = ''">
-                <text class="secondary-button-label">清空搜索条件</text>
+              <view class="secondary-button" role="button" @tap="resetGalleryFilters">
+                <text class="secondary-button-label">清空筛选条件</text>
               </view>
             </view>
           </template>
@@ -177,13 +201,50 @@ import type { CharacterSummary } from "@/api/characters";
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
 const searchQuery = ref("");
+const selectedCreator = ref("__all__");
+
+const creatorFilterOptions = computed(() => {
+  const counts = new Map<string, number>();
+  let hasUnnamed = false;
+  for (const char of personaStore.characterList) {
+    const creator = (char.creator || "").trim();
+    if (creator) {
+      counts.set(creator, (counts.get(creator) || 0) + 1);
+    } else {
+      hasUnnamed = true;
+    }
+  }
+  if (counts.size === 0) return [];
+  const topCreators = [...counts.entries()]
+    .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0], "zh-CN"))
+    .slice(0, 8)
+    .map(([creator]) => ({ value: creator, label: creator }));
+  const options = [{ value: "__all__", label: "全部" }, ...topCreators];
+  if (hasUnnamed) options.push({ value: "__unnamed__", label: "未署名" });
+  return options;
+});
+
+const activeCreatorFilter = computed(() =>
+  creatorFilterOptions.value.some((item) => item.value === selectedCreator.value)
+    ? selectedCreator.value
+    : "__all__"
+);
+
+const resetGalleryFilters = () => {
+  searchQuery.value = "";
+  selectedCreator.value = "__all__";
+};
 
 const filteredCharacters = computed(() => {
+  const creatorFilter = activeCreatorFilter.value;
   const keyword = searchQuery.value.trim().toLowerCase();
-  if (!keyword) {
-    return personaStore.characterList;
-  }
   return personaStore.characterList.filter((char) => {
+    const creator = (char.creator || "").trim();
+    if (creatorFilter === "__unnamed__" && creator) return false;
+    if (creatorFilter !== "__all__" && creatorFilter !== "__unnamed__" && creator !== creatorFilter) {
+      return false;
+    }
+    if (!keyword) return true;
     const haystack = [
       char.name || "",
       char.creator || "",
@@ -362,7 +423,53 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   position: relative;
   display: flex;
   align-items: center;
-  margin-bottom: 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.creator-filter-scroll {
+  width: 100%;
+  margin-bottom: 22rpx;
+  white-space: nowrap;
+}
+
+.creator-filter-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 2rpx 0;
+}
+
+.creator-filter-pill {
+  flex-shrink: 0;
+  min-height: 52rpx;
+  padding: 0 22rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.78));
+  transition: background-color var(--app-motion-fast, 160ms) ease, border-color var(--app-motion-fast, 160ms) ease, transform var(--app-motion-fast, 160ms) ease;
+}
+
+.creator-filter-pill:active {
+  transform: scale(0.96);
+}
+
+.creator-filter-pill.is-active {
+  border-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.creator-filter-text {
+  font-size: 22rpx;
+  font-weight: 560;
+  color: var(--app-color-text-secondary, #64716b);
+}
+
+.creator-filter-pill.is-active .creator-filter-text {
+  color: var(--app-color-primary-strong, #427a6a);
+  font-weight: 660;
 }
 
 .gallery-search-input {
@@ -435,6 +542,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   width: 100%;
   height: 100%;
   background-color: #1f2e28;
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-content-gradient {
@@ -635,6 +743,10 @@ const onCharacterLongPress = (char: CharacterSummary) => {
     transform: translateY(-4px);
     box-shadow: 0 18px 38px rgba(45, 72, 62, 0.12);
   }
+
+  .character-card:hover .character-art {
+    transform: scale(1.035);
+  }
 }
 
 @media screen and (min-width: 720px) {
@@ -667,6 +779,8 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 
 @media (prefers-reduced-motion: reduce) {
   .character-card,
+  .character-art,
+  .creator-filter-pill,
   .gallery-import-pill,
   .create-fab {
     transition: none;
