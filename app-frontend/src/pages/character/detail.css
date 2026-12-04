@@ -253,11 +253,41 @@
   margin: 0 var(--app-page-gutter, 36rpx) 24rpx;
 }
 
+.archive-eyebrow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
 .archive-eyebrow {
   color: var(--app-color-primary-strong, #4f8e7c);
   font-size: var(--app-font-size-caption, 22rpx);
   font-weight: 700;
   letter-spacing: 2rpx;
+}
+
+.archive-palette-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.archive-palette-dot {
+  width: 26rpx;
+  height: 26rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2rpx 8rpx rgba(25, 37, 32, 0.14);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: transform var(--app-motion-fast, 160ms) ease, opacity var(--app-motion-fast, 160ms) ease, box-shadow var(--app-motion-fast, 160ms) ease;
+}
+
+.archive-palette-dot.is-active {
+  opacity: 1;
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.22));
 }
 
 .char-name {
@@ -1188,4 +1218,29 @@
 .branch-card.affection-low:active {
   border-color: rgba(139, 184, 220, 0.42);
   box-shadow: 0 12rpx 36rpx rgba(93, 131, 161, 0.12);
+}
+
+/* ===== 角色专属配色联动档案主视觉 ===== */
+.detail-container.has-character-palette {
+  --app-color-primary: var(--story-accent);
+  --app-color-primary-strong: var(--story-accent);
+  --app-color-primary-soft: var(--story-soft);
+}
+
+.detail-container.has-character-palette.app-theme-dark {
+  --app-color-primary-strong: var(--story-mist);
+  --app-color-primary-soft: rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  .detail-container.has-character-palette.app-theme-system {
+    --app-color-primary-strong: var(--story-mist);
+    --app-color-primary-soft: rgba(255, 255, 255, 0.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .archive-palette-dot {
+    transition: none;
+  }
 }

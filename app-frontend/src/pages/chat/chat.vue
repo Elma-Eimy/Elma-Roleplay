@@ -108,7 +108,7 @@
     </view>
 
     <StoryKeepsakeSheet v-if="isKeepsakeOpen" :cards="keepsakes" :character-name="personaStore.characterName"
-      :palette-id="paletteId" @close="isKeepsakeOpen = false" @palette="selectPalette" @rename="renameKeepsake" @remove="removeKeepsake" />
+      :avatar-url="characterAvatarUrl" :palette-id="paletteId" @close="isKeepsakeOpen = false" @palette="selectPalette" @rename="renameKeepsake" @remove="removeKeepsake" />
     <GenerationSettingsSheet :is-open="isModelSettingsOpen" @close="isModelSettingsOpen = false" />
 
     <EditMessageModal

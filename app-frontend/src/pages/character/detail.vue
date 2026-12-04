@@ -1,5 +1,13 @@
 <template>
-  <view class="detail-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`" v-if="character">
+  <view
+    class="detail-container app-motion-enter"
+    :class="[
+      `app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`,
+      { 'has-character-palette': hasCustomPalette },
+    ]"
+    :style="hasCustomPalette ? characterPaletteStyle : undefined"
+    v-if="character"
+  >
     <!-- 头部导航栏 -->
     <view class="header" :class="{ 'is-scrolled': isHeaderScrolled }">
       <view class="header-inner">
@@ -51,7 +59,25 @@
         <view class="detail-main-column">
         <!-- 角色基本名称与标签区域 -->
         <view class="char-header-section">
-          <text class="archive-eyebrow">CHARACTER FILE</text>
+          <view class="archive-eyebrow-row">
+            <text class="archive-eyebrow">CHARACTER FILE</text>
+            <view class="archive-palette-row" role="group" aria-label="角色专属配色">
+              <view
+                v-for="item in STORY_PALETTES"
+                :key="item.id"
+                class="archive-palette-dot"
+                :class="{ 'is-active': paletteId === item.id }"
+                :style="{ backgroundColor: item.color }"
+                role="button"
+                :aria-label="`使用${item.name}配色`"
+                :aria-pressed="paletteId === item.id"
+                tabindex="0"
+                @tap="selectPalette(item.id)"
+                @keydown.enter.prevent="selectPalette(item.id)"
+                @keydown.space.prevent="selectPalette(item.id)"
+              ></view>
+            </view>
+          </view>
           <text class="char-name">{{ character.name }}</text>
           <CharacterTranslationBar :available="!!translation" :busy="translating" :language="language" :error="translationError" @language="selectLanguage" @translate="translate" />
           <text class="char-summary">
@@ -433,6 +459,7 @@ import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 // 引入重命名分支子组件
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
+import { STORY_PALETTES, useCharacterPalette } from "@/composables/useStoryKeepsakes";
 
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
@@ -455,6 +482,13 @@ interface MemoryStoryItem {
 
 const characterId = ref<number | null>(null);
 const character = ref<CharacterDetail | null>(null);
+const {
+  paletteId,
+  hasCustomPalette,
+  paletteStyle: characterPaletteStyle,
+  reload: reloadPalette,
+  selectPalette,
+} = useCharacterPalette(() => characterId.value ?? undefined);
 const { translation, language, selectLanguage, translating, error: translationError, readingCard, translate } = useCharacterTranslation(() => character.value);
 const sessions = ref<CharacterSessionItem[]>([]);
 const isNewBranchModalOpen = ref(false);
@@ -549,6 +583,7 @@ onLoad((options) => {
 });
 
 onShow(() => {
+  reloadPalette();
   if (characterId.value !== null) {
     loadCharacterData(characterId.value);
   }
