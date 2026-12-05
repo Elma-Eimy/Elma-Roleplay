@@ -1,6 +1,9 @@
 import type { TokenEstimate } from "./prompts";
 import type { RoleState } from "./roleState";
 
+export type GroupPacing = "concise" | "balanced" | "lively";
+export type GroupRoundUserMode = "message" | "observe";
+
 export interface GroupCharacterOption {
   id: number;
   name: string;
@@ -17,6 +20,7 @@ export interface CreateGroupSessionParams {
   title?: string;
   user_nickname?: string;
   shared_setting?: string | null;
+  pacing?: GroupPacing;
   members: { character_id: number; origin: GroupMemberOrigin; greeting_index?: number | null; greeting_content?: string | null }[];
 }
 
@@ -56,6 +60,7 @@ export interface GroupSessionDetail {
   title: string;
   user_nickname: string;
   shared_setting: string | null;
+  pacing?: GroupPacing;
   created_at: string;
   updated_at: string;
   can_generate: boolean;
@@ -96,6 +101,7 @@ export interface GroupRound {
   revision?: number | null;
   finish_reason?: "wait_user" | "no_visible_basis" | "step_limit" | null;
   error_code?: string | null;
+  user_mode?: GroupRoundUserMode;
   user_content: string;
   created_at: string;
   utterances: GroupUtterance[];
@@ -134,7 +140,10 @@ export interface GroupGenerationOptions {
   reasoning_effort?: string | null;
   max_steps?: number;
 }
-export interface SendGroupRoundParams extends GroupObservedCommand, GroupGenerationOptions { user_content: string }
+export interface SendGroupRoundParams extends GroupObservedCommand, GroupGenerationOptions {
+  mode?: GroupRoundUserMode;
+  user_content: string;
+}
 export interface RegenerateGroupRoundParams extends GroupRoundCommand, GroupGenerationOptions {}
 export interface GroupCandidateCommand extends GroupRoundCommand {
   target_candidate_id: number;
@@ -167,7 +176,7 @@ export interface GroupCandidateSummary {
   error_code: string | null; can_select: boolean; can_resume: boolean;
 }
 export interface GroupRoundSummary {
-  round_id: number; round_index: number; user_content: string; selected_candidate_id: number | null;
+  round_id: number; round_index: number; user_mode?: GroupRoundUserMode; user_content: string; selected_candidate_id: number | null;
   confirmed: boolean; discarded_at: string | null; created_at: string;
 }
 export interface GetGroupCandidatesResponse {
@@ -215,6 +224,12 @@ export interface GetGroupRequestResponse extends GroupOperationSummary {
 export interface UpdateGroupTitleResponse {
   session_id: number;
   title: string;
+  updated_at: string;
+}
+
+export interface UpdateGroupPacingResponse {
+  session_id: number;
+  pacing: GroupPacing;
   updated_at: string;
 }
 

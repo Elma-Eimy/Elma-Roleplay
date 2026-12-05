@@ -1,7 +1,7 @@
 import { getMockDB, setMockDB } from "../config";
 import type { MockDatabase } from "../config";
 import type { CreateGroupSessionParams, GroupSessionDetail, GetGroupSessionsResponse,
-  DeleteGroupSessionResponse, GetGroupRoundsResponse, GroupLastMessageSummary } from "../../types/groupSessions";
+  DeleteGroupSessionResponse, GetGroupRoundsResponse, GroupLastMessageSummary, GroupPacing } from "../../types/groupSessions";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
@@ -22,7 +22,7 @@ function resolveGroupLastMessage(db: MockDatabase, group: GroupSessionDetail): G
   return {
     role: "user",
     speaker_name: null,
-    content: latest.user_content,
+    content: latest.user_mode === "observe" && !latest.user_content.trim() ? "（旁观继续聊）" : latest.user_content,
     created_at: latest.created_at ?? null,
   };
 }
@@ -78,6 +78,7 @@ export async function createGroupSession(params: CreateGroupSessionParams): Prom
   const group: GroupSessionDetail = {
     kind: "group", session_id: sessionId, title, user_nickname: nickname,
     shared_setting: params.shared_setting?.trim() || null,
+    pacing: params.pacing ?? "balanced",
     created_at: now, updated_at: now, can_generate: false, group_revision: 0, last_message: null,
     members: characters.map((character, index) => ({
       greeting_content: (() => {
@@ -143,6 +144,23 @@ export async function updateGroupSessionTitle(sessionId: number, title: string):
   );
   setMockDB({ ...db, groupSessions: next });
   return { session_id: group.session_id, title: cleanTitle, updated_at: updatedAt };
+}
+
+export async function updateGroupSessionPacing(
+  sessionId: number,
+  pacing: GroupPacing
+): Promise<{ session_id: number; pacing: GroupPacing; updated_at: string }> {
+  if (!["concise", "balanced", "lively"].includes(pacing)) {
+    throw new Error("聊天节奏档位无效");
+  }
+  const db = getMockDB();
+  const group = requireGroup(db, sessionId);
+  const updatedAt = new Date().toISOString();
+  const next = (db.groupSessions ?? []).map(item =>
+    item.session_id === sessionId ? { ...item, pacing, updated_at: updatedAt } : item
+  );
+  setMockDB({ ...db, groupSessions: next });
+  return { session_id: group.session_id, pacing, updated_at: updatedAt };
 }
 
 export async function getGroupRounds(sessionId: number, limit = 20, offset = 0): Promise<GetGroupRoundsResponse> {

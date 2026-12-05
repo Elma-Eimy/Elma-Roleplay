@@ -94,6 +94,7 @@
 | **GET** | `/group-sessions/{session_id}/rounds/{round_id}/candidates` | 分页读取同轮候选元数据与可用操作 |
 | **GET** | `/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}` | 读取指定候选前缀、成员状态及冻结范围内的个人认识 |
 | **PUT** | `/group-sessions/{session_id}/title` | 修改群聊标题（1–50 字） |
+| **PUT** | `/group-sessions/{session_id}/pacing` | 修改群聊软性聊天节奏档位（concise / balanced / lively） |
 | **POST** | `/group-sessions/{session_id}/delete` | 删除整个群聊并登记资源清理 |
 
 ### 会话、消息与记忆 API

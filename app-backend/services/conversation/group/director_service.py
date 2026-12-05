@@ -180,6 +180,24 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
             '没有需要角色承接的新内容时返回 end，等待用户。只决定谁说、回应哪条和何时结束，不代写台词。'
             'members 中的 profile 与 current_mood 仅用于结合角色性格与当前情绪判断谁最适合自然接话，'
             '不得将未说出的设定当作已发生事实，也不代写台词。')
+    if payload.get("current_round_mode") == "observe":
+        contract += (
+            '\n本轮用户选择旁观不插话（current_round_mode=observe），希望看成员围绕最近对话或开场自然继续互动。'
+            '本轮尚无角色发言且存在可用依据时，不要因为用户未发言而直接返回 end，应先安排合适成员自然接话（使用 follow_up），'
+            '等这段互动自然告一段落后再返回 end 等待用户。'
+        )
+    pacing = payload.get("pacing")
+    if pacing == "concise":
+        contract += (
+            '\n当前聊天节奏为 concise（简短收口）：偏向 1–2 条精炼回应后尽快把话权交还用户；'
+            '本轮已有 2 条及以上角色发言时，除非用户明确指定了尚未完成的回应对象或次数，否则优先返回 end 等待用户。'
+        )
+    elif pacing == "lively":
+        contract += (
+            '\n当前聊天节奏为 lively（爱接茬多聊）：鼓励成员围绕当前话题多聊几句（约 3–6 条），'
+            '可以自然接茬、打趣或补充不同视角，不必在首条回应后过早结束；'
+            '若本轮已达到 6 条及以上角色发言，请寻找自然落点返回 end 等待用户，避免无限延续。'
+        )
     if payload.get("earlier_summary"):
         contract += '\nearlier_summary 是较早已确认轮次的压缩摘要，仅作背景参考；优先承接本轮和最近原文。'
     return [{"role": "system", "content": contract}, {"role": "user", "content": encoded}]
@@ -324,6 +342,7 @@ def _serialize_director_rows(rows, ids, turn_policy, reply_target, db):
             serialized.append({
                 "kind": item.kind,
                 "speaker_persona_id": item.speaker_persona_id,
+                **({"mode": "observe"} if item.kind == "user" and getattr(owner, "user_mode", "message") == "observe" else {}),
                 "units": parts,
                 **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {}),
             })
@@ -332,6 +351,7 @@ def _serialize_director_rows(rows, ids, turn_policy, reply_target, db):
             serialized.append({
                 "kind": item.kind,
                 "speaker_persona_id": item.speaker_persona_id,
+                **({"mode": "observe"} if item.kind == "user" and getattr(owner, "user_mode", "message") == "observe" else {}),
                 "content": owner.user_content if item.kind == "user" else item.content,
                 "recipients": [{"persona_id": pid, "decision": visibility.get(pid, "hidden")} for pid in ids],
                 **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {}),
@@ -414,6 +434,13 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
                    "history": [], "eligible_persona_ids": list(eligible), "history_incomplete": False}
         if greetings:
             payload["greetings"] = greetings
+        if reply_target:
+            snapshot_policy = json.loads(candidate.call_snapshot_json or "{}") if candidate is not None else {}
+            pacing = snapshot_policy.get("pacing") or group.group_pacing or "balanced"
+            if pacing != "balanced":
+                payload["pacing"] = pacing
+            if round_ is not None and getattr(round_, "user_mode", "message") == "observe":
+                payload["current_round_mode"] = "observe"
         if candidate_id is not None and reply_target:
             payload['current_turn_counts'] = [{'persona_id': pid,
                 'count': sum(item.kind == 'utterance' and item.speaker_persona_id == pid for item, _, _ in current)}

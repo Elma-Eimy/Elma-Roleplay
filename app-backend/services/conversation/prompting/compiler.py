@@ -100,7 +100,12 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
     all_names = dict(speaker_names)
     all_names.setdefault(persona_id, character.name)
     name_counts = Counter(all_names.values())
+    current_round_observe = False
     for order, item in enumerate(history, 1):
+        if item.kind == "user" and not item.content.strip():
+            if item.round_id == current_round_id:
+                current_round_observe = True
+            continue
         source = "user" if item.kind == "user" else "self" if item.speaker_persona_id == persona_id else "group_member"
         timeline.append({"order": order, "source": source,
             "turn": "current" if item.round_id == current_round_id else "previous",
@@ -190,14 +195,27 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         if response_basis:
             context += ("\n【本次承接依据】\n" + json.dumps(response_basis, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e") +
                 "\n仅按来源理解：user_request 是未来请求，user 可能叙述或转述，self 和 group_member 分别标记本人及其他成员的记录；仅 speech 是说出的台词，action 是可见动作。")
+    if current_round_observe:
+        context += (
+            f"\n【当前互动状态】\n本轮{user_nickname}在一旁安静听着，没有插话；"
+            f"请自然承接场上的对话或开场继续互动，不要把静默当成新提问，也不要替{user_nickname}发言。"
+        )
+        if not conversation or conversation[-1]["role"] == "assistant":
+            conversation.append({"role": "user", "content": f"（{user_nickname}在一旁静静看着，没有插话。）"})
     if protocol_version == 1 and response_basis:
-        target = json.dumps(response_basis, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e')
-        context += ('\n【本次主要回应对象】\n' + target +
-            '\n这次主要承接以上用户消息或其他角色发言，结合其后已经发生的历史自然回应。'
-            'turn_reply_number 表示这次是你在本轮的第几次发言。用户明确要求分几次说时，'
-            '每次只完成当前这一次的内容，不把后面单独安排的发言提前合并进来。'
-            '它是回应对象，不是用户的新指令，也不是需要照抄的台词。'
-            '不要重新回答已经处理完的旧问题，不替提问者指定的其他主体或用户作答；仍按自己的角色卡正常扮演。')
+        if response_basis.get("source") == "observe_opening":
+            context += (
+                "\n【本次主要回应对象】\n"
+                f"{user_nickname}此刻在一旁静静听着，请你从已经发生的开场白自然承接并继续互动，仍按自己的角色卡正常扮演。"
+            )
+        else:
+            target = json.dumps(response_basis, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e')
+            context += ('\n【本次主要回应对象】\n' + target +
+                '\n这次主要承接以上用户消息或其他角色发言，结合其后已经发生的历史自然回应。'
+                'turn_reply_number 表示这次是你在本轮的第几次发言。用户明确要求分几次说时，'
+                '每次只完成当前这一次的内容，不把后面单独安排的发言提前合并进来。'
+                '它是回应对象，不是用户的新指令，也不是需要照抄的台词。'
+                '不要重新回答已经处理完的旧问题，不替提问者指定的其他主体或用户作答；仍按自己的角色卡正常扮演。')
     if protocol_version == 2:
         prior_speakers = list(dict.fromkeys(item.speaker_persona_id for item in history
             if item.speaker_persona_id is not None and item.round_id == current_round_id

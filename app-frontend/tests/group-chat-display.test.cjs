@@ -40,7 +40,7 @@ function fixture(initialStorage = []) {
   const scroll = Object.fromEntries(['scrollTop', 'scrollIntoViewId', 'scrollWithAnimation', 'keyboardHeight', 'hasUnreadBelow'].map(key => [key, vue.ref(0)]));
   const anchors = [];
   const focusScrolls = [], modelCalls = [], activations = [], lifecycle = {};
-  Object.assign(scroll, { isAndroid: false, resetPinState() {}, followNewContent() {}, triggerPhasedScroll: () => focusScrolls.push(true),
+  Object.assign(scroll, { isAndroid: false, resetPinState() {}, followNewContent() {}, pinToBottom() {}, triggerPhasedScroll: () => focusScrolls.push(true),
     maintainScrollPosition: (...args) => anchors.push(args) });
   const prefs = { fontScale: 'lg', lineSpacing: 'compact', bubbleStyle: 'novel', colorTheme: 'dark' };
   const settings = { readingPrefs: prefs, selection: { model: 'chosen-model', thinking_mode: 'enabled', reasoning_effort: 'high' },
@@ -349,5 +349,41 @@ test('opening round candidates automatically previews the adopted candidate whil
   resolveCandidates();
   await aborted;
   assert.deepEqual(viewCalls, [[1, 12]]);
+  f.scope.stop();
+});
+
+test('groupDetailView pacing & observe helpers plus detail.vue toolbar actions behave consistently', async () => {
+  const f = fixture();
+  const detailView = createLoader()('utils/groupDetailView.ts');
+  assert.equal(detailView.GROUP_PACING_OPTIONS.length, 3);
+  assert.equal(detailView.resolveGroupPacing(undefined), 'balanced');
+  assert.equal(detailView.resolveGroupPacing('lively'), 'lively');
+  assert.equal(detailView.resolveGroupPacingLabel('concise', true), '简短');
+  assert.equal(detailView.nextGroupPacing('concise'), 'balanced');
+  assert.equal(detailView.nextGroupPacing('balanced'), 'lively');
+  assert.equal(detailView.nextGroupPacing('lively'), 'concise');
+  assert.equal(detailView.canObserveGroupRound({ canSend: true, roundCount: 0, hasGreetings: false }), false);
+  assert.equal(detailView.canObserveGroupRound({ canSend: true, roundCount: 0, hasGreetings: true }), true);
+  assert.equal(detailView.isObserveGroupRound({ user_mode: 'observe', user_content: '' }), true);
+  assert.equal(detailView.isObserveGroupRound({ user_mode: 'message', user_content: 'hi' }), false);
+
+  const pacingCalls = [];
+  const observeCalls = [];
+  f.state.canSend.value = true;
+  f.state.updatePacing = async next => {
+    pacingCalls.push(next);
+    f.state.group.value = { ...f.state.group.value, pacing: next };
+    return true;
+  };
+  f.state.observeRound = async () => { observeCalls.push(true); };
+  f.scroll.pinToBottom = () => {};
+
+  assert.equal(f.view.canObserve.value, true);
+  assert.equal(f.view.pacingCompactLabel.value, '自然');
+  await f.view.cyclePacing();
+  assert.deepEqual(pacingCalls, ['lively']);
+  assert.equal(f.view.pacingCompactLabel.value, '热闹');
+  f.view.observe();
+  assert.equal(observeCalls.length, 1);
   f.scope.stop();
 });

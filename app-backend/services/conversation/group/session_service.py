@@ -46,6 +46,7 @@ class GroupSessionDraft:
     title: str = "新的群聊"
     user_nickname: str = "用户"
     shared_setting: str | None = None
+    pacing: str = "balanced"
 
 
 def _draft(draft):
@@ -80,6 +81,8 @@ def _draft(draft):
     setting = draft.shared_setting
     if setting is not None and (not isinstance(setting, str) or len(setting) > 20000):
         raise GroupSessionValidationError("共同设定最多 20000 字")
+    if draft.pacing not in ("concise", "balanced", "lively"):
+        raise GroupSessionValidationError("聊天节奏档位无效")
     return replace(draft, title=draft.title.strip(), user_nickname=draft.user_nickname.strip(),
                    shared_setting=setting.strip() or None if setting is not None else None)
 
@@ -206,7 +209,8 @@ def _create(draft, db):
         _begin_write(db)
         captured_at = datetime.utcnow()
         group = Session(kind="group", title=draft.title, user_nickname=draft.user_nickname,
-                        shared_setting=draft.shared_setting, created_at=captured_at, updated_at=captured_at)
+                        shared_setting=draft.shared_setting, group_pacing=draft.pacing,
+                        created_at=captured_at, updated_at=captured_at)
         db.add(group)
         db.flush()
         for slot, member in enumerate(draft.members, 1):
@@ -311,7 +315,7 @@ def _last_messages(session_ids, db):
             result[row.session_id] = {
                 "role": "user",
                 "speaker_name": None,
-                "content": row.user_content,
+                "content": "（旁观继续聊）" if getattr(row, "user_mode", "message") == "observe" and not (row.user_content or "").strip() else row.user_content,
                 "created_at": _iso(row.created_at),
             }
     return result
@@ -340,6 +344,7 @@ def _serialize(group, counts, last_messages=None):
                        "inherited_memory_count": counts.get(persona.id, 0)}})
     return {"kind": "group", "session_id": group.id, "title": group.title,
             "user_nickname": group.user_nickname, "shared_setting": group.shared_setting,
+            "pacing": group.group_pacing or "balanced",
             "created_at": _iso(group.created_at), "updated_at": _iso(group.updated_at),
             "can_generate": False, "group_revision": group.group_revision,
             "last_message": (last_messages or {}).get(group.id), "members": members}
@@ -394,6 +399,37 @@ def _rename(session_id, clean_title, db):
         group.title = clean_title
         group.updated_at = now
         result = {"session_id": group.id, "title": group.title, "updated_at": _iso(now)}
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def update_group_session_pacing(session_id: int, pacing: str, db):
+    """更新群聊软性聊天节奏档位；不递增 group_revision，不影响历史快照。"""
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    if pacing not in ("concise", "balanced", "lively"):
+        raise GroupSessionValidationError("聊天节奏档位无效")
+    return await _locked_write([session_id], _update_pacing, session_id, pacing, db)
+
+
+def _update_pacing(session_id, pacing, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能修改聊天节奏")
+        now = datetime.utcnow()
+        group.group_pacing = pacing
+        group.updated_at = now
+        result = {"session_id": group.id, "pacing": group.group_pacing, "updated_at": _iso(now)}
         db.commit()
         return result
     except BaseException:

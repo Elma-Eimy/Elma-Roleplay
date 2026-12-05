@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from application.session_routes import GroupSessionAPIRouter
 from core.database import get_db
-from schemas import (GroupSessionCreate, GroupSessionTitleUpdate, GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
+from schemas import (GroupSessionCreate, GroupSessionTitleUpdate, GroupSessionPacingUpdate,
+                     GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
                      GroupPortraitChange, SQLITE_INT_MAX)
 from core.locking import GroupRuntimeOwner
 from services.conversation.group import session_service as service
@@ -63,7 +64,7 @@ async def create_group_session(request: GroupSessionCreate, http: Request, db: S
         members=tuple(service.GroupMember(member.character_id, member.origin.mode, member.origin.source_session_id,
                                           member.greeting_index, member.greeting_content)
                       for member in request.members), title=request.title,
-        user_nickname=request.user_nickname, shared_setting=request.shared_setting,
+        user_nickname=request.user_nickname, shared_setting=request.shared_setting, pacing=request.pacing,
     )
     try:
         return _available(await service.create_group_session(draft, db), http)
@@ -92,6 +93,14 @@ def get_group_session(session_id: GroupResourceId, http: Request, db: Session = 
 async def rename_group_session(session_id: GroupResourceId, body: GroupSessionTitleUpdate, db: Session = Depends(get_db)):
     try:
         return await service.rename_group_session(session_id, body.title, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put("/{session_id}/pacing")
+async def update_group_pacing(session_id: GroupResourceId, body: GroupSessionPacingUpdate, db: Session = Depends(get_db)):
+    try:
+        return await service.update_group_session_pacing(session_id, body.pacing, db)
     except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 

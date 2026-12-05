@@ -26,7 +26,7 @@
 
 ## 创建
 
-`POST /group-sessions` 返回新建群聊详情，状态码 200。数组顺序成为稳定的 slot 1–3，同一角色卡不能重复加入。标题和昵称为 1–50 字（默认“新的群聊”和“用户”），首尾空白移除；共同设定最多 20000 字，空白归一为 null。请求及嵌套模型拒绝未知字段。
+`POST /group-sessions` 返回新建群聊详情，状态码 200。数组顺序成为稳定的 slot 1–3，同一角色卡不能重复加入。标题和昵称为 1–50 字（默认“新的群聊”和“用户”），首尾空白移除；共同设定最多 20000 字，空白归一为 null；可选 `pacing` 指定软性聊天节奏档位（`concise` / `balanced` / `lively`，默认 `balanced`）。请求及嵌套模型拒绝未知字段。
 
 <!-- request-example: POST /group-sessions -->
 ```json
@@ -55,7 +55,7 @@
 
 `GET /group-sessions?limit=20&offset=0`：limit 为 1–100，offset 非负，按 updated_at、id 倒序稳定分页（轮次、发言、候选操作均刷新 updated_at）。返回 `{sessions, total, limit, offset, has_more}`，每群只出现一次，不含记忆正文。旧 `/sessions` 列表和角色记忆导航均排除群聊。
 
-`GET /group-sessions/{session_id}` 返回单个群聊。列表中的元素和详情结构相同；`last_message` 返回最新未撤回轮次所选候选的最后一条发言（无发言时回退到该轮用户输入，无有效轮次时为 null）：
+`GET /group-sessions/{session_id}` 返回单个群聊。列表中的元素和详情结构相同（含 `pacing` 档位）；`last_message` 返回最新未撤回轮次所选候选的最后一条发言（无发言时回退到该轮用户输入，旁观模式无发言时显示 `（旁观继续聊）`，无有效轮次时为 null）：
 
 ```json
 {
@@ -99,7 +99,7 @@
 
 ## 只读轮次历史
 
-`GET /group-sessions/{session_id}/rounds?limit=20&offset=0`：limit 为 1–100，offset 非负，按 round_index 倒序分页。返回 `{rounds, total, limit, offset, has_more}`，每个元素包含 round_id、round_index、candidate_id、status、confirmed、revision、finish_reason、error_code、user_content、created_at 和 utterances。status 为 generating、awaiting_confirmation 或 failed；confirmed 独立表示是否已确认。
+`GET /group-sessions/{session_id}/rounds?limit=20&offset=0`：limit 为 1–100，offset 非负，按 round_index 倒序分页。返回 `{rounds, total, limit, offset, has_more}`，每个元素包含 round_id、round_index、candidate_id、status、confirmed、revision、finish_reason、error_code、user_mode（`message` / `observe`）、user_content、created_at 和 utterances。status 为 generating、awaiting_confirmation 或 failed；confirmed 独立表示是否已确认。
 
 revision 为所选候选的持久化版本；finish_reason 为正常停止的 wait_user、no_visible_basis、step_limit 或 null，error_code 为失败时的非敏感错误码或 null。旧 v1 候选可没有正常停止原因，前端以已有 status 展示；候选缺失时 revision/finish_reason/error_code 返回 null。不返回导演审计 JSON。
 
@@ -113,7 +113,7 @@ utterances 按轮内 sequence 正序，每项为 `{item_id, sequence, speaker_pe
 
 全部写请求拒绝未知字段。client_request_id 为客户端在提交前生成的 UUID；expected_group_revision 为会话版本。observed_round_id、observed_candidate_id、observed_candidate_revision 为上次读取的 current.latest，首轮发送时全部为空；后续三者必须同时提供。操作路径的 round_id 必须与所见轮次一致，候选必须属于该群该轮。以下示例 ID 仅说明结构。
 
-`POST /group-sessions/{session_id}/rounds` 接受原文（1–20000 个码点，保留首尾空白但拒绝纯空白）。可选 model、thinking_mode（inherit/enabled/disabled）、reasoning_effort，以及兼容字段 max_steps（默认 4，1–6；新候选不再将它作为发言条数上限）。只有新消息与回执一起提交才确认上一成功轮次，后续生成失败不解冻上一轮。
+`POST /group-sessions/{session_id}/rounds` 支持 `mode`（`message` / `observe`，默认 `message`）。普通消息模式下接受原文（1–20000 个码点，保留首尾空白但拒绝纯空白）；`mode="observe"` 为旁观继续聊，要求 `user_content` 为空字符串且群聊存在可用开场白或历史轮次。可选 model、thinking_mode（inherit/enabled/disabled）、reasoning_effort，以及兼容字段 max_steps（默认 4，1–6；新候选不再将它作为发言条数上限）。只有新消息与回执一起提交才确认上一成功轮次，后续生成失败不解冻上一轮。
 
 新候选冻结 `director_ending=true`，每条发言保存后重新调用导演，只有导演结束才完成。旧快照缺少该字段时沿用原条数、检查点与续接语义，不自动转成新策略。
 
@@ -161,7 +161,7 @@ send/regenerate/resume 返回 202，select/discard 返回 200，结构为 `{oper
 
 `GET /group-sessions/{session_id}/requests/{client_request_id}` 返回回执的 operation_id、request_id、kind、status、revision、round_id、candidate_id、call_count、call_limit、created_at、started_at、deadline_at、finished_at、error_code，以及 accepted、round、candidate、current、can_generate。revision 属于本次操作，candidate.revision 属于候选，current.group_revision 属于会话。查询不会派发模型、增加额度或延长期限。未找到请求返回 404，可能仍在接受事务中；撤回后仍能查询原回执。
 
-`GET /group-sessions/{session_id}/rounds/{round_id}/candidates?limit=20&offset=0` 按 version 倒序分页（limit 1–100，offset 非负），返回 `{round, candidates, current, can_generate, total, limit, offset, has_more}`。round 包含 round_id、round_index、user_content、selected_candidate_id、confirmed、discarded_at、created_at。候选元数据包含 candidate_id、version、revision、status、checkpoint、protocol_version、selected、finish_reason、error_code、can_select、can_resume。
+`GET /group-sessions/{session_id}/rounds/{round_id}/candidates?limit=20&offset=0` 按 version 倒序分页（limit 1–100，offset 非负），返回 `{round, candidates, current, can_generate, total, limit, offset, has_more}`。round 包含 round_id、round_index、user_mode、user_content、selected_candidate_id、confirmed、discarded_at、created_at。候选元数据包含 candidate_id、version、revision、status、checkpoint、protocol_version、selected、finish_reason、error_code、can_select、can_resume。
 
 `GET /group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}` 返回 `{round, candidate, current, can_generate, utterances, state_preview}`。utterances 结构同轮次历史；state_preview 明确携带 candidate_id 和成员的 persona_id、role_state、affection_score、current_mood，只表示该候选自身前缀的投影，不写入或替换 members[].state 起点。失败或未选中的候选也可查看，已确认/撤回轮次不可再操作。
 
@@ -200,7 +200,16 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
 
 旧候选缺少立绘快照时使用不可变入群资料中的 portrait_base，不读取后来修改的起步选择。素材删除或归属不符时回退头像，不删除候选或改写原快照。轮次列表新增 portraits 数组，候选 state_preview.members 每项新增 portrait 对象，形状均与上述成员项相同；未升级服务器缺少这些字段时前端沿用头像。资源上传和管理继续使用角色立绘接口，Mock 明确拒绝群聊立绘查询和修改。
 
-## 重命名、删除与错误
+## 节奏、重命名、删除与错误
+
+`PUT /group-sessions/{session_id}/pacing` 修改群聊软性聊天节奏档位（`concise` / `balanced` / `lively`，拒绝未知字段），返回 `{session_id, pacing, updated_at}`；活动任务执行期间返回 409，只影响后续新建候选而不改写已有候选冻结快照。
+
+<!-- request-example: PUT /group-sessions/{session_id}/pacing -->
+```json
+{
+  "pacing": "lively"
+}
+```
 
 `PUT /group-sessions/{session_id}/title` 修改群聊标题（1–50 字，去首尾空白，拒绝未知字段），返回 `{session_id, title, updated_at}`；活动任务执行期间返回 409。
 

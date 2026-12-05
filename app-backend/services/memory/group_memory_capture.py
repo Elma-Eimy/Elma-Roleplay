@@ -61,6 +61,8 @@ def _evidence(job, db, *, raw=False):
                 recipient_persona_id=job.persona_id, decision="visible").first()
             pieces = [(item.kind, round_.user_content if item.kind == "user" else item.content)] if grant else []
         for index, (kind, value) in enumerate(pieces):
+            if item.kind == "user" and not (isinstance(value, str) and value.strip()):
+                continue
             if raw and item.kind == 'user' and kind != 'private':
                 user_sources.append(dict(ref=f'{item.id}:{index}', kind=kind, speaker_id=None, speaker='用户', text=value))
             if kind in ("request", "private"):

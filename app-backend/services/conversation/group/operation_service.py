@@ -41,7 +41,7 @@ def _receipt(operation):
 async def accept_group_operation(session_id, client_request_id, kind, expected_group_revision,
                                  db, *, observed_round_id=None, observed_candidate_id=None,
                                  observed_candidate_revision=None, user_content=None,
-                                 target_candidate_id=None, target_candidate_revision=None,
+                                 mode="message", target_candidate_id=None, target_candidate_revision=None,
                                  model=None, thinking_mode=None, reasoning_effort=None,
                                  call_snapshot=None, max_steps=4, round_id=None):
     """内部事务原语，不派发模型；运行入口使用后台握手服务。"""
@@ -49,7 +49,7 @@ async def accept_group_operation(session_id, client_request_id, kind, expected_g
     guards.require_clean_transaction(db)
     request_id, request, fingerprint = _command(client_request_id, kind, expected_group_revision,
         observed_round_id=observed_round_id, observed_candidate_id=observed_candidate_id,
-        observed_candidate_revision=observed_candidate_revision, user_content=user_content,
+        observed_candidate_revision=observed_candidate_revision, user_content=user_content, mode=mode,
         target_candidate_id=target_candidate_id, target_candidate_revision=target_candidate_revision,
         model=model, thinking_mode=thinking_mode, reasoning_effort=reasoning_effort, max_steps=max_steps, round_id=round_id)
     previous = _existing(session_id, request_id, fingerprint, db)
@@ -60,7 +60,7 @@ async def accept_group_operation(session_id, client_request_id, kind, expected_g
 
 
 def _command(client_request_id, kind, expected_group_revision, *, observed_round_id=None,
-             observed_candidate_id=None, observed_candidate_revision=None, user_content=None,
+             observed_candidate_id=None, observed_candidate_revision=None, user_content=None, mode="message",
              target_candidate_id=None, target_candidate_revision=None, model=None, thinking_mode=None,
              reasoning_effort=None, max_steps=4, round_id=None, http_resources=False):
     try:
@@ -69,6 +69,10 @@ def _command(client_request_id, kind, expected_group_revision, *, observed_round
         raise GroupSessionValidationError("请求 ID 必须是 UUID") from None
     if kind not in ("send", "regenerate", "resume", "select", "discard"):
         raise GroupSessionValidationError("当前批次不支持该操作")
+    if mode not in ("message", "observe"):
+        raise GroupSessionValidationError("不支持的发送模式")
+    if kind != "send" and mode != "message":
+        raise GroupSessionValidationError("仅发送新轮次支持旁观模式")
     guards.positive(expected_group_revision, "会话版本", 0)
     for value in (round_id, observed_round_id, observed_candidate_id, target_candidate_id):
         if value is not None:
@@ -80,8 +84,15 @@ def _command(client_request_id, kind, expected_group_revision, *, observed_round
     if max_steps > 6:
         raise GroupSessionValidationError("成功步数不能超过 6")
     if kind in ("send", "regenerate"):
-        if kind == "send" and (not isinstance(user_content, str) or not user_content.strip()):
-            raise GroupSessionValidationError("用户输入不能为空")
+        if kind == "send":
+            if mode == "observe":
+                if isinstance(user_content, str) and user_content.strip():
+                    raise GroupSessionValidationError("旁观继续聊不能携带用户输入正文")
+                if user_content not in (None, ""):
+                    raise GroupSessionValidationError("旁观继续聊不能携带用户输入正文")
+                user_content = ""
+            elif not isinstance(user_content, str) or not user_content.strip():
+                raise GroupSessionValidationError("用户输入不能为空")
         if kind == "send" and (target_candidate_id is not None or target_candidate_revision is not None):
             raise GroupSessionValidationError("发送不能指定目标候选")
         if kind == "regenerate" and (user_content is not None or target_candidate_id is not None or target_candidate_revision is not None):
@@ -106,6 +117,8 @@ def _command(client_request_id, kind, expected_group_revision, *, observed_round
     request = dict(kind=kind, expected=expected, user_content=user_content,
                    target_candidate_id=target_candidate_id, target_candidate_revision=target_candidate_revision,
                    model=model, thinking_mode=thinking_mode, reasoning_effort=reasoning_effort, max_steps=max_steps)
+    if mode != "message":
+        request["mode"] = mode
     if round_id is not None:
         request["round_id"] = round_id
     fingerprint = hashlib.sha256(json.dumps(request, ensure_ascii=False, sort_keys=True,
@@ -154,6 +167,11 @@ def _accept(session_id, request_id, request, fingerprint, snapshot, db, with_cre
             validate_group_call_selection(encoded, model=request["model"], thinking_mode=request["thinking_mode"],
                                           reasoning_effort=request["reasoning_effort"])
             if kind == "send":
+                user_mode = request.get("mode", "message")
+                if user_mode == "observe" and latest is None:
+                    from .session_service import public_greetings
+                    if not public_greetings(group):
+                        raise GroupSessionValidationError("当前还没有可供角色延续的开场或历史发言，请先说点什么")
                 if latest and latest.confirmed_at is None:
                     if not selected or selected.status != "awaiting_confirmation":
                         raise SessionKindConflict("当前轮次尚未完整成功")
@@ -162,7 +180,8 @@ def _accept(session_id, request_id, request, fingerprint, snapshot, db, with_cre
                     enqueue_confirmed_group(latest, selected, db)
                     db.flush()
                 index = (db.query(func.max(GroupRound.round_index)).filter_by(session_id=session_id).scalar() or 0) + 1
-                latest = GroupRound(session_id=session_id, round_index=index, user_content=request["user_content"])
+                latest = GroupRound(session_id=session_id, round_index=index,
+                                    user_mode=user_mode, user_content=request["user_content"])
                 db.add(latest)
                 db.flush()
                 version = 1

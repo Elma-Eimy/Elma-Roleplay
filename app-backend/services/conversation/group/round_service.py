@@ -50,13 +50,19 @@ class GroupRoundBudget:
 @group_session_operation
 async def run_group_round(session_id, user_content, db, *, runtime, model=None, thinking_mode=None,
                           reasoning_effort=None, max_steps=4, timeout=300, call_model=None, collect_inputs=False,
-                          protocol_version=2, shared_chat=True):
+                          protocol_version=2, shared_chat=True, user_mode="message"):
     guards.require_group(session_id, db)
     guards.require_clean_transaction(db)
     require_group_runtime(runtime, db.get_bind())
     if type(protocol_version) is not int or protocol_version != 2 or shared_chat is not True:
         raise ValueError("旧群聊生成链路已移除，只支持共同群聊 XML")
-    if not isinstance(user_content, str) or not user_content.strip():
+    if user_mode not in guards.GROUP_ROUND_USER_MODES:
+        raise ValueError("不支持的发送模式")
+    if user_mode == "observe":
+        if user_content not in (None, ""):
+            raise ValueError("旁观继续聊不能携带用户输入正文")
+        user_content = ""
+    elif not isinstance(user_content, str) or not user_content.strip():
         raise ValueError("用户输入不能为空")
     # 参数在取得锁后和任何调用前验证；预算从执行权取得时开始计时。
     async with group_execution(session_id, db.get_bind(), runtime) as execution:
@@ -69,12 +75,13 @@ async def run_group_round(session_id, user_content, db, *, runtime, model=None, 
         if snapshot.director_ending:
             budget.limit = DIRECTOR_CALL_LIMIT
         if call_model is not None:
-            return await _execute_round(session_id, user_content, db, execution, snapshot, budget, call_model, collect_inputs, protocol_version)
+            return await _execute_round(session_id, user_content, db, execution, snapshot, budget, call_model,
+                                        collect_inputs, protocol_version, user_mode=user_mode)
         async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
             async def invoke(stage, kwargs):
                 return await client.chat.completions.create(**kwargs)
-            return await _execute_round(session_id, user_content, db, execution, snapshot, budget, invoke, collect_inputs, protocol_version,
-                                        compress_context=True)
+            return await _execute_round(session_id, user_content, db, execution, snapshot, budget, invoke,
+                                        collect_inputs, protocol_version, compress_context=True, user_mode=user_mode)
 
 
 def _round_index(round_id, db):
@@ -86,7 +93,7 @@ def _round_index(round_id, db):
 
 
 async def _execute_round(session_id, user_content, db, execution, snapshot, budget, call_model, collect_inputs, protocol_version,
-                         *, target=None, scope=None, progress=None, compress_context=False):
+                         *, target=None, scope=None, progress=None, compress_context=False, user_mode="message"):
     require_executable_calls(snapshot)
     calls = []
     runtime = execution.owner
@@ -144,7 +151,7 @@ async def _execute_round(session_id, user_content, db, execution, snapshot, budg
             try:
                 if scope is None:
                     target = await generation._database(history._prepare, session_id, user_content, visible_to, db,
-                                                        unit_plan=plan, model=model,
+                                                        unit_plan=plan, model=model, user_mode=user_mode,
                                                         call_snapshot_json=persist_group_calls(snapshot, budget.max_steps, set(context.member_ids))[0])
                 else:
                     saved_user = await generation._database(checkpoints.save_user, scope, target["revision"], plan, model, db)

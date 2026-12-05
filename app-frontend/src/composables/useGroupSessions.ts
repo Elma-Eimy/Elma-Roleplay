@@ -4,9 +4,11 @@ import { getCharacters, getCharacter } from "@/api/characters";
 import { greetingOptions, getCardGreetings } from "@/utils/characterCard";
 import type { GreetingOption } from "@/utils/characterCard";
 import { getSessions } from "@/api/sessions";
-import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions, updateGroupSessionTitle } from "@/api/groupSessions";
+import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions,
+  updateGroupSessionPacing, updateGroupSessionTitle } from "@/api/groupSessions";
 import { onServerChange } from "@/utils/connectionEvents";
-import type { CreateGroupSessionParams, GroupCharacterOption, GroupSessionDetail, GroupGenerationOptions } from "@/types/groupSessions";
+import type { CreateGroupSessionParams, GroupCharacterOption, GroupPacing, GroupSessionDetail,
+  GroupGenerationOptions } from "@/types/groupSessions";
 import { useGroupRoundFlow } from "@/composables/useGroupRoundFlow";
 import { useGroupPortraits } from "@/composables/useGroupPortraits";
 import type { SessionSummary } from "@/types/sessions";
@@ -285,6 +287,7 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
   const group = ref<GroupSessionDetail | null>(null);
   const loading = ref(false);
   const deleting = ref(false);
+  const pacingSaving = ref(false);
   const error = ref("");
   const serverChanged = ref(false);
   const invalidId = ref(false);
@@ -292,7 +295,7 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
   let sessionId: number | null = null;
   let readVersion = 0;
   const scope = usePageScope(reason => {
-    readVersion++; loading.value = false; deleting.value = false;
+    readVersion++; loading.value = false; deleting.value = false; pacingSaving.value = false;
     flow.pause();
     portraits.pausePortraits();
     if (reason === "server" || reason === "dispose") {
@@ -309,7 +312,7 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
     blocked: () => loading.value || deleting.value || flow.operationBusy.value || flow.loadingRounds.value || flow.historyStale.value,
     invalidate: flow.pause, refresh: () => flow.loadRounds() });
   function setSessionId(id: number) {
-    scope.invalidate(); loading.value = false; deleting.value = false;
+    scope.invalidate(); loading.value = false; deleting.value = false; pacingSaving.value = false;
     readVersion++; group.value = null; error.value = ""; serverChanged.value = false;
     flow.reset();
     portraits.pausePortraits();
@@ -366,7 +369,27 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
     }
     return false;
   }
-  return { group, loading, deleting, error, serverChanged, needsSelection, setSessionId, load, rename, remove,
+  async function updatePacing(pacing: GroupPacing): Promise<boolean> {
+    if (!scope.active() || !group.value || flow.operationBusy.value || deleting.value || pacingSaving.value) return false;
+    if ((group.value.pacing || "balanced") === pacing) return true;
+    const current = scope.capture();
+    const id = group.value.session_id;
+    pacingSaving.value = true;
+    error.value = "";
+    try {
+      const updated = await updateGroupSessionPacing(id, pacing);
+      if (current() && sessionId === id && group.value) {
+        group.value = { ...group.value, pacing: updated.pacing, updated_at: updated.updated_at };
+        return true;
+      }
+    } catch (cause) {
+      if (current() && sessionId === id) error.value = message(cause);
+    } finally {
+      if (current() && sessionId === id) pacingSaving.value = false;
+    }
+    return false;
+  }
+  return { group, loading, deleting, pacingSaving, error, serverChanged, needsSelection, setSessionId, load, rename, updatePacing, remove,
     ...flow, ...portraits,
     show() { if (scope.activate()) void load(); }, hide: scope.deactivate };
 }

@@ -583,3 +583,18 @@ test('cancelActiveOperation calls cancelGroupOperation, handles error, and sets 
   assert.match(f.flow.notice.value, /已停止生成/);
   f.stop();
 });
+
+test('observeRound sends mode=observe with empty user_content and preserves existing composer draft', async () => {
+  const f = fixture();
+  await f.start();
+  f.flow.draft.value = '还没写完的话';
+  await f.flow.observeRound();
+  await flush();
+  assert.equal(f.posts.length, 1);
+  assert.equal(f.posts[0].kind, 'send');
+  assert.equal(f.posts[0].body.mode, 'observe');
+  assert.equal(f.posts[0].body.user_content, '');
+  assert.equal(f.flow.draft.value, '还没写完的话');
+  assert.equal(f.flow.submittedMode.value, null);
+  f.stop();
+});

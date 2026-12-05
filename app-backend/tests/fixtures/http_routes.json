@@ -241,6 +241,7 @@
   ["GET", "/group-sessions/{session_id}/requests/{client_request_id}"],
   ["POST", "/group-sessions/{session_id}/operations/{operation_id}/cancel"],
   ["PUT", "/group-sessions/{session_id}/title"],
+  ["PUT", "/group-sessions/{session_id}/pacing"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}"]
 ]

@@ -18,6 +18,7 @@ from core.models.base import Base, MessageRole
 class Session(Base):
     __tablename__ = "sessions"
     __table_args__ = (CheckConstraint("kind IN ('single', 'group')", name="ck_sessions_kind"),
+                      CheckConstraint("group_pacing IN ('concise', 'balanced', 'lively')", name="ck_sessions_group_pacing"),
                       Index("uq_sessions_id_kind", "id", "kind", unique=True),
                       {"sqlite_autoincrement": True})
 
@@ -25,6 +26,7 @@ class Session(Base):
     kind = Column(String(10), nullable=False, default="single", server_default="single")
     group_revision = Column(Integer, CheckConstraint("group_revision >= 0", name="ck_group_revision"),
                             nullable=False, default=0, server_default="0")
+    group_pacing = Column(String(20), nullable=False, default="balanced", server_default="balanced")
     shared_setting = Column(Text, nullable=True)
     user_nickname = Column(String(50), nullable=True)
     parent_session_id = Column(

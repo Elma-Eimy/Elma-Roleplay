@@ -233,3 +233,28 @@ test("group rename and cancel operation APIs keep HTTP contract and Mock isolati
   await assert.rejects(mock.api.updateGroupSessionTitle(created.session_id, "   "), /标题需要/);
   await assert.rejects(mock.api.cancelGroupOperation(created.session_id, 1), /离线模式暂不支持群聊生成/);
 });
+
+test("group pacing API and Mock handle concise/balanced/lively and observe last_message preview", async () => {
+  const calls = [];
+  const f = fixture({ request: async (...args) => { calls.push(args); return { session_id: 21, pacing: "concise", updated_at: "2026-12-05" }; } });
+  const res = await f.api.updateGroupSessionPacing(21, "concise");
+  assert.equal(res.pacing, "concise");
+  assert.equal(calls[0][0], "/group-sessions/21/pacing");
+  assert.equal(calls[0][1].method, "PUT");
+  assert.deepEqual(JSON.parse(calls[0][1].body), { pacing: "concise" });
+
+  const mock = fixture({ mock: true });
+  const created = await mock.api.createGroupSession(cards());
+  assert.equal(created.pacing, "balanced");
+  const updated = await mock.api.updateGroupSessionPacing(created.session_id, "lively");
+  assert.equal(updated.pacing, "lively");
+  assert.equal((await mock.api.getGroupSession(created.session_id)).pacing, "lively");
+  await assert.rejects(mock.api.updateGroupSessionPacing(created.session_id, "invalid"), /节奏档位无效/);
+  mock.db.groupRounds = {
+    [created.session_id]: [
+      { round_id: 1, round_index: 1, candidate_id: 1, status: "awaiting_confirmation", confirmed: false,
+        user_mode: "observe", user_content: "", created_at: "2026-12-05T10:00:00", utterances: [] },
+    ],
+  };
+  assert.equal((await mock.api.getGroupSession(created.session_id)).last_message.content, "（旁观继续聊）");
+});

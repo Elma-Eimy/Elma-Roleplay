@@ -127,6 +127,7 @@ class GroupSessionCreate(BaseModel):
     title: str = Field(default="新的群聊", min_length=1, max_length=50)
     user_nickname: str = Field(default="用户", min_length=1, max_length=50)
     shared_setting: Optional[str] = Field(default=None, max_length=20000)
+    pacing: Literal["concise", "balanced", "lively"] = "balanced"
     members: list[GroupMemberCreate] = Field(min_length=2, max_length=3)
 
     @field_validator("title", "user_nickname", mode="before")
@@ -198,14 +199,18 @@ class GroupGenerationOptions(BaseModel):
 
 
 class GroupRoundSend(GroupCommandBase, GroupGenerationOptions):
-    user_content: str = Field(min_length=1, max_length=20000)
+    mode: Literal["message", "observe"] = "message"
+    user_content: str = Field(default="", max_length=20000)
 
-    @field_validator("user_content")
-    @classmethod
-    def nonblank_content(cls, value):
-        if not value.strip():
+    @model_validator(mode="after")
+    def validate_mode_and_content(self):
+        if self.mode == "observe":
+            if self.user_content.strip():
+                raise ValueError("旁观继续聊不能携带用户输入正文")
+            self.user_content = ""
+        elif not self.user_content or not self.user_content.strip():
             raise ValueError("用户输入不能为空白")
-        return value
+        return self
 
 
 class GroupRoundMutation(GroupCommandBase):
@@ -239,6 +244,11 @@ class GroupSessionTitleUpdate(BaseModel):
             if not value:
                 raise ValueError("群名称不能为空")
         return value
+
+
+class GroupSessionPacingUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    pacing: Literal["concise", "balanced", "lively"]
 
 class SessionTitleUpdate(BaseModel):
     title: str

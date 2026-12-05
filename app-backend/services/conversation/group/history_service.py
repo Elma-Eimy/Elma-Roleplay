@@ -37,7 +37,8 @@ async def prepare_group_round(session_id, user_content, visible_to, db):
     return await _locked_write([session_id], _prepare, session_id, user_content, visible_to, db)
 
 
-def _prepare(session_id, user_content, visible_to, db, *, unit_plan=None, model=None, call_snapshot_json=None):
+def _prepare(session_id, user_content, visible_to, db, *, unit_plan=None, model=None, call_snapshot_json=None,
+             user_mode="message"):
     try:
         _begin_write(db)
         group = _require_group(session_id, db)
@@ -48,7 +49,7 @@ def _prepare(session_id, user_content, visible_to, db, *, unit_plan=None, model=
         index = (db.query(func.max(GroupRound.round_index)).filter_by(session_id=session_id).scalar() or 0) + 1
         from services.media.group_portraits import _freeze_current_choices
         portrait_snapshot = _freeze_current_choices(session_id, db)
-        round_ = GroupRound(session_id=session_id, round_index=index, user_content=user_content)
+        round_ = GroupRound(session_id=session_id, round_index=index, user_mode=user_mode, user_content=user_content)
         db.add(round_)
         db.flush()
         candidate = GroupRoundCandidate(round_id=round_.id, session_id=session_id,
@@ -258,6 +259,7 @@ def list_group_rounds(session_id, db, *, limit=20, offset=0):
                 "finish_reason": candidate.finish_reason if candidate else None,
                 "error_code": candidate.error_code if candidate else None,
                 "portraits": _candidate_portraits(session_id, candidate, db) if candidate else [],
+                "user_mode": row.user_mode or "message",
                 "user_content": row.user_content, "created_at": row.created_at.isoformat(),
                 "utterances": by_candidate.get(row.selected_candidate_id, [])})
             preview = pending.get(row.id)

@@ -85,7 +85,8 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                 budget = GroupRoundBudget(max(1, progress["remaining"]), 300, snapshot.call_timeout, director_ending=snapshot.director_ending)
                 async def execute(invoke, *, compress_context=False):
                     return await _execute_round(session_id, progress["user_content"], db, execution, snapshot, budget,
-                        invoke, False, 2, target=target, scope=scope, progress=progress, compress_context=compress_context)
+                        invoke, False, 2, target=target, scope=scope, progress=progress,
+                        compress_context=compress_context, user_mode=progress.get("user_mode", "message"))
                 if progress["remaining"] == 0 or call_model is not None:
                     return await execute(call_model)
                 async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:

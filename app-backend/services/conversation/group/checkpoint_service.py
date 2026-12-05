@@ -46,11 +46,12 @@ def progress(scope, revision, db):
         if candidate.checkpoint == 'finish' and candidate.finish_reason not in ('wait_user', 'no_visible_basis'):
             raise SessionKindConflict('缺少已保存的结束决定')
         return dict(checkpoint=candidate.checkpoint, speaker=speaker, remaining=0 if candidate.checkpoint == 'finish' else 1,
-                    finish_reason=candidate.finish_reason, revision=candidate.revision, user_content=round_.user_content)
+                    finish_reason=candidate.finish_reason, revision=candidate.revision,
+                    user_content=round_.user_content, user_mode=round_.user_mode or "message")
     if count > limit or (candidate.checkpoint == "finish") != (count == limit):
         raise SessionKindConflict("候选步数与检查点不一致")
     return dict(checkpoint=candidate.checkpoint, speaker=speaker, remaining=limit-count,
-                revision=candidate.revision, user_content=round_.user_content)
+                revision=candidate.revision, user_content=round_.user_content, user_mode=round_.user_mode or "message")
 
 
 def consume(scope, revision, db):

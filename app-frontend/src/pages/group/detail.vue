@@ -44,6 +44,7 @@
           :deleting="deleting"
           :operation-busy="operationBusy"
           :optimistic-user-content="optimisticUserContent"
+          :optimistic-observe="optimisticObserve"
           :waiting-members="waitingMembers"
           :immersive="isImmersive && !isSplitStage"
           :pending-round-tab="pendingRoundTab"
@@ -51,9 +52,9 @@
           :scroll-top="scrollTop"
           :scroll-into-view-id="scrollIntoViewId"
           :scroll-with-animation="scrollWithAnimation"
-          :show-jump-button="hasUnreadBelow || (!isPinnedToBottom && (chronologicalRounds.length > 0 || !!optimisticUserContent))"
+          :show-jump-button="hasUnreadBelow || (!isPinnedToBottom && (chronologicalRounds.length > 0 || !!optimisticUserContent || optimisticObserve))"
           :has-unread="hasUnreadBelow"
-          :is-empty="!!group && !rounds.length && !optimisticUserContent && !roundsError && !hasGreetings && !loadingRounds"
+          :is-empty="!!group && !rounds.length && !optimisticUserContent && !optimisticObserve && !roundsError && !hasGreetings && !loadingRounds"
           empty-title="故事从这里开始"
           empty-description="写下你的行动或台词，让角色回应你。"
           @reach-top="onReachTop"
@@ -70,6 +71,26 @@
             <text class="feedback-copy">{{ composerFeedback }}</text>
             <button v-if="historyStale && !operationBusy" class="feedback-action" :disabled="loading || loadingRounds" @tap="refreshRounds">刷新</button>
             <button v-else-if="operationError && (pending || current?.active_operation)" class="feedback-action" :disabled="recovering || submitting || loading" @tap="state.recover">{{ recovering ? '查询中' : '查询结果' }}</button>
+          </view>
+          <view class="group-composer-toolbar" :class="{ 'is-immersive': isImmersive && !isSplitStage }">
+            <view
+              class="composer-tool-pill is-observe"
+              :class="{ 'is-disabled': !canObserve }"
+              role="button"
+              :aria-disabled="!canObserve"
+              @tap="canObserve && observe()"
+            >
+              <text class="composer-tool-text">先不插话 · 继续聊</text>
+            </view>
+            <view
+              class="composer-tool-pill is-pacing"
+              :class="{ 'is-disabled': pacingControlDisabled }"
+              role="button"
+              :aria-disabled="pacingControlDisabled"
+              @tap="!pacingControlDisabled && cyclePacing()"
+            >
+              <text class="composer-tool-text">节奏 · {{ pacingCompactLabel }}</text>
+            </view>
           </view>
           <ChatComposer
             :model-value="optimisticUserContent ? '' : draft"
@@ -121,11 +142,14 @@
       :deleting="deleting"
       :group-error="error"
       :focused-persona-id="focusedPersona"
+      :pacing="currentPacing"
+      :pacing-saving="pacingSaving"
       :prompt-error="promptError"
       :renaming="renaming"
       @close="showDetails = false"
       @update:background-mode="setBackgroundMode"
       @update:focused-persona-id="focusedPersona = $event"
+      @update:pacing="changePacing"
       @rename-group="openRenameModal"
       @delete-session="remove"
       @select-member="drawerPersonaId = $event"
@@ -185,7 +209,7 @@ import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 import PromptPreviewModal from "@/components/chat/PromptPreviewModal.vue";
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import { compileGroupMemberPrompt } from "@/api/groupSessions";
-import type { GroupCandidateSummary, GroupPromptPreview } from "@/types/groupSessions";
+import type { GroupCandidateSummary, GroupPacing, GroupPromptPreview } from "@/types/groupSessions";
 import GenerationSettingsSheet from "@/components/chat/GenerationSettingsSheet.vue";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { getBaseUrl } from "@/api/config";
@@ -201,12 +225,16 @@ import {
   buildGroupHeaderAvatars,
   buildGroupStageMembers,
   buildGroupWaitingSubtitle,
+  canObserveGroupRound,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
   isGroupRoundRegenerating,
+  nextGroupPacing,
   resolveActiveRoundTab,
   resolveDisplayedUtterances,
   resolveGroupComposerFeedback,
+  resolveGroupPacing,
+  resolveGroupPacingLabel,
   type GroupRoundTab,
   type GroupRoundViewContext,
 } from "@/utils/groupDetailView";
@@ -247,8 +275,8 @@ const onGroupDeleted = () => {
 };
 const chatSettingsStore = useChatSettingsStore();
 const state = useGroupSessionDetail(onGroupDeleted, id => chatSettingsStore.requestGeneration(id, { ...chatSettingsStore.selection }));
-const { group, loading, deleting, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
-  current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
+const { group, loading, deleting, pacingSaving, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
+  current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
   canSend, canRegenerate, canDiscard, canCancel, candidates, candidateRoundId, loadingCandidates, candidatesError,
   hasMoreCandidates, preview, loadingPreview, previewError, adoptedState, loadingAdoptedState, adoptedStateError,
   portraitData, loadingPortraits, portraitWriting, portraitError, portraitOptions, canChoosePortrait } = state;
@@ -412,10 +440,34 @@ const hasPersistedNewSendRound = computed(() => {
 });
 const optimisticUserContent = computed(() => (
   !operationError.value && activeOperationKind.value === "send" && operationBusy.value && !hasPersistedNewSendRound.value
+    && submittedMode.value !== "observe"
     ? (submittedContent.value || "")
     : ""
 ));
-const composerDisabled = computed(() => !!optimisticUserContent.value);
+const optimisticObserve = computed(() => (
+  !operationError.value && activeOperationKind.value === "send" && operationBusy.value && !hasPersistedNewSendRound.value
+    && submittedMode.value === "observe"
+));
+const composerDisabled = computed(() => !!optimisticUserContent.value || optimisticObserve.value);
+const canObserve = computed(() => canObserveGroupRound({
+  canSend: canSend.value,
+  roundCount: rounds.value.length,
+  hasGreetings: hasGreetings.value,
+}));
+const currentPacing = computed(() => resolveGroupPacing(group.value?.pacing));
+const pacingCompactLabel = computed(() => resolveGroupPacingLabel(currentPacing.value, true));
+const pacingControlDisabled = computed(() => operationBusy.value || deleting.value || pacingSaving.value || loading.value || !group.value);
+const changePacing = async (next: GroupPacing) => {
+  const ok = await state.updatePacing(next);
+  if (ok) {
+    uni.showToast({ title: `节奏已切为「${resolveGroupPacingLabel(next)}」`, icon: "none", duration: 1600 });
+  } else if (error.value) {
+    uni.showToast({ title: error.value, icon: "none" });
+  }
+};
+const cyclePacing = () => {
+  void changePacing(nextGroupPacing(currentPacing.value));
+};
 const waitingMembers = computed(() => (group.value?.members || []).slice(0, 3));
 const roundViewContext = computed<GroupRoundViewContext>(() => ({
   current: current.value,
@@ -533,7 +585,7 @@ watch(() => {
   const base = latest
     ? JSON.stringify([latest.round_id, latest.status, latest.utterances, latest.pending_candidate])
     : "";
-  return `${base}:${optimisticUserContent.value}:${activeOperationKind.value}:${operationBusy.value}`;
+  return `${base}:${optimisticUserContent.value}:${optimisticObserve.value}:${activeOperationKind.value}:${operationBusy.value}`;
 }, () => followNewContent());
 watch(() => group.value?.session_id, () => {
   drawerPersonaId.value = null; memoryPersonaId.value = null;
@@ -555,6 +607,11 @@ const send = () => {
   if (!canSend.value || !draft.value.trim()) return;
   pinToBottom();
   void state.command('send');
+};
+const observe = () => {
+  if (!canObserve.value) return;
+  pinToBottom();
+  void state.observeRound();
 };
 const openCandidates = async (roundId: number) => {
   const version = pageViewVersion, sessionId = group.value?.session_id, server = getBaseUrl();

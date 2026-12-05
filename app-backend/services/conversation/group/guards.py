@@ -4,6 +4,9 @@ from services.conversation.session_access import get_group_session, group_sessio
 from .session_service import GroupSessionNotFound, GroupSessionValidationError
 from .execution_scope import target, has_active_operation
 
+GROUP_PACING_MODES = ("concise", "balanced", "lively")
+GROUP_ROUND_USER_MODES = ("message", "observe")
+
 
 @group_session_operation
 def require_group(session_id, db):

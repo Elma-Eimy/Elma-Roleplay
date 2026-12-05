@@ -102,6 +102,23 @@
       </view>
 
       <view class="panel-section">
+        <text class="section-title">聊天节奏</text>
+        <view class="member-chips">
+          <view
+            v-for="option in GROUP_PACING_OPTIONS"
+            :key="option.value"
+            class="member-chip pacing-chip"
+            :class="{ 'is-active': activePacing === option.value, 'is-disabled': operationBusy || deleting || pacingSaving }"
+            role="button"
+            @tap="!(operationBusy || deleting || pacingSaving) && emit('update:pacing', option.value)"
+          >
+            <text class="member-chip-name">{{ option.label }}</text>
+          </view>
+        </view>
+        <text class="member-picker-hint">{{ activePacingDescription }}</text>
+      </view>
+
+      <view class="panel-section">
         <text class="section-title">背景人物</text>
         <view class="member-chips">
           <view
@@ -156,7 +173,8 @@
 import { computed } from "vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import { getAvatarUrl } from "@/api/characters";
-import type { GroupPortraitsResponse, GroupSessionDetail, GroupSessionMember } from "@/types/groupSessions";
+import type { GroupPacing, GroupPortraitsResponse, GroupSessionDetail, GroupSessionMember } from "@/types/groupSessions";
+import { GROUP_PACING_OPTIONS, resolveGroupPacing } from "@/utils/groupDetailView";
 import type { RoleState } from "@/types/roleState";
 import ChatDrawer, { type ChatDrawerProfile } from "./ChatDrawer.vue";
 import RoleStatePanel from "./RoleStatePanel.vue";
@@ -191,6 +209,8 @@ const props = defineProps<{
   deleting: boolean;
   groupError: string;
   focusedPersonaId?: number | null;
+  pacing?: GroupPacing;
+  pacingSaving?: boolean;
   promptError?: string;
   renaming?: boolean;
 }>();
@@ -199,6 +219,7 @@ const emit = defineEmits<{
   (e: "close"): void;
   (e: "update:background-mode", mode: "clean" | "character"): void;
   (e: "update:focused-persona-id", personaId: number | null): void;
+  (e: "update:pacing", pacing: GroupPacing): void;
   (e: "rename-group"): void;
   (e: "delete-session"): void;
   (e: "select-member", personaId: number): void;
@@ -210,6 +231,11 @@ const emit = defineEmits<{
   (e: "load-portrait-options", personaId: number, append: boolean): void;
   (e: "refresh-portraits"): void;
 }>();
+
+const activePacing = computed(() => resolveGroupPacing(props.pacing ?? props.group.pacing));
+const activePacingDescription = computed(() =>
+  (GROUP_PACING_OPTIONS.find(option => option.value === activePacing.value) || GROUP_PACING_OPTIONS[1]).description
+);
 
 const drawerProfile = computed<ChatDrawerProfile>(() => ({
   name: props.member.character.name,
@@ -295,6 +321,15 @@ const drawerProfile = computed<ChatDrawerProfile>(() => ({
   color: var(--app-color-text-primary, #3a3a3c);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.member-chip.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.pacing-chip {
+  padding: 8rpx 20rpx;
 }
 
 .action-btn.is-disabled {

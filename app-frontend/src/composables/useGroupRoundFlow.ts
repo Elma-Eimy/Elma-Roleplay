@@ -3,7 +3,8 @@ import { getBaseUrl, USE_MOCK } from "@/api/config";
 import { getGroupRounds, getGroupRequest, cancelGroupOperation, getGroupCandidates, getGroupCandidate,
   sendGroupRound, regenerateGroupRound, resumeGroupRound, selectGroupCandidate, discardGroupRound } from "@/api/groupSessions";
 import type { GroupRound, GroupCurrentState, GroupCandidateSummary, GetGroupCandidateResponse,
-  GroupOperationKind, GroupObservedCommand, GroupRoundCommand, GroupAcceptedOperation, GetGroupRoundsResponse, GroupGenerationOptions } from "@/types/groupSessions";
+  GroupOperationKind, GroupObservedCommand, GroupRoundCommand, GroupAcceptedOperation, GetGroupRoundsResponse,
+  GroupGenerationOptions, GroupRoundUserMode } from "@/types/groupSessions";
 
 interface Context {
   id: () => number | null;
@@ -76,6 +77,7 @@ export function useGroupRoundFlow(context: Context) {
   let epoch = 0, historyVersion = 0, candidateVersion = 0, previewVersion = 0;
   let roundOffset = 0, candidateOffset = 0, retryMore = false, readingRounds = false;
   const submittingKind = ref<GroupOperationKind | null>(null);
+  const submittedMode = ref<GroupRoundUserMode | null>(null);
   const submittedContent = ref<string | null>(null);
   const submittedBaseRoundId = ref<number | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -162,6 +164,7 @@ export function useGroupRoundFlow(context: Context) {
     submitting.value = recovering.value = cancelling.value = false;
     submittingKind.value = null;
     if (!pending.value) {
+      submittedMode.value = null;
       submittedContent.value = null;
       submittedBaseRoundId.value = null;
     }
@@ -175,7 +178,7 @@ export function useGroupRoundFlow(context: Context) {
     pause(); rounds.value = []; roundOffset = 0; hasMoreRounds.value = false; roundsError.value = "";
     candidates.value = []; candidateRoundId.value = null; candidateOffset = 0; hasMoreCandidates.value = false;
     preview.value = null; candidatesError.value = previewError.value = "";
-    draft.value = ""; submittingKind.value = null; submittedContent.value = null; submittedBaseRoundId.value = null;
+    draft.value = ""; submittingKind.value = null; submittedMode.value = null; submittedContent.value = null; submittedBaseRoundId.value = null;
     storageReady.value = true; pending.value = null; cancelling.value = false; operationError.value = notice.value = "";
   }
   function schedule() {
@@ -276,6 +279,7 @@ export function useGroupRoundFlow(context: Context) {
       if (request.rejected) {
         if (!await refreshViews(valid)) return;
         remember(null);
+        submittedMode.value = null;
         submittedContent.value = null;
         submittedBaseRoundId.value = null;
         operationError.value = "上次请求未被接受，本机记录已清理，可以修正后重新操作。";
@@ -284,13 +288,17 @@ export function useGroupRoundFlow(context: Context) {
       const result = await getGroupRequest(context.id()!, request.request_id);
       if (!valid() || pending.value?.request_id !== request.request_id) return;
       observe(result.current, result.can_generate);
-      if (request.kind === "send" && submittedContent.value !== null && draft.value === submittedContent.value) draft.value = "";
+      if (request.kind === "send" && submittedMode.value !== "observe"
+        && submittedContent.value !== null && draft.value === submittedContent.value) {
+        draft.value = "";
+      }
       const terminal = result.status === "succeeded" || result.status === "failed";
       const nextStamp = roundSyncStamp(result.current);
       const needsRefresh = terminal || visibleHistoryStamp.value === null || lastSyncedRoundStamp.value !== nextStamp;
       if (needsRefresh && !await refreshViews(valid)) return;
       if (terminal) {
         remember(null);
+        submittedMode.value = null;
         submittedContent.value = null;
         submittedBaseRoundId.value = null;
         notice.value = result.error_code === 'resource_paused' ? '本次执行已暂停，已保存的回复可继续。'
@@ -335,9 +343,15 @@ export function useGroupRoundFlow(context: Context) {
     if (candidate?.can_resume) await command('resume', candidate, confirm);
     else operationError.value = '当前进度已变化，请刷新消息后再继续。';
   }
-  async function command(kind: GroupOperationKind, candidate?: GroupCandidateSummary, confirm?: () => Promise<boolean>) {
+  async function command(
+    kind: GroupOperationKind,
+    candidate?: GroupCandidateSummary,
+    confirm?: () => Promise<boolean>,
+    options?: { mode?: GroupRoundUserMode }
+  ) {
     if (!context.active() || !context.id() || locked.value || USE_MOCK) return;
-    if (kind === "send" && (!canSend.value || !draft.value.trim() || [...draft.value].length > 20000)) return;
+    const sendMode: GroupRoundUserMode = options?.mode === "observe" ? "observe" : "message";
+    if (kind === "send" && (!canSend.value || (sendMode === "message" && (!draft.value.trim() || [...draft.value].length > 20000)))) return;
     if (kind === "regenerate" && !canRegenerate.value || kind === "discard" && !canDiscard.value) return;
     const state = current.value!, latest = state.latest;
     if (kind !== "send" && (!latest || latest.confirmed)) return;
@@ -348,8 +362,9 @@ export function useGroupRoundFlow(context: Context) {
     }
     const valid = ticket(), id = context.id()!;
     submitting.value = true; submittingKind.value = kind; operationError.value = ""; notice.value = ""; clearTimer();
-    const content = draft.value;
+    const content = sendMode === "observe" ? "" : draft.value;
     if (kind === "send") {
+      submittedMode.value = sendMode;
       submittedContent.value = content;
       submittedBaseRoundId.value = latest?.round_id ?? null;
     }
@@ -374,7 +389,14 @@ export function useGroupRoundFlow(context: Context) {
       // 后续恢复仅使用 GET。接受回执的旧版本不回写到当前选择。
       sent = true;
       let receipt: GroupAcceptedOperation;
-      if (kind === "send") receipt = await sendGroupRound(id, { ...body, ...generation, user_content: content });
+      if (kind === "send") {
+        receipt = await sendGroupRound(id, {
+          ...body,
+          ...generation,
+          ...(sendMode === "observe" ? { mode: "observe" } : {}),
+          user_content: content,
+        });
+      }
       else if (kind === "regenerate") receipt = await regenerateGroupRound(id, latest!.round_id, { ...body, ...generation } as GroupRoundCommand);
       else if (kind === "discard") receipt = await discardGroupRound(id, latest!.round_id, body as GroupRoundCommand);
       else {
@@ -382,12 +404,13 @@ export function useGroupRoundFlow(context: Context) {
         receipt = kind === "resume" ? await resumeGroupRound(id, latest!.round_id, target) : await selectGroupCandidate(id, latest!.round_id, target);
       }
       if (!valid()) return;
-      if (kind === "send" && draft.value === content) draft.value = "";
+      if (kind === "send" && sendMode !== "observe" && draft.value === content) draft.value = "";
       notice.value = `请求已接受，正在查询${receipt.status === "queued" ? "后台进展" : "当前结果"}。`;
     } catch (cause) {
       if (!valid()) return;
       rejected = /\[API Error (400|403|404|409|422)\]/.test(cause instanceof Error ? cause.message : String(cause));
       if (sent && rejected) {
+        submittedMode.value = null;
         submittedContent.value = null;
         submittedBaseRoundId.value = null;
         try { remember(null); }
@@ -408,6 +431,7 @@ export function useGroupRoundFlow(context: Context) {
         if (sent && !rejected) void recover();
         else {
           if (!sent || rejected) {
+            submittedMode.value = null;
             submittedContent.value = null;
             submittedBaseRoundId.value = null;
           }
@@ -416,9 +440,10 @@ export function useGroupRoundFlow(context: Context) {
       }
     }
   }
+  const observeRound = () => command("send", undefined, undefined, { mode: "observe" });
   return { rounds, loadingRounds, roundsError, hasMoreRounds, loadRounds, retryRounds: () => loadRounds(retryMore),
-    current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
-    canSend, canRegenerate, canDiscard, canCancel, recover, cancelActiveOperation, command, resumeRound, candidates, candidateRoundId, loadingCandidates, candidatesError,
+    current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
+    canSend, canRegenerate, canDiscard, canCancel, recover, cancelActiveOperation, command, observeRound, resumeRound, candidates, candidateRoundId, loadingCandidates, candidatesError,
     hasMoreCandidates, loadCandidates, preview, loadingPreview, previewError, viewCandidate,
     adoptedState, loadingAdoptedState, adoptedStateError, loadAdoptedState, pause, reset };
 }

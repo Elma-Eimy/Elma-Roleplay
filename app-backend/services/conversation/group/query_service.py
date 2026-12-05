@@ -35,7 +35,8 @@ def _round(session_id, round_id, db):
 
 
 def _round_view(row):
-    return {"round_id": row.id, "round_index": row.round_index, "user_content": row.user_content,
+    return {"round_id": row.id, "round_index": row.round_index, "user_mode": row.user_mode or "message",
+            "user_content": row.user_content,
             "selected_candidate_id": row.selected_candidate_id, "confirmed": row.confirmed_at is not None,
             "discarded_at": _iso(row.discarded_at), "created_at": _iso(row.created_at)}
 

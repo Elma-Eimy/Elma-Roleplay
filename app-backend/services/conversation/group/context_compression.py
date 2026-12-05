@@ -238,6 +238,8 @@ def group_compression_messages(group, member_names: list[str], previous_summary:
     dialogue = []
     for item in records:
         if item["kind"] == "user":
+            if not (item.get("content") or "").strip():
+                continue
             dialogue.append({"speaker": group.user_nickname or "用户", "role": "user", "content": item["content"]})
         else:
             dialogue.append({"speaker": item["speaker_name"] or "角色", "role": "member", "content": item["content"]})

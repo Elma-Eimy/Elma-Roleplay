@@ -45,7 +45,13 @@
       </template>
       <AppStatusState v-if="loadingRounds && !chronologicalRounds.length" kind="loading" title="正在读取发言" />
       <view v-for="round in chronologicalRounds" :id="`group-round-${round.round_id}`" :key="round.round_id" class="saved-round">
+        <view v-if="isObserve(round)" class="observe-round-divider" aria-label="旁观继续聊">
+          <view class="observe-divider-line" />
+          <text class="observe-divider-label">你在一旁静静听着</text>
+          <view class="observe-divider-line" />
+        </view>
         <ChatBubble
+          v-else
           :message="{ id: -round.round_id * 10 - 1, role: 'user', status: 'done', content: round.user_content }"
           :user-nickname="group.user_nickname"
           read-only
@@ -99,8 +105,14 @@
           <ChatActionBar :items="actionItems(round)" @select="emit('round-action', $event, round)" />
         </view>
       </view>
-      <view v-if="optimisticUserContent" id="group-round-optimistic" class="saved-round is-optimistic-round">
+      <view v-if="optimisticUserContent || optimisticObserve" id="group-round-optimistic" class="saved-round is-optimistic-round">
+        <view v-if="optimisticObserve" class="observe-round-divider" aria-label="旁观继续聊">
+          <view class="observe-divider-line" />
+          <text class="observe-divider-label">你在一旁静静听着</text>
+          <view class="observe-divider-line" />
+        </view>
         <ChatBubble
+          v-else
           :message="{ id: -999999, role: 'user', status: 'sending', content: optimisticUserContent }"
           :user-nickname="group.user_nickname"
           animate-entry
@@ -136,6 +148,7 @@ import {
   buildGroupWaitingTitle,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
+  isObserveGroupRound,
   resolveActiveRoundTab,
   resolveDisplayedUtterances,
   resolveGroupSpeakerAccent,
@@ -156,6 +169,7 @@ const props = withDefaults(defineProps<{
   deleting: boolean;
   operationBusy: boolean;
   optimisticUserContent: string;
+  optimisticObserve?: boolean;
   waitingMembers: GroupSessionMember[];
   immersive: boolean;
   pendingRoundTab: Record<number, GroupRoundTab>;
@@ -192,6 +206,7 @@ const measureViewport = () => scrollShellRef.value?.measureViewport();
 defineExpose({ measureViewport });
 
 const isGenerating = (round: GroupRound) => isGroupRoundGenerating(round, props.viewContext);
+const isObserve = (round: GroupRound) => isObserveGroupRound(round);
 const hasPausedOrFailed = (round: GroupRound) => hasPausedOrFailedPending(round, props.viewContext);
 const activeTab = (round: GroupRound) => resolveActiveRoundTab(round, props.pendingRoundTab, props.viewContext);
 const displayed = (round: GroupRound) => resolveDisplayedUtterances(round, activeTab(round));
@@ -224,6 +239,27 @@ button.group-action[disabled] { opacity: .45; }
 .is-immersive .history-pill-text { color: #d9e4df; }
 .round-actions { justify-content: flex-start; padding: 0 32rpx 16rpx 116rpx; }
 .round-notice { display: block; margin: 12rpx 28rpx; padding: 18rpx 24rpx; border-radius: 18rpx; background: var(--app-color-surface); font-size: 24rpx; line-height: 1.6; }
+.observe-round-divider {
+  display: flex; align-items: center; gap: 16rpx;
+  margin: 14rpx 36rpx 10rpx;
+}
+.observe-divider-line {
+  flex: 1; height: 1px;
+  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+}
+.observe-divider-label {
+  flex-shrink: 0; padding: 6rpx 20rpx; border-radius: 999rpx;
+  font-size: 22rpx; font-weight: 550; letter-spacing: 0.02em;
+  color: var(--app-color-text-muted, #7c8983);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.72));
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+}
+.is-immersive .observe-divider-line { background-color: rgba(255, 255, 255, 0.2); }
+.is-immersive .observe-divider-label {
+  color: #d9e4df;
+  background-color: rgba(19, 31, 27, 0.72);
+  border-color: rgba(255, 255, 255, 0.18);
+}
 .round-candidate-switcher {
   display: flex; flex-direction: column; gap: 14rpx;
   margin: 10rpx 32rpx 14rpx; padding: 18rpx 22rpx;

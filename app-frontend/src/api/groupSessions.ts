@@ -8,7 +8,7 @@ import type {
   GetGroupRoundsResponse,
   SendGroupRoundParams, RegenerateGroupRoundParams, GroupRoundCommand, GroupCandidateCommand,
   GroupAcceptedOperation, GetGroupRequestResponse, GetGroupCandidatesResponse, GetGroupCandidateResponse,
-  GroupPortraitsResponse, GroupPortraitChange, UpdateGroupTitleResponse,
+  GroupPortraitsResponse, GroupPortraitChange, UpdateGroupTitleResponse, GroupPacing, UpdateGroupPacingResponse,
 } from "../types/groupSessions";
 
 export async function createGroupSession(params: CreateGroupSessionParams): Promise<GroupSessionDetail> {
@@ -39,6 +39,14 @@ export async function updateGroupSessionTitle(sessionId: number, title: string):
   return request<UpdateGroupTitleResponse>(`/group-sessions/${sessionId}/title`, {
     method: "PUT",
     body: JSON.stringify({ title }),
+  });
+}
+
+export async function updateGroupSessionPacing(sessionId: number, pacing: GroupPacing): Promise<UpdateGroupPacingResponse> {
+  if (USE_MOCK) return mock.updateGroupSessionPacing(sessionId, pacing);
+  return request<UpdateGroupPacingResponse>(`/group-sessions/${sessionId}/pacing`, {
+    method: "PUT",
+    body: JSON.stringify({ pacing }),
   });
 }
 

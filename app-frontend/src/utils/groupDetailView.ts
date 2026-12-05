@@ -6,10 +6,49 @@
 import type {
   GroupCurrentState,
   GroupOperationKind,
+  GroupPacing,
   GroupRound,
   GroupSessionMember,
   GroupUtterance,
 } from "../types/groupSessions";
+
+export interface GroupPacingOption {
+  value: GroupPacing;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const GROUP_PACING_OPTIONS: ReadonlyArray<GroupPacingOption> = [
+  { value: "concise", label: "简短收口", shortLabel: "简短", description: "1–2 句精炼回应后尽快交还给你" },
+  { value: "balanced", label: "自然节奏", shortLabel: "自然", description: "按情境自然接话，不过早冷场也不拖沓" },
+  { value: "lively", label: "爱接茬多聊", shortLabel: "热闹", description: "鼓励角色多聊几回合，互相接茬补刀" },
+];
+
+export function resolveGroupPacing(pacing?: GroupPacing | string | null): GroupPacing {
+  if (pacing === "concise" || pacing === "balanced" || pacing === "lively") return pacing;
+  return "balanced";
+}
+
+export function resolveGroupPacingLabel(pacing?: GroupPacing | string | null, compact = false): string {
+  const normalized = resolveGroupPacing(pacing);
+  const found = GROUP_PACING_OPTIONS.find(item => item.value === normalized) || GROUP_PACING_OPTIONS[1];
+  return compact ? found.shortLabel : found.label;
+}
+
+export function nextGroupPacing(pacing?: GroupPacing | string | null): GroupPacing {
+  const current = resolveGroupPacing(pacing);
+  const index = GROUP_PACING_OPTIONS.findIndex(item => item.value === current);
+  return GROUP_PACING_OPTIONS[(index + 1) % GROUP_PACING_OPTIONS.length].value;
+}
+
+export function canObserveGroupRound(input: { canSend: boolean; roundCount: number; hasGreetings: boolean }): boolean {
+  return !!input.canSend && (input.roundCount > 0 || !!input.hasGreetings);
+}
+
+export function isObserveGroupRound(round: Pick<GroupRound, "user_mode" | "user_content">): boolean {
+  return round.user_mode === "observe" || !round.user_content.trim();
+}
 
 export type GroupRoundTab = "pending" | "adopted";
 

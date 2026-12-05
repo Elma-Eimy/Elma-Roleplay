@@ -34,6 +34,7 @@ class GroupCallSnapshot:
     reply_target: bool = False
     director_ending: bool = False
     independent_director: bool = False
+    pacing: str = "balanced"
 
     def member_parameters(self, persona_id):
         for pid, parameters in self.members:
@@ -123,6 +124,10 @@ def persist_group_calls(snapshot, max_steps, member_ids):
         raise error('独立导演模型只能用于共同群聊')
     if snapshot.independent_director:
         value['independent_director'] = True
+    if snapshot.pacing not in guards.GROUP_PACING_MODES:
+        raise error("聊天节奏档位无效")
+    if snapshot.pacing != "balanced":
+        value["pacing"] = snapshot.pacing
     if type(snapshot.reply_target) is not bool or snapshot.reply_target and not snapshot.shared_chat:
         raise error('明确回应对象只能用于共同群聊')
     if snapshot.reply_target:
@@ -188,7 +193,7 @@ def restore_group_calls(candidate, member_ids):
         allowed_optional = {
             "independent_director", "director_ending", "reply_target", "shared_chat", "turn_policy",
             "inherited_recall", "group_card_limit", "output_attempts", "fact_recall",
-            "experience_guard", "review_reasoning_effort",
+            "experience_guard", "review_reasoning_effort", "pacing",
         }
         if (candidate.protocol_version != 2 or set(value) - allowed_optional != {
                 "policy_version", "max_steps", "history_limit", "call_timeout", "director", "members"}
@@ -202,7 +207,7 @@ def restore_group_calls(candidate, member_ids):
             value.get("turn_policy", 0), value.get("inherited_recall", False), value.get("output_attempts", 1),
             value.get("fact_recall", False), value.get("experience_guard", False), value.get('review_reasoning_effort'),
             value.get('shared_chat', False), value.get('reply_target', False), value.get('director_ending', False),
-            value.get('independent_director', False))
+            value.get('independent_director', False), value.get("pacing", "balanced"))
         _, fingerprint = persist_group_calls(snapshot, value["max_steps"], member_ids)
         def selection(parameters):
             return (parameters["model"], parameters.get("reasoning_effort"),
@@ -283,13 +288,14 @@ def capture_group_calls(session_id, db, *, model=None, thinking_mode=None, reaso
     db.expire_all()
     db.execute(text("BEGIN"))
     try:
-        guards.require_group(session_id, db)
+        group = guards.require_group(session_id, db)
         members = tuple((member.id, parameters(member.character)) for member in db.query(SessionPersona)
                         .filter_by(session_id=session_id).order_by(SessionPersona.member_slot).all())
         return GroupCallSnapshot(parameters(override_selection=director_selection), members,
                                  min(500, max(1, config.APP_CONTEXT_HISTORY_LIMIT)), float(config.LLM_TIMEOUT),
                                  connection, inherited_recall=True, fact_recall=True, shared_chat=True,
-                                 reply_target=True, director_ending=True, independent_director=independent_director)
+                                 reply_target=True, director_ending=True, independent_director=independent_director,
+                                 pacing=group.group_pacing or "balanced")
     finally:
         db.rollback()
 
