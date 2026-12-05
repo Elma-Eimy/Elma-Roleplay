@@ -40,6 +40,9 @@
           v-if="hasAdoptedStateView"
           :session-id="null"
           :readonly-state="memberState.role_state"
+          :editable="canEditState"
+          :state-key="`${group.session_id}:${member.persona_id}:${adoptedCandidateId ?? 'base'}:${isOpen ? 'open' : 'closed'}`"
+          :save-handler="saveMemberState ? (patch) => saveMemberState!(member.persona_id, patch) : undefined"
           :processing="operationBusy"
         />
         <text v-else class="drawer-inline-hint">
@@ -175,7 +178,7 @@ import AvatarImage from "@/components/common/AvatarImage.vue";
 import { getAvatarUrl } from "@/api/characters";
 import type { GroupPacing, GroupPortraitsResponse, GroupSessionDetail, GroupSessionMember } from "@/types/groupSessions";
 import { GROUP_PACING_OPTIONS, resolveGroupPacing } from "@/utils/groupDetailView";
-import type { RoleState } from "@/types/roleState";
+import type { RoleState, RoleStatePatch } from "@/types/roleState";
 import ChatDrawer, { type ChatDrawerProfile } from "./ChatDrawer.vue";
 import RoleStatePanel from "./RoleStatePanel.vue";
 import GroupPortraitPicker, { type GroupPortraitOptionBucket } from "./GroupPortraitPicker.vue";
@@ -211,6 +214,9 @@ const props = defineProps<{
   focusedPersonaId?: number | null;
   pacing?: GroupPacing;
   pacingSaving?: boolean;
+  canEditState?: boolean;
+  adoptedCandidateId?: number | null;
+  saveMemberState?: (personaId: number, patch: RoleStatePatch) => Promise<RoleState | null>;
   promptError?: string;
   renaming?: boolean;
 }>();

@@ -72,7 +72,7 @@
             :item="item"
             :is-editing="editingId === item.id"
             :editing-content="editingContent"
-            :editable="!groupPersonaId && item.is_local && !item.consolidation_id && !item.is_superseded"
+            :editable="!readOnly && item.is_local && !item.consolidation_id && !item.is_superseded"
             :local-label="localLabel"
             :group-mode="Boolean(groupPersonaId)"
             @start-edit="startInlineEdit"
@@ -104,7 +104,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
-import { getGroupMemberMemories } from "@/api/groupSessions";
+import { deleteGroupMemberMemory, getGroupMemberMemories, updateGroupMemberMemory } from "@/api/groupSessions";
 import MemoryProcessingPanel from "./MemoryProcessingPanel.vue";
 import MemoryConsolidationPanel from "./MemoryConsolidationPanel.vue";
 import MemoryItemCard from "./MemoryItemCard.vue";
@@ -128,6 +128,7 @@ const props = defineProps<{
   contextTitle?: string;
   localLabel?: string;
   groupPersonaId?: number;
+  readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -156,6 +157,7 @@ const facets = ref<MemoryStats>({
 // Inline editing states
 const editingId = ref<number | null>(null);
 const editingContent = ref("");
+const isMutating = ref(false);
 
 // New memory creation states
 const newMemoryContent = ref("");
@@ -330,7 +332,14 @@ const emptyStateDescription = computed(() => {
 });
 
 // Inline editing functions
+const canMutateGroupItem = (id: number) => {
+  if (!props.groupPersonaId) return true;
+  const item = memories.value.find((m) => m.id === id);
+  return Boolean(item && item.is_local && !item.is_superseded);
+};
+
 const startInlineEdit = (item: MemoryChunk) => {
+  if (props.readOnly || !canMutateGroupItem(item.id)) return;
   editingId.value = item.id;
   editingContent.value = item.content;
 };
@@ -340,52 +349,99 @@ const cancelInlineEdit = () => {
   editingContent.value = "";
 };
 
+watch(
+  () => [props.readOnly, props.sessionId, props.groupPersonaId],
+  ([ro], [, prevSid, prevPid]) => {
+    if (ro || props.sessionId !== prevSid || props.groupPersonaId !== prevPid) {
+      cancelInlineEdit();
+    }
+  }
+);
+
 const saveInlineEdit = async (id: number) => {
-  if (props.sessionId === null || props.groupPersonaId) return;
+  if (props.sessionId === null || props.readOnly || isMutating.value || !canMutateGroupItem(id)) return;
   const content = editingContent.value.trim();
   if (!content) {
     uni.showToast({ title: "内容不能为空", icon: "none" });
     return;
   }
+  if (props.groupPersonaId && [...content].length > 500) {
+    uni.showToast({ title: "记忆内容最多 500 字", icon: "none" });
+    return;
+  }
 
+  const targetSessionId = props.sessionId;
+  const targetPersonaId = props.groupPersonaId;
+  isMutating.value = true;
   try {
     uni.showLoading({ title: "正在保存..." });
-    const item = memories.value.find((m) => m.id === id);
-    const score = item ? item.importance_score : 0.8;
-    await updateSessionMemory(props.sessionId, id, content, score);
-    editingId.value = null;
-    editingContent.value = "";
-    await loadMemories();
+    if (targetPersonaId) {
+      await updateGroupMemberMemory(targetSessionId, targetPersonaId, id, content);
+    } else {
+      const item = memories.value.find((m) => m.id === id);
+      const score = item ? item.importance_score : 0.8;
+      await updateSessionMemory(targetSessionId, id, content, score);
+    }
+    if (props.sessionId === targetSessionId && props.groupPersonaId === targetPersonaId) {
+      editingId.value = null;
+      editingContent.value = "";
+      await loadMemories();
+    }
     uni.hideLoading();
     uni.showToast({ title: "保存成功", icon: "success" });
   } catch (e) {
     uni.hideLoading();
     console.error("Failed to save memory edit", e);
-    uni.showToast({ title: "保存失败", icon: "none" });
+    const raw = e instanceof Error ? e.message : "";
+    const detail = raw.match(/"detail"\s*:\s*"([^"]+)"/)?.[1];
+    uni.showToast({ title: detail || "保存失败", icon: "none" });
+  } finally {
+    isMutating.value = false;
   }
 };
 
 // Delete memory
 const deleteMemory = (id: number) => {
-  if (props.sessionId === null || props.groupPersonaId) return;
+  if (props.sessionId === null || props.readOnly || isMutating.value || !canMutateGroupItem(id)) return;
+  const targetSessionId = props.sessionId;
+  const targetPersonaId = props.groupPersonaId;
   uni.showModal({
     title: "确认删除",
     content: "确定要永久删除这条记忆吗？AI 在检索时将不再持有该认知。",
     confirmColor: "#d9655d",
     cancelColor: "#64716b",
     success: async (res) => {
-      if (res.confirm) {
-        try {
-          uni.showLoading({ title: "正在删除..." });
-          await deleteSessionMemory(props.sessionId!, id);
-          await loadMemories();
-          uni.hideLoading();
-          uni.showToast({ title: "删除成功", icon: "success" });
-        } catch (e) {
-          uni.hideLoading();
-          console.error("Failed to delete memory", e);
-          uni.showToast({ title: "删除失败", icon: "none" });
+      if (
+        !res.confirm
+        || isMutating.value
+        || props.readOnly
+        || props.sessionId !== targetSessionId
+        || props.groupPersonaId !== targetPersonaId
+        || !canMutateGroupItem(id)
+      ) {
+        return;
+      }
+      isMutating.value = true;
+      try {
+        uni.showLoading({ title: "正在删除..." });
+        if (targetPersonaId) {
+          await deleteGroupMemberMemory(targetSessionId, targetPersonaId, id);
+        } else {
+          await deleteSessionMemory(targetSessionId, id);
         }
+        if (props.sessionId === targetSessionId && props.groupPersonaId === targetPersonaId) {
+          await loadMemories();
+        }
+        uni.hideLoading();
+        uni.showToast({ title: "删除成功", icon: "success" });
+      } catch (e) {
+        uni.hideLoading();
+        console.error("Failed to delete memory", e);
+        const raw = e instanceof Error ? e.message : "";
+        const detail = raw.match(/"detail"\s*:\s*"([^"]+)"/)?.[1];
+        uni.showToast({ title: detail || "删除失败", icon: "none" });
+      } finally {
+        isMutating.value = false;
       }
     }
   });

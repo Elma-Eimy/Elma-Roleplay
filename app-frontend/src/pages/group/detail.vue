@@ -144,6 +144,9 @@
       :focused-persona-id="focusedPersona"
       :pacing="currentPacing"
       :pacing-saving="pacingSaving"
+      :can-edit-state="canEditMemberState"
+      :adopted-candidate-id="adoptedState?.state_preview.candidate_id ?? null"
+      :save-member-state="state.updateMemberRoleState"
       :prompt-error="promptError"
       :renaming="renaming"
       @close="showDetails = false"
@@ -161,7 +164,7 @@
       @load-portrait-options="state.loadPortraitOptions"
       @refresh-portraits="state.refreshPortraits"
     />
-    <MemoryManagerModal v-if="group && memoryPersonaId" :key="`${group.session_id}:${memoryPersonaId}`" :is-open="true" :session-id="group.session_id" :group-persona-id="memoryPersonaId" :context-title="`${group.title} · ${group.members.find(member => member.persona_id === memoryPersonaId)?.character.name || ''}`" local-label="群内记忆" @close="memoryPersonaId = null" />
+    <MemoryManagerModal v-if="group && memoryPersonaId" :key="`${group.session_id}:${memoryPersonaId}`" :is-open="true" :session-id="group.session_id" :group-persona-id="memoryPersonaId" :read-only="USE_MOCK || operationBusy || deleting" :context-title="`${group.title} · ${group.members.find(member => member.persona_id === memoryPersonaId)?.character.name || ''}`" local-label="群内记忆" @close="memoryPersonaId = null" />
     <GroupCandidateModal
       :is-open="showCandidates"
       :group="group"
@@ -212,7 +215,7 @@ import { compileGroupMemberPrompt } from "@/api/groupSessions";
 import type { GroupCandidateSummary, GroupPacing, GroupPromptPreview } from "@/types/groupSessions";
 import GenerationSettingsSheet from "@/components/chat/GenerationSettingsSheet.vue";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
-import { getBaseUrl } from "@/api/config";
+import { getBaseUrl, USE_MOCK } from "@/api/config";
 import { STORY_PALETTES } from "@/composables/useStoryKeepsakes";
 import ChatHeader from "@/components/chat/ChatHeader.vue";
 import ChatComposer from "@/components/chat/ChatComposer.vue";
@@ -225,6 +228,7 @@ import {
   buildGroupHeaderAvatars,
   buildGroupStageMembers,
   buildGroupWaitingSubtitle,
+  canEditGroupMemberState,
   canObserveGroupRound,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
@@ -453,6 +457,16 @@ const canObserve = computed(() => canObserveGroupRound({
   canSend: canSend.value,
   roundCount: rounds.value.length,
   hasGreetings: hasGreetings.value,
+}));
+const canEditMemberState = computed(() => canEditGroupMemberState({
+  useMock: USE_MOCK,
+  operationBusy: operationBusy.value,
+  loading: loading.value,
+  deleting: deleting.value,
+  historyStale: historyStale.value,
+  hasAdoptedStateView: !current.value?.latest?.candidate_id || !!adoptedState.value,
+  current: current.value,
+  rounds: rounds.value,
 }));
 const currentPacing = computed(() => resolveGroupPacing(group.value?.pacing));
 const pacingCompactLabel = computed(() => resolveGroupPacingLabel(currentPacing.value, true));

@@ -50,6 +50,35 @@ export function isObserveGroupRound(round: Pick<GroupRound, "user_mode" | "user_
   return round.user_mode === "observe" || !round.user_content.trim();
 }
 
+export function canEditGroupMemberState(input: {
+  useMock: boolean;
+  operationBusy: boolean;
+  loading: boolean;
+  deleting: boolean;
+  historyStale: boolean;
+  hasAdoptedStateView: boolean;
+  current: GroupCurrentState | null;
+  rounds: ReadonlyArray<GroupRound>;
+}): boolean {
+  if (
+    input.useMock
+    || input.operationBusy
+    || input.loading
+    || input.deleting
+    || input.historyStale
+    || !input.hasAdoptedStateView
+  ) {
+    return false;
+  }
+  const latest = input.current?.latest;
+  if (!latest || !latest.candidate_id) return true;
+  if (latest.confirmed) return false;
+  const round = input.rounds.find(
+    item => item.round_id === latest.round_id && item.candidate_id === latest.candidate_id
+  );
+  return round?.status === "awaiting_confirmation";
+}
+
 export type GroupRoundTab = "pending" | "adopted";
 
 export interface GroupRoundActionItem {

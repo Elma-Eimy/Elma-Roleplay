@@ -9,6 +9,7 @@ import type {
   SendGroupRoundParams, RegenerateGroupRoundParams, GroupRoundCommand, GroupCandidateCommand,
   GroupAcceptedOperation, GetGroupRequestResponse, GetGroupCandidatesResponse, GetGroupCandidateResponse,
   GroupPortraitsResponse, GroupPortraitChange, UpdateGroupTitleResponse, GroupPacing, UpdateGroupPacingResponse,
+  GroupRoleStateUpdateParams, GroupRoleStateUpdateResponse, DeleteGroupMemoryResponse,
 } from "../types/groupSessions";
 
 export async function createGroupSession(params: CreateGroupSessionParams): Promise<GroupSessionDetail> {
@@ -122,4 +123,44 @@ export async function getGroupMemberMemories(sessionId: number, personaId: numbe
   const query = [`q=${encodeURIComponent(options.q || '')}`, `scope=${options.scope || 'all'}`,
     `status=${options.status || 'active'}`, `limit=${options.limit ?? 20}`, `offset=${options.offset ?? 0}`];
   return request(`/group-sessions/${sessionId}/members/${personaId}/memories?${query.join('&')}`);
+}
+
+export async function updateGroupMemberRoleState(
+  sessionId: number,
+  personaId: number,
+  body: GroupRoleStateUpdateParams
+): Promise<GroupRoleStateUpdateResponse> {
+  if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
+  return request<GroupRoleStateUpdateResponse>(`/group-sessions/${sessionId}/members/${personaId}/role-state`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateGroupMemberMemory(
+  sessionId: number,
+  personaId: number,
+  cardId: number,
+  content: string
+): Promise<import("@/types/memories").MemoryUpdateResponse> {
+  if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
+  return request<import("@/types/memories").MemoryUpdateResponse>(
+    `/group-sessions/${sessionId}/members/${personaId}/memories/${cardId}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ content }),
+    }
+  );
+}
+
+export async function deleteGroupMemberMemory(
+  sessionId: number,
+  personaId: number,
+  cardId: number
+): Promise<DeleteGroupMemoryResponse> {
+  if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
+  return request<DeleteGroupMemoryResponse>(
+    `/group-sessions/${sessionId}/members/${personaId}/memories/${cardId}/delete`,
+    { method: "POST" }
+  );
 }

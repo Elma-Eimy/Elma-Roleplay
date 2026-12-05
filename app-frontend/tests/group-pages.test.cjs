@@ -532,3 +532,84 @@ test("group creation moveMember reorders members safely and respects boundaries 
   await saving;
   f.scope.stop();
 });
+
+test("useGroupSessionDetail updateMemberRoleState updates pre-round base state and reloads unconfirmed candidate state", async () => {
+  const sent = [];
+  let roundsLoads = 0;
+  let candidateLoads = 0;
+  let roundPayload = {
+    rounds: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+    has_more: false,
+    current: { group_revision: 0, latest: null, capabilities: { can_send: true, can_regenerate: false } },
+  };
+  const f = fixture("detail", {
+    getGroupSession: async id => ({
+      ...group(id),
+      group_revision: 0,
+      members: [{ persona_id: 101, member_slot: 1, character: character(1), state: { role_state: { scene: "旧场景", characters: {} } } }],
+    }),
+    getGroupRounds: async () => {
+      roundsLoads += 1;
+      return roundPayload;
+    },
+    getGroupCandidate: async () => {
+      candidateLoads += 1;
+      return {
+        state_preview: {
+          candidate_id: 9,
+          members: [{ persona_id: 101, role_state: { scene: "新场景", characters: {} } }],
+        },
+      };
+    },
+    updateGroupMemberRoleState: async (sid, pid, body) => {
+      sent.push({ sid, pid, body });
+      return {
+        session_id: sid,
+        persona_id: pid,
+        state: { scene: body.patch.scene || "已改", characters: {} },
+        group_revision: body.expected_group_revision + 1,
+        candidate_revision: body.observed_candidate_id ? (body.observed_candidate_revision + 1) : null,
+      };
+    },
+  });
+
+  f.state.setSessionId(7);
+  f.state.show();
+  await flush();
+
+  const baseState = await f.state.updateMemberRoleState(101, { scene: "酒馆" });
+  assert.equal(baseState.scene, "酒馆");
+  assert.equal(sent[0].body.observed_candidate_id, null);
+  assert.equal(f.state.group.value.group_revision, 1);
+  assert.equal(f.state.group.value.members[0].state.role_state.scene, "酒馆");
+
+  // 切换到存在未确认候选的分支，验证传入候选版本并刷新轮次与采用状态
+  roundPayload = {
+    rounds: [{ round_id: 5, round_index: 1, candidate_id: 9, status: "awaiting_confirmation", confirmed: false, user_content: "hi", utterances: [] }],
+    total: 1,
+    limit: 20,
+    offset: 0,
+    has_more: false,
+    current: {
+      group_revision: 2,
+      latest: { round_id: 5, candidate_id: 9, candidate_revision: 3 },
+      capabilities: { can_send: false, can_regenerate: true },
+    },
+  };
+  await f.state.loadRounds(false, true);
+  await flush();
+  const beforeRoundsLoads = roundsLoads;
+  const beforeCandidateLoads = candidateLoads;
+
+  await f.state.updateMemberRoleState(101, { scene: "屋顶" });
+  assert.equal(sent[1].body.expected_group_revision, 2);
+  assert.equal(sent[1].body.observed_round_id, 5);
+  assert.equal(sent[1].body.observed_candidate_id, 9);
+  assert.equal(sent[1].body.observed_candidate_revision, 3);
+  assert.ok(roundsLoads > beforeRoundsLoads);
+  assert.ok(candidateLoads > beforeCandidateLoads);
+  f.scope.stop();
+});

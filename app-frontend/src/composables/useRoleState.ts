@@ -1,9 +1,19 @@
 import { ref, watch, onScopeDispose } from "vue";
 import { getBaseUrl } from "@/api/config";
 import { getRoleState, updateRoleState } from "@/api/roleStates";
-import type { RoleStateSnapshot, RoleStatePatch, ActorState } from "@/types/roleState";
+import type { RoleStateSnapshot, RoleStatePatch, ActorState, RoleState } from "@/types/roleState";
 
-export function useRoleState(sessionId: () => number | null, generating: () => boolean) {
+export interface UseRoleStateExternalOptions {
+  externalState?: () => RoleState | undefined;
+  stateKey?: () => string | number | undefined;
+  onSave?: (patch: RoleStatePatch) => Promise<RoleState | null>;
+}
+
+export function useRoleState(
+  sessionId: () => number | null,
+  generating: () => boolean,
+  external?: UseRoleStateExternalOptions
+) {
   const snapshot = ref<RoleStateSnapshot | null>(null);
   const busy = ref(false);
   const error = ref("");
@@ -14,6 +24,13 @@ export function useRoleState(sessionId: () => number | null, generating: () => b
   let version = 0;
   let disposed = false;
   let stateServer = getBaseUrl();
+
+  const hasExternal = () => external?.externalState?.() !== undefined;
+  const currentState = (): RoleState | null => {
+    const ext = external?.externalState?.();
+    if (ext) return ext;
+    return snapshot.value?.state ?? null;
+  };
 
   function reset() {
     version++;
@@ -30,7 +47,7 @@ export function useRoleState(sessionId: () => number | null, generating: () => b
     return raw.match(/"detail"\s*:\s*"([^"]+)"/)?.[1] || raw;
   }
   async function load() {
-    if (disposed || sessionId() === null || editing.value) return;
+    if (hasExternal() || disposed || sessionId() === null || editing.value) return;
     if (stateServer !== getBaseUrl()) { stateServer = getBaseUrl(); reset(); }
     const token = ++version;
     const id = sessionId()!;
@@ -48,10 +65,11 @@ export function useRoleState(sessionId: () => number | null, generating: () => b
     }
   }
   function beginEdit() {
-    if (!snapshot.value || busy.value || generating()) return;
-    if (stateServer !== getBaseUrl()) { void load(); return; }
-    scene.value = snapshot.value.state.scene || "";
-    actors.value = Object.entries(snapshot.value.state.characters || {}).map(([name, state]) => ({
+    const before = currentState();
+    if (!before || busy.value || generating()) return;
+    if (sessionId() !== null && stateServer !== getBaseUrl()) { void load(); return; }
+    scene.value = before.scene || "";
+    actors.value = Object.entries(before.characters || {}).map(([name, state]) => ({
       name, posture: state.posture || "", clothing: state.clothing || "", location: state.location || "",
     }));
     newName.value = "";
@@ -72,14 +90,15 @@ export function useRoleState(sessionId: () => number | null, generating: () => b
   async function cancel() {
     if (busy.value) return;
     editing.value = false;
+    error.value = "";
     await load();
   }
   async function save() {
-    if (!snapshot.value || busy.value || !editing.value || generating()) return;
-    if (stateServer !== getBaseUrl()) { stateServer = getBaseUrl(); reset(); await load(); return; }
+    const before = currentState();
+    if (!before || busy.value || !editing.value || generating()) return;
+    if (sessionId() !== null && stateServer !== getBaseUrl()) { stateServer = getBaseUrl(); reset(); await load(); return; }
     if (newName.value.trim()) { error.value = "请先添加已填写的人物，或清空角色名称。"; return; }
     const patch: RoleStatePatch = {};
-    const before = snapshot.value.state;
     const nextScene = scene.value.trim();
     if (nextScene !== (before.scene || "")) patch.scene = nextScene || null;
     const updated = Object.fromEntries(actors.value.map(actor => [actor.name, actor]));
@@ -92,14 +111,20 @@ export function useRoleState(sessionId: () => number | null, generating: () => b
       if (Object.keys(fields).length) (patch.characters ||= Object.create(null))[name] = fields;
     }
     const token = ++version;
-    const id = sessionId()!;
+    const id = sessionId();
+    const activeKey = external?.stateKey?.();
     const server = getBaseUrl();
-    const valid = () => !disposed && token === version && id === sessionId() && server === getBaseUrl();
+    const valid = () => !disposed && token === version && id === sessionId() && activeKey === external?.stateKey?.() && server === getBaseUrl();
     busy.value = true;
     error.value = "";
     try {
-      const result = await updateRoleState(id, snapshot.value.revision, patch);
-      if (valid()) { snapshot.value = result; editing.value = false; }
+      if (hasExternal() && external?.onSave) {
+        const nextState = await external.onSave(patch);
+        if (valid() && nextState !== null) editing.value = false;
+      } else if (snapshot.value && id !== null) {
+        const result = await updateRoleState(id, snapshot.value.revision, patch);
+        if (valid()) { snapshot.value = result; editing.value = false; }
+      }
     } catch (cause) {
       if (valid()) error.value = message(cause) + "；草稿已保留，可取消并重新加载。";
     } finally {
@@ -107,6 +132,15 @@ export function useRoleState(sessionId: () => number | null, generating: () => b
     }
   }
   watch(() => [sessionId(), getBaseUrl()], () => { stateServer = getBaseUrl(); reset(); void load(); }, { immediate: true });
+  watch(() => external?.stateKey?.(), () => {
+    version++;
+    busy.value = false;
+    editing.value = false;
+    error.value = "";
+    scene.value = "";
+    actors.value = [];
+    newName.value = "";
+  });
   onScopeDispose(() => { disposed = true; reset(); });
   return { snapshot, busy, error, editing, scene, actors, newName, load, beginEdit, addActor, cancel, save };
 }

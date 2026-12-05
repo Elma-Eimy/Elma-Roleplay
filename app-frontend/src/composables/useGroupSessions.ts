@@ -5,10 +5,11 @@ import { greetingOptions, getCardGreetings } from "@/utils/characterCard";
 import type { GreetingOption } from "@/utils/characterCard";
 import { getSessions } from "@/api/sessions";
 import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions,
-  updateGroupSessionPacing, updateGroupSessionTitle } from "@/api/groupSessions";
+  updateGroupMemberRoleState, updateGroupSessionPacing, updateGroupSessionTitle } from "@/api/groupSessions";
 import { onServerChange } from "@/utils/connectionEvents";
-import type { CreateGroupSessionParams, GroupCharacterOption, GroupPacing, GroupSessionDetail,
-  GroupGenerationOptions } from "@/types/groupSessions";
+import type { CreateGroupSessionParams, GroupCharacterOption, GroupPacing, GroupRoleStateUpdateParams,
+  GroupSessionDetail, GroupGenerationOptions } from "@/types/groupSessions";
+import type { RoleState, RoleStatePatch } from "@/types/roleState";
 import { useGroupRoundFlow } from "@/composables/useGroupRoundFlow";
 import { useGroupPortraits } from "@/composables/useGroupPortraits";
 import type { SessionSummary } from "@/types/sessions";
@@ -389,7 +390,43 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
     }
     return false;
   }
-  return { group, loading, deleting, pacingSaving, error, serverChanged, needsSelection, setSessionId, load, rename, updatePacing, remove,
+  async function updateMemberRoleState(personaId: number, patch: RoleStatePatch): Promise<RoleState | null> {
+    if (!scope.active() || !group.value || flow.operationBusy.value || deleting.value) return null;
+    const current = scope.capture();
+    const id = group.value.session_id;
+    const stateSnapshot = flow.current.value;
+    const latest = stateSnapshot?.latest;
+    const body: GroupRoleStateUpdateParams = {
+      patch,
+      expected_group_revision: stateSnapshot?.group_revision ?? group.value.group_revision ?? 0,
+      observed_round_id: latest?.round_id ?? null,
+      observed_candidate_id: latest?.candidate_id ?? null,
+      observed_candidate_revision: latest?.candidate_revision ?? null,
+    };
+    const updated = await updateGroupMemberRoleState(id, personaId, body);
+    if (!current() || sessionId !== id) return null;
+    if (latest?.candidate_id) {
+      await flow.loadRounds(false, true);
+      if (current() && sessionId === id) {
+        await flow.loadAdoptedState();
+      }
+    } else {
+      if (group.value) {
+        group.value = {
+          ...group.value,
+          group_revision: updated.group_revision,
+          members: group.value.members.map(member =>
+            member.persona_id === personaId
+              ? { ...member, state: { ...member.state, role_state: updated.state } }
+              : member
+          ),
+        };
+      }
+      await flow.loadRounds(false, true);
+    }
+    return updated.state;
+  }
+  return { group, loading, deleting, pacingSaving, error, serverChanged, needsSelection, setSessionId, load, rename, updatePacing, updateMemberRoleState, remove,
     ...flow, ...portraits,
     show() { if (scope.activate()) void load(); }, hide: scope.deactivate };
 }

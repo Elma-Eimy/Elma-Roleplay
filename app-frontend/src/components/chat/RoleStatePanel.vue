@@ -18,7 +18,7 @@
         />
       </view>
       <button
-        v-if="!editing && !readonlyState"
+        v-if="!editing && (!readonlyState || (editable && saveHandler))"
         class="state-btn state-btn-soft"
         :disabled="busy || generating || !snapshot"
         @tap.stop="beginEdit()"
@@ -31,12 +31,12 @@
         场景：{{ snapshot.state.scene || '未描述' }} · {{ Object.keys(snapshot.state.characters || {}).length }} 人 · 点击展开
       </template>
       <template v-else>
-        {{ generating ? '回复生成中，完成后更新状态。' : readonlyState ? '当前采用剧情中的角色状态。' : '未变化的状态会沿用；你可以手动校正。' }}
+        {{ generating ? '回复生成中，完成后更新状态。' : readonlyState && !editable ? '当前采用剧情中的角色状态。' : '未变化的状态会沿用；你可以手动校正。' }}
       </template>
     </text>
     <view v-if="error" class="state-error">
       <text class="state-error-text">{{ error }}</text>
-      <button v-if="!editing" class="state-btn state-btn-retry" @tap="load">重试</button>
+      <button v-if="!editing && !readonlyState" class="state-btn state-btn-retry" @tap="load">重试</button>
     </view>
     <template v-if="editing">
       <text class="state-label">场景</text>
@@ -88,18 +88,30 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoleState } from "@/composables/useRoleState";
-import type { RoleState } from "@/types/roleState";
+import type { RoleState, RoleStatePatch } from "@/types/roleState";
 const props = defineProps<{
   sessionId: number | null;
   readonlyState?: RoleState;
+  editable?: boolean;
+  stateKey?: string | number;
+  saveHandler?: (patch: RoleStatePatch) => Promise<RoleState | null>;
   processing?: boolean;
   timeline?: string;
 }>();
 const collapsed = ref(false);
 const generating = computed(() => !!props.processing);
-const { snapshot: editableSnapshot, busy, error, editing, scene, actors, newName, load, beginEdit, addActor, cancel, save } = useRoleState(() => props.readonlyState ? null : props.sessionId, () => generating.value);
+const { snapshot: editableSnapshot, busy, error, editing, scene, actors, newName, load, beginEdit, addActor, cancel, save } = useRoleState(
+  () => (props.readonlyState ? null : props.sessionId),
+  () => generating.value,
+  {
+    externalState: () => props.readonlyState,
+    stateKey: () => props.stateKey,
+    onSave: patch => (props.saveHandler ? props.saveHandler(patch) : Promise.resolve(null)),
+  }
+);
 const snapshot = computed(() => props.readonlyState ? { state: props.readonlyState } : editableSnapshot.value);
-watch(() => [props.processing, props.timeline], () => {
+watch(() => [props.processing, props.timeline, props.editable], () => {
+  if (props.readonlyState && (!props.editable || generating.value) && editing.value) editing.value = false;
   if (!props.readonlyState && !generating.value && !editing.value) void load();
 });
 </script>

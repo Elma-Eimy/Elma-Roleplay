@@ -43,20 +43,88 @@ test('shared bubble in group mode is pure and cannot emit or trigger candidate s
   interactive.scope.stop();
 });
 test('shared memory browser scopes group requests and rejects single-chat writes and late member results', async () => {
-  const requests = [], singleCalls = [];
-  const props = vue.reactive({ isOpen:true, sessionId:42, groupPersonaId:1 });
+  const requests = [], singleCalls = [], groupEdits = [], groupDeletes = [];
+  const props = vue.reactive({ isOpen:true, sessionId:42, groupPersonaId:1, readOnly:false });
   const f = component('MemoryManagerModal', props, {
-    '@/api/groupSessions': { getGroupMemberMemories: (...args) => new Promise(resolve => requests.push({args, resolve})) },
+    '@/api/groupSessions': {
+      getGroupMemberMemories: (...args) => new Promise(resolve => requests.push({args, resolve})),
+      updateGroupMemberMemory: async (...args) => { groupEdits.push(args); return { message: 'ok', memory: { id: args[2], content: args[3] } }; },
+      deleteGroupMemberMemory: async (...args) => { groupDeletes.push(args); return { deleted_memory_id: args[2], persona_id: args[1] }; },
+    },
     '@/api/memories': Object.fromEntries(['getSessionMemories','createSessionMemory','updateSessionMemory','deleteSessionMemory'].map(name => [name, (...args) => { singleCalls.push(args); }])),
+  }, {
+    showToast: () => {},
+    showLoading: () => {},
+    hideLoading: () => {},
+    showModal: ({ success }) => success && success({ confirm: true }),
   });
   assert.deepEqual(requests[0].args.slice(0,2), [42,1]);
   props.groupPersonaId = 2; await flush();
-  requests[1].resolve({items:[{id:22,content:'member2'}],facets:{},has_more:false,offset:0}); await flush();
-  requests[0].resolve({items:[{id:11,content:'member1 private'}],facets:{},has_more:false,offset:0}); await flush();
+  requests[1].resolve({items:[{id:22,content:'member2',is_local:false,is_superseded:false},{id:23,content:'member2 local',is_local:true,is_superseded:false}],facets:{},has_more:false,offset:0}); await flush();
+  requests[0].resolve({items:[{id:11,content:'member1 private',is_local:true,is_superseded:false}],facets:{},has_more:false,offset:0}); await flush();
   assert.equal(f.state.memories.value[0].id,22);
+  // 继承记忆只读，不允许编辑或删除
   await f.state.saveInlineEdit(22); f.state.deleteMemory(22); await f.state.addMemory();
+  assert.equal(groupEdits.length, 0); assert.equal(groupDeletes.length, 0);
+  // 群内有效本地记忆可编辑和删除，并刷新列表；单聊接口不触发
+  f.state.startInlineEdit(f.state.memories.value[1]);
+  f.state.editingContent.value = '修正后的本地记忆';
+  const savingEdit = f.state.saveInlineEdit(23);
+  await flush();
+  requests[2].resolve({items:[{id:23,content:'修正后的本地记忆',is_local:true,is_superseded:false}],facets:{},has_more:false,offset:0});
+  await savingEdit;
+  f.state.deleteMemory(23);
+  await flush();
+  requests[3].resolve({items:[],facets:{},has_more:false,offset:0}); await flush();
+  assert.deepEqual(groupEdits, [[42, 2, 23, '修正后的本地记忆']]);
+  assert.deepEqual(groupDeletes, [[42, 2, 23]]);
   assert.equal(singleCalls.length,0);
   props.isOpen = false; await flush(); f.scope.stop();
+});
+
+test('memory modal cancels inline edit on readOnly and ignores delayed delete confirmation after switch or lock', async () => {
+  const requests = [], groupDeletes = [], pendingModals = [];
+  const props = vue.reactive({ isOpen: true, sessionId: 42, groupPersonaId: 1, readOnly: false });
+  const f = component('MemoryManagerModal', props, {
+    '@/api/groupSessions': {
+      getGroupMemberMemories: (...args) => new Promise(resolve => requests.push({ args, resolve })),
+      updateGroupMemberMemory: async () => ({}),
+      deleteGroupMemberMemory: async (...args) => { groupDeletes.push(args); return { deleted_memory_id: args[2], persona_id: args[1] }; },
+    },
+    '@/api/memories': Object.fromEntries(['getSessionMemories','createSessionMemory','updateSessionMemory','deleteSessionMemory'].map(name => [name, async () => {}])),
+  }, {
+    showToast: () => {},
+    showLoading: () => {},
+    hideLoading: () => {},
+    showModal: opts => { pendingModals.push(opts); },
+  });
+  requests[0].resolve({ items: [{ id: 101, content: 'local card', is_local: true, is_superseded: false }], facets: {}, has_more: false, offset: 0 });
+  await flush();
+
+  f.state.startInlineEdit(f.state.memories.value[0]);
+  assert.equal(f.state.editingId.value, 101);
+  props.readOnly = true;
+  await flush();
+  assert.equal(f.state.editingId.value, null);
+
+  props.readOnly = false;
+  await flush();
+  f.state.deleteMemory(101);
+  props.readOnly = true;
+  await flush();
+  await pendingModals[0].success({ confirm: true });
+  assert.equal(groupDeletes.length, 0);
+
+  props.readOnly = false;
+  await flush();
+  f.state.deleteMemory(101);
+  props.groupPersonaId = 2;
+  await flush();
+  requests[1].resolve({ items: [], facets: {}, has_more: false, offset: 0 });
+  await flush();
+  await pendingModals[1].success({ confirm: true });
+  assert.equal(groupDeletes.length, 0);
+  f.scope.stop();
 });
 
 test('shared drawer opens the selected group profile and ignores callbacks from an older member', async () => {

@@ -233,6 +233,23 @@ export interface UpdateGroupPacingResponse {
   updated_at: string;
 }
 
+export type GroupRoleStateUpdateParams = Omit<GroupObservedCommand, "client_request_id"> & {
+  patch: import("./roleState").RoleStatePatch;
+};
+
+export interface GroupRoleStateUpdateResponse {
+  session_id: number;
+  persona_id: number;
+  state: RoleState;
+  group_revision: number;
+  candidate_revision: number | null;
+}
+
+export interface DeleteGroupMemoryResponse {
+  deleted_memory_id: number;
+  persona_id: number;
+}
+
 export interface GroupPromptPreview {
   messages: { role: string; content: string }[];
   token_estimate: TokenEstimate;
