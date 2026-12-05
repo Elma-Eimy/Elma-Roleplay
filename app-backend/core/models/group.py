@@ -133,6 +133,8 @@ class GroupRecallCard(Base):
     replaces_id = Column(Integer)
     indexed = Column(Boolean, nullable=False, server_default="0")
     parts_json = Column(Text)
+    manual_content = Column(Text, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
 
 
 class GroupMemberInsight(Base):
@@ -175,6 +177,7 @@ class GroupRoundCandidate(Base):
         name="ck_group_checkpoint"))
     insight_watermark = Column(Integer)
     portrait_selections_json = Column(Text)
+    role_state_manual_json = Column(Text)
     call_snapshot_json = Column(Text)
     provider_fingerprint = Column(String(64))
     dispatch_version = Column(Integer, CheckConstraint("dispatch_version IN (0, 1)", name="ck_group_dispatch_version"),

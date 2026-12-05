@@ -21,7 +21,7 @@ class GroupMemoryPartsMigrationTests(unittest.TestCase):
         with self.engine.connect() as db:
             old=db.exec_driver_sql('SELECT id,persona_id,capture_id,slot,indexed FROM group_recall_cards').all()
         command.upgrade(self.config,'b6e7f8a9b0c1')
-        self.assertEqual(set(GroupRecallCard.__table__.columns.keys()),
+        self.assertEqual(set(GroupRecallCard.__table__.columns.keys()) - {"manual_content", "deleted_at"},
                          {c['name'] for c in inspect(self.engine).get_columns('group_recall_cards')})
         with self.engine.connect() as db:
             self.assertEqual(old,db.exec_driver_sql('SELECT id,persona_id,capture_id,slot,indexed FROM group_recall_cards').all())

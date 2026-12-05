@@ -8,14 +8,16 @@ from application.session_routes import GroupSessionAPIRouter
 from core.database import get_db
 from schemas import (GroupSessionCreate, GroupSessionTitleUpdate, GroupSessionPacingUpdate,
                      GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
-                     GroupPortraitChange, SQLITE_INT_MAX)
+                     GroupPortraitChange, GroupRoleStateUpdate, GroupMemoryUpdate, SQLITE_INT_MAX)
 from core.locking import GroupRuntimeOwner
 from services.conversation.group import session_service as service
 from services.conversation.group.history_service import list_group_rounds
 from services.conversation.group.background_service import cancel_group_operation, submit_group_operation
 from services.conversation.group.operation_service import accept_group_operation
 from services.conversation.group import query_service as queries
+from services.conversation.group.role_state_service import update_group_member_role_state
 from services.media.group_portraits import update_group_portrait
+from services.memory.group_memory_view import update_member_memory, delete_member_memory
 
 router = GroupSessionAPIRouter()
 GroupResourceId = Annotated[int, Path(gt=0, le=SQLITE_INT_MAX)]
@@ -29,6 +31,25 @@ def get_group_member_memories(session_id: GroupResourceId, persona_id: GroupReso
     try:
         return queries.get_member_memories(session_id, persona_id, db, q=q, scope=scope, status=status,
                                            limit=limit, offset=offset)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put('/{session_id}/members/{persona_id}/memories/{card_id}')
+async def update_group_member_memory(session_id: GroupResourceId, persona_id: GroupResourceId,
+                                     card_id: GroupResourceId, body: GroupMemoryUpdate,
+                                     db: Session = Depends(get_db)):
+    try:
+        return await update_member_memory(session_id, persona_id, card_id, body.content, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post('/{session_id}/members/{persona_id}/memories/{card_id}/delete')
+async def delete_group_member_memory(session_id: GroupResourceId, persona_id: GroupResourceId,
+                                     card_id: GroupResourceId, db: Session = Depends(get_db)):
+    try:
+        return await delete_member_memory(session_id, persona_id, card_id, db)
     except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 
@@ -128,6 +149,17 @@ async def set_group_portrait(session_id: GroupResourceId, persona_id: GroupResou
                 body.observed_candidate_id, body.observed_candidate_revision)
     try:
         return await update_group_portrait(session_id, persona_id, body.portrait_id, expected, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put("/{session_id}/members/{persona_id}/role-state")
+async def set_group_member_role_state(session_id: GroupResourceId, persona_id: GroupResourceId,
+                                      body: GroupRoleStateUpdate, db: Session = Depends(get_db)):
+    expected = (body.expected_group_revision, body.observed_round_id,
+                body.observed_candidate_id, body.observed_candidate_revision)
+    try:
+        return await update_group_member_role_state(session_id, persona_id, body.patch, expected, db)
     except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 

@@ -183,6 +183,28 @@ class GroupPortraitChange(BaseModel):
         return self
 
 
+class GroupRoleStateUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    patch: dict
+    expected_group_revision: int = Field(ge=0, le=SQLITE_INT_MAX, strict=True)
+    observed_round_id: Optional[int] = Field(None, gt=0, le=SQLITE_INT_MAX, strict=True)
+    observed_candidate_id: Optional[int] = Field(None, gt=0, le=SQLITE_INT_MAX, strict=True)
+    observed_candidate_revision: Optional[int] = Field(None, ge=0, le=SQLITE_INT_MAX, strict=True)
+
+    @field_validator("patch")
+    @classmethod
+    def valid_state_patch(cls, value):
+        from services.conversation.role_state_schema import validate_patch
+        return validate_patch(value, manual=True)
+
+    @model_validator(mode="after")
+    def complete_observation(self):
+        values = (self.observed_round_id, self.observed_candidate_id, self.observed_candidate_revision)
+        if any(value is None for value in values) and any(value is not None for value in values):
+            raise ValueError("所见轮次、候选及版本需要同时提供或同时为空")
+        return self
+
+
 class GroupGenerationOptions(BaseModel):
     model_config = {"extra": "forbid"}
     model: Optional[str] = Field(None, min_length=1, max_length=200)
@@ -249,6 +271,20 @@ class GroupSessionTitleUpdate(BaseModel):
 class GroupSessionPacingUpdate(BaseModel):
     model_config = {"extra": "forbid"}
     pacing: Literal["concise", "balanced", "lively"]
+
+
+class GroupMemoryUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    content: str = Field(min_length=1, max_length=500)
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def clean_content(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("记忆内容不能为空")
+        return value
 
 class SessionTitleUpdate(BaseModel):
     title: str

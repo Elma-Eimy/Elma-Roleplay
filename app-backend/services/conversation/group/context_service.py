@@ -1,4 +1,5 @@
 """在同一读快照中装配个人历史、自己的候选状态和模型参数。"""
+import copy
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ from .context_compression import read_group_context_state
 from . import guards
 from services.conversation.chat_engine import _prepare_generation_kwargs
 from services.conversation.prompting.compiler import build_group_messages
-from services.conversation.role_state_schema import decode_state, merge_state
+from services.conversation.role_state_schema import decode_state, encode_state, merge_state
 from services.conversation.session_access import group_session_operation
 from .session_service import GroupSessionValidationError
 
@@ -35,14 +36,22 @@ class GroupMemberContext:
     shared_chat: bool = False
 
 
-def _member_state(persona, group, round_, candidate, before_sequence, db):
-    if persona.group_origin is None:
-        raise GroupSessionValidationError("群聊成员缺少人格起点")
+def _initial_member_role_state(persona, group):
     initial = json.loads(persona.group_origin.initial_state_json)
-    state = initial["role_state"]
+    initial_role_state = initial["role_state"]
+    if persona.role_state_base is not None and persona.role_state_base != encode_state(initial_role_state):
+        return decode_state(persona.role_state_base), initial
+    state = copy.deepcopy(initial_role_state)
     if group.shared_setting:
         # 共同设定可长达 20000 字，是背景文本，不能塞入限长 300 字的 scene。
         state.pop("scene", None)
+    return state, initial
+
+
+def _member_state(persona, group, round_, candidate, before_sequence, db):
+    if persona.group_origin is None:
+        raise GroupSessionValidationError("群聊成员缺少人格起点")
+    state, initial = _initial_member_role_state(persona, group)
     affection, mood = initial["affection_score"] or 0, initial["current_mood"]
     rows = content_query(session_id=group.id, round_=round_, candidate=candidate, before_sequence=before_sequence, db=db).join(
         GroupContentVisibility, and_(GroupContentVisibility.item_id == GroupContentItem.id,
@@ -53,14 +62,49 @@ def _member_state(persona, group, round_, candidate, before_sequence, db):
         GroupRound.round_index, GroupContentItem.sequence).all()
     v2_items = [item for item, protocol_version in rows if protocol_version == 2]
     complete_ids = _complete_author_visibilities_batch(v2_items, persona.id, db)
+    rows_by_candidate = {}
     for item, protocol_version in rows:
         if protocol_version == 2 and item.id not in complete_ids:
             continue
-        if item.role_state_patch:
-            state = merge_state(state, decode_state(item.role_state_patch))
-        affection += item.affection_change or 0
-        if item.emotion_tag:
-            mood = item.emotion_tag
+        rows_by_candidate.setdefault(item.candidate_id, []).append(item)
+
+    prior_candidates = []
+    if round_ is not None:
+        prior_candidates = (
+            db.query(GroupRoundCandidate)
+            .join(GroupRound, GroupRoundCandidate.round_id == GroupRound.id)
+            .filter(
+                GroupRound.session_id == group.id,
+                GroupRound.round_index < round_.round_index,
+                GroupRound.confirmed_at.isnot(None),
+                GroupRound.discarded_at.is_(None),
+                GroupRound.selected_candidate_id == GroupRoundCandidate.id,
+                GroupRoundCandidate.status == "awaiting_confirmation",
+            )
+            .order_by(GroupRound.round_index)
+            .all()
+        )
+    ordered_candidates = [*prior_candidates, *([candidate] if candidate is not None else [])]
+    pid_key = str(persona.id)
+    has_later_in_current = (
+        candidate is not None
+        and db.query(GroupContentItem.id)
+        .filter(GroupContentItem.candidate_id == candidate.id, GroupContentItem.sequence >= before_sequence)
+        .first()
+        is not None
+    )
+    for cand in ordered_candidates:
+        for item in rows_by_candidate.get(cand.id, ()):
+            if item.role_state_patch:
+                state = merge_state(state, decode_state(item.role_state_patch), check_limit=False)
+            affection += item.affection_change or 0
+            if item.emotion_tag:
+                mood = item.emotion_tag
+        if cand.role_state_manual_json and (cand is not candidate or not has_later_in_current):
+            manual_map = decode_state(cand.role_state_manual_json)
+            manual_patch = manual_map.get(pid_key)
+            if isinstance(manual_patch, dict) and manual_patch:
+                state = merge_state(state, manual_patch, check_limit=False)
     return state, SimpleNamespace(parent_persona_id=None, cognition_state=initial["cognition_state"],
         affection_score=affection, current_mood=mood,
         current_scenario_override=group.shared_setting or initial["current_scenario_override"])

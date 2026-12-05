@@ -29,6 +29,8 @@ def valid_parts(value, content):
 
 
 def read_parts(row):
+    if row.get('is_manual'):
+        return [{'start': 0, 'end': len(row['content'])}], True
     if row.get('parts_json'):
         try:
             return valid_parts(json.loads(row['parts_json']), row['content']), True
@@ -116,7 +118,7 @@ def effective_facts(rows):
                     or any(type(revision[k]) is not int for k in ('card_id','start','end'))):
                 continue
             old = by_id.get(revision['card_id'])
-            if old is None or old['id'] >= new['id'] or (new['round_index'] or 0) <= (old['round_index'] or 0):
+            if old is None or old.get('is_manual') or old['id'] >= new['id'] or (new['round_index'] or 0) <= (old['round_index'] or 0):
                 continue
             part = {'start': revision['start'], 'end': revision['end']}
             parts, _ = read_parts(old)
