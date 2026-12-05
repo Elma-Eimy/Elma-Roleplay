@@ -22,7 +22,20 @@
 
 查询参数：`q` 最长 1000 字；`scope=all/local/inherited`（默认 all）；`status=active/superseded/all`（默认 active）；`limit` 为 1–100（默认 20），`offset` 为 0–9223372036854775807。全文替换和局部撤回沿用已有记忆有效性规则，部分失效时有效列表只展示保留片段，历史列表保留原卡。
 
-返回 `items/total/limit/offset/has_more/facets`，结构复用单聊记忆浏览。每条包含 `id/content/memory_type/importance_score/is_local/is_superseded/created_at/indexed`；旧来源缺少时间时 created_at 为 null。facets 包含有效总数、群内有效、继承有效与历史原卡数，按搜索词计数。成员不属于本群返回 404；单聊类型冲突返回 409；非法参数返回 422。当前只提供浏览，不开放群聊记忆编辑、删除或整理接口。
+返回 `items/total/limit/offset/has_more/facets`，结构复用单聊记忆浏览。每条包含 `id/content/memory_type/importance_score/is_local/is_superseded/created_at/indexed`；旧来源缺少时间时 created_at 为 null。facets 包含有效总数、群内有效、继承有效与历史原卡数，按搜索词计数。成员不属于本群返回 404；单聊类型冲突返回 409；非法参数返回 422。
+
+同时支持对成员**群内有效本地记忆卡片**（`is_local = true` 且 `is_superseded = false`）进行手动编辑与软删除（有活跃后台操作时返回 409；继承快照 `is_local = false` 或已替代历史原卡返回 409；未生效或非本成员卡片返回 404）：
+
+- `PUT /group-sessions/{session_id}/members/{persona_id}/memories/{card_id}`：写入 `manual_content` 并置 `indexed = false`，入队 `sync_group_card` 更新向量索引（不改写原 `parts_json` 与 `group_memory_captures.cards_json`）。返回 `{ message, memory }`。
+
+<!-- request-example: PUT /group-sessions/{session_id}/members/{persona_id}/memories/{card_id} -->
+```json
+{
+  "content": "更新后的群内事实记忆"
+}
+```
+
+- `POST /group-sessions/{session_id}/members/{persona_id}/memories/{card_id}/delete`：设置 `deleted_at` 与 `indexed = false`，入队 `sync_group_card` 清理对应向量索引。返回 `{ deleted_memory_id, persona_id }`。
 
 ## 创建
 
@@ -199,6 +212,32 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
 没有轮次时选择保存为群内成员的可变起步选择，不改写不可变的来源快照。新发送与整轮重生成冻结当前采用的全员选择到新候选；重生成失败保留原采用候选，显式续接沿用失败候选自己的快照。修改最新未确认采用候选只改变该候选，并递增群版本与候选 revision。切换候选恢复各自选择，撤回回到此前采用轮次，全部撤回后回到群内起步选择。
 
 旧候选缺少立绘快照时使用不可变入群资料中的 portrait_base，不读取后来修改的起步选择。素材删除或归属不符时回退头像，不删除候选或改写原快照。轮次列表新增 portraits 数组，候选 state_preview.members 每项新增 portrait 对象，形状均与上述成员项相同；未升级服务器缺少这些字段时前端沿用头像。资源上传和管理继续使用角色立绘接口，Mock 明确拒绝群聊立绘查询和修改。
+
+## 成员角色状态修正
+
+`PUT /group-sessions/{session_id}/members/{persona_id}/role-state` 按所见 `expected_group_revision` 与当前采纳轮次/候选版本（`observed_round_id` / `observed_candidate_id` / `observed_candidate_revision`）校验后，手动修正该成员在本群的角色状态（支持传 `null` 清空对应字段；不修改只读的 `GroupPersonaOrigin.initial_state_json`）：
+
+- 尚无轮次时：写入 `session_personas.role_state_base`，递增 `group_revision`。
+- 最新轮次仍处于 `awaiting_confirmation` 且选定对应候选时：按合并后的 tombstone 补丁写入该候选的 `role_state_manual_json[persona_id]`，递增 `candidate.revision` 与 `group_revision`。
+- 已确认轮次、存在运行中操作、版本冲突或字段非法时分别返回 409 / 422。返回 `{ session_id, persona_id, state, group_revision, candidate_revision }`。
+
+<!-- request-example: PUT /group-sessions/{session_id}/members/{persona_id}/role-state -->
+```json
+{
+  "patch": {
+    "scene": "边境酒馆二楼",
+    "characters": {
+      "角色 A": {
+        "posture": "靠在窗边"
+      }
+    }
+  },
+  "expected_group_revision": 0,
+  "observed_round_id": null,
+  "observed_candidate_id": null,
+  "observed_candidate_revision": null
+}
+```
 
 ## 节奏、重命名、删除与错误
 
