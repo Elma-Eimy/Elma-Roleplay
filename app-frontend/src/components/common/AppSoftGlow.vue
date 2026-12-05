@@ -29,8 +29,8 @@
   height: 420rpx;
   background: radial-gradient(
     circle,
-    var(--app-color-primary-soft, rgba(112, 174, 155, 0.14)) 0%,
-    rgba(112, 174, 155, 0) 70%
+    var(--app-glow-primary, rgba(112, 174, 155, 0.14)) 0%,
+    transparent 70%
   );
 }
 
@@ -41,8 +41,8 @@
   height: 480rpx;
   background: radial-gradient(
     circle,
-    rgba(139, 184, 220, 0.13) 0%,
-    rgba(139, 184, 220, 0) 72%
+    var(--app-glow-secondary, rgba(139, 184, 220, 0.13)) 0%,
+    transparent 72%
   );
 }
 
@@ -53,8 +53,8 @@
   height: 400rpx;
   background: radial-gradient(
     circle,
-    rgba(241, 201, 141, 0.12) 0%,
-    rgba(241, 201, 141, 0) 72%
+    var(--app-glow-warm, rgba(241, 201, 141, 0.12)) 0%,
+    transparent 72%
   );
 }
 </style>

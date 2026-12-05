@@ -15,8 +15,12 @@
         'is-danger': item.danger,
       }"
       role="button"
+      :aria-label="item.label"
       :aria-disabled="item.disabled"
+      tabindex="0"
       @tap.stop="!item.disabled && emit('select', item.key)"
+      @keydown.enter.prevent.stop="!item.disabled && emit('select', item.key)"
+      @keydown.space.prevent.stop="!item.disabled && emit('select', item.key)"
     >
       <view v-if="item.waveform" class="waveform">
         <view class="wave-bar bar-1"></view>
@@ -68,10 +72,11 @@ const emit = defineEmits<{
 }
 
 .action-bar-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  min-height: 48rpx;
+  min-height: 56rpx;
   padding: 0 18rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: var(--app-radius-pill, 999rpx);
@@ -82,9 +87,20 @@ const emit = defineEmits<{
     background-color var(--app-motion-fast, 160ms) ease;
 }
 
+.action-bar-btn::after {
+  content: "";
+  position: absolute;
+  inset: -16rpx -2rpx;
+}
+
 .action-bar-btn:active {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   transform: scale(0.95);
+}
+
+.action-bar-btn:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
 }
 
 .action-bar-btn.is-disabled {
@@ -115,7 +131,7 @@ const emit = defineEmits<{
 }
 
 .action-bar-label {
-  font-size: 21rpx;
+  font-size: 23rpx;
   font-weight: 560;
 }
 

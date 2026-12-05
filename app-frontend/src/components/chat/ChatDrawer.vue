@@ -1,6 +1,11 @@
 <template>
   <!-- 聊天右侧共享抽屉骨架 -->
-  <view v-if="isOpen" class="status-panel-backdrop" :class="{ 'is-android': isAndroid }" @tap="emit('close')">
+  <view
+    v-if="isOpen"
+    class="status-panel-backdrop"
+    :class="[`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`, { 'is-android': isAndroid }]"
+    @tap="emit('close')"
+  >
     <view class="status-panel" @tap.stop>
 
       <view class="panel-header">
@@ -22,7 +27,7 @@
           >
             <AvatarImage
               class="char-card-avatar"
-              :src="getAvatarUrl(drawerCharacter?.avatar_path || '')"
+              :src="getAvatarUrl(drawerCharacter?.avatar_path || '', 'sm')"
               :lazy-load="false"
             />
           </button>
@@ -115,7 +120,7 @@
                   <view class="background-mode-preview preview-character">
                     <AvatarImage
                       class="background-mode-avatar"
-                      :src="backgroundAvatarUrl || getAvatarUrl(drawerCharacter?.avatar_path || '')"
+                      :src="backgroundAvatarUrl || getAvatarUrl(drawerCharacter?.avatar_path || '', 'card')"
                       :lazy-load="false"
                     />
                   </view>

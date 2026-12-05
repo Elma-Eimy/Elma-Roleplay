@@ -8,7 +8,7 @@
 
 成员提示词预览复用 `build_member_context` 的只读分支及单聊 `PromptPreviewModal`，展示当前所选候选之后的组装结果，不冒充上一条请求存档。模型调用分别记录阶段、作者和耗时。
 
-新捕获的共同群聊候选同时冻结 `reply_target=true`。导演复用已有 `basis` 字段，从该成员当前可用的 `response_sources` 中选定主要回应的用户消息或其他成员发言；`current_turn_counts` 提供本轮实际完成条数。选定来源先验证、持久化，再装配为角色动态背景的“本次主要回应对象”，并给出本人本轮发言序号。角色继续只输出单聊 XML，不输出目标、调度或 JSON 单元。可选择较早的消息，不强制回应最后一条，也不允许把自己的旧回复作为回应对象。
+新捕获的共同群聊候选同时冻结 `reply_target=true`。导演复用已有 `basis` 字段，从该成员当前可用的 `response_sources` 中选定主要回应的用户消息或其他成员发言；`current_turn_counts` 提供本轮实际完成条数。`reply_target=true` 模式下导演的 `members` 列表额外附带经占位符替换和截断的公开 `profile`（仅读取 `personality` 与 `description`，不含覆盖指令、示例与扩展字段）及成员最新 `current_mood`，在存在已确认滚动摘要时附带 `earlier_summary`。选定来源先验证、持久化，再装配为角色动态背景的“本次主要回应对象”，并给出本人本轮发言序号。角色继续只输出单聊 XML，不输出目标、调度或 JSON 单元。可选择较早的消息，不强制回应最后一条，也不允许把自己的旧回复作为回应对象。
 
 消息引用按当前候选、已确认历史和 sequence 边界校验，裁剪导演历史时同步裁剪可选引用；缺失、伪造或不可见的引用在角色调用前失败。续接复用已保存的选人和目标，不重新调度或重放前缀。旧快照缺少 `reply_target` 时按原规则恢复，不自动要求补目标。明确次数与顺序由导演依照用户要求和已完成条数安排，仍受现有执行预算约束，不增加裁决或发言审查调用。
 
@@ -28,7 +28,7 @@
 | --- | --- |
 | 创建、来源快照、删除及只读查询 | `session_service.py`、`query_service.py` |
 | 接受请求、后台执行与整轮编排 | `operation_service.py`、`background_service.py`、`round_service.py` |
-| 导演、成员上下文、模型快照与角色生成 | `director_service.py`、`context_service.py`、`call_snapshot.py`、`generation_service.py` |
+| 导演、成员上下文、模型快照与角色生成 | `director_service.py`、`context_service.py`、`context_compression.py`、`call_snapshot.py`、`generation_service.py` |
 | 历史、候选、执行校验与检查点 | `history_service.py`、`candidate_state.py`、`execution_scope.py`、`checkpoint_service.py` |
 | 共用归属校验、个人历史与操作者状态投影 | `guards.py`、`history_projection.py`、`state_projection.py` |
 | 新旧候选前缀校验 | `prefix_validation.py` |
@@ -82,7 +82,9 @@ flowchart TD
 
 ## 个人上下文与角色状态
 
-`context_service.py` 在同一读快照内取得个人历史和自身状态，复用既有角色卡 DSL、示例、世界书和参数准备，返回序列化的不可变调用快照。`prompting.compiler.build_group_messages` 共享单聊编译主体，保留用户原话；v2 其他成员正文是标明作者的动态历史资料，v1 保留 JSON user 消息兼容，自身发言仍为 assistant。世界书只扫描个人可感知内容及获准读取的推进请求，不扫描其他私密片段。PHI 与单聊 XML 输出契约后置；内容全局编号不进入角色历史，仅自身历史附带自己的心情和好感变化。
+`context_service.py` 在同一读快照内取得个人历史和自身状态，复用既有角色卡 DSL、示例、世界书和参数准备，返回序列化的不可变调用快照。`prompting.compiler.build_group_messages` 共享单聊编译主体，保留用户原话；新共同群聊（`protocol_version=1`）中其他成员发言采用 `[群成员·角色名]\n正文` 的自然剧本格式（同群重名时自动附加 `#persona_id` 区分），`v2` 仍保留 JSON 事件格式兼容，自身发言仍为 assistant。世界书只扫描个人可感知内容及获准读取的推进请求，不扫描其他私密片段。PHI 与单聊 XML 输出契约后置；内容全局编号不进入角色历史，仅自身历史附带自己的心情和好感变化。
+
+共同群聊的 `context_compression.py` 复用 `context_checkpoints` 表保存已确认且全员完全可见前缀的滚动摘要（`source_message_id` 为空，删除群聊时由外键级联清理）。`round_service.py` 在真实模型轮次开始前按需压缩较早轮次；`context_service.py` 在成员可见窗口保持不低于配置窗口与本轮序列之和的基础上注入 `<context_summary>`（Prompt 预览同步展示），调大历史窗口时自动回退为原文；包含旧私密片段或 `thought` 单元的前缀不生成共享摘要。`unit_service.py`、`history_projection.py`、`context_service.py` 与 `director_service.py` 对单元、可见性及导演预算裁剪采用批量查询与增量字符长度计算，避免长历史下的 N+1 SQL 与重复序列化开销。
 
 世界书扫描与模型消息包装分别构造：扫描只用个人可见正文原文，模型历史仍使用 JSON 身份或 assistant XML。不能拿转义后的模型消息扫描，否则引号、标签等关键字会漏触发，身份字段或 status 标签也会误触发词条。
 

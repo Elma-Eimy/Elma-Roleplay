@@ -4,7 +4,7 @@ import { getCharacters, getCharacter } from "@/api/characters";
 import { greetingOptions, getCardGreetings } from "@/utils/characterCard";
 import type { GreetingOption } from "@/utils/characterCard";
 import { getSessions } from "@/api/sessions";
-import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions } from "@/api/groupSessions";
+import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions, updateGroupSessionTitle } from "@/api/groupSessions";
 import { onServerChange } from "@/utils/connectionEvents";
 import type { CreateGroupSessionParams, GroupCharacterOption, GroupSessionDetail, GroupGenerationOptions } from "@/types/groupSessions";
 import { useGroupRoundFlow } from "@/composables/useGroupRoundFlow";
@@ -207,6 +207,15 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
     member.greetingIndex = index;
     member.greetingContent = member.greetings[index].content;
   }
+  function moveMember(index: number, delta: -1 | 1) {
+    if (locked.value) return;
+    const target = index + delta;
+    if (index < 0 || index >= members.value.length || target < 0 || target >= members.value.length) return;
+    const next = [...members.value];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    members.value = next;
+  }
   async function loadSources(member: DraftMember, more = false) {
     if (!scope.active() || locked.value || member.loadingSources || member.mode !== "single_snapshot" || !members.value.includes(member)
       || (more && !member.hasMoreSources)) return;
@@ -261,7 +270,7 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
   }
   return { title, nickname, sharedSetting, characters, members, loadingCharacters, hasMoreCharacters,
     characterError, submitting, error, uncertain, created, locked, validation, supportsSnapshots,
-    loadCharacters, toggleCharacter, setMode, loadSources, loadGreetings, selectGreeting, submit,
+    loadCharacters, toggleCharacter, moveMember, setMode, loadSources, loadGreetings, selectGreeting, submit,
     show() {
       if (!scope.activate()) return;
       void loadCharacters();
@@ -340,7 +349,24 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
     } catch (cause) { if (current() && sessionId === id) error.value = message(cause); }
     finally { if (current() && sessionId === id) deleting.value = false; }
   }
-  return { group, loading, deleting, error, serverChanged, needsSelection, setSessionId, load, remove,
+  async function rename(newTitle: string): Promise<boolean> {
+    const trimmed = newTitle.trim();
+    if (!scope.active() || !group.value || !trimmed || flow.operationBusy.value || deleting.value) return false;
+    const current = scope.capture();
+    const id = group.value.session_id;
+    error.value = "";
+    try {
+      const updated = await updateGroupSessionTitle(id, trimmed);
+      if (current() && sessionId === id && group.value) {
+        group.value = { ...group.value, title: updated.title, updated_at: updated.updated_at };
+        return true;
+      }
+    } catch (cause) {
+      if (current() && sessionId === id) error.value = message(cause);
+    }
+    return false;
+  }
+  return { group, loading, deleting, error, serverChanged, needsSelection, setSessionId, load, rename, remove,
     ...flow, ...portraits,
     show() { if (scope.activate()) void load(); }, hide: scope.deactivate };
 }

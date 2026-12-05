@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session
 
 from application.session_routes import GroupSessionAPIRouter
 from core.database import get_db
-from schemas import (GroupSessionCreate, GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
+from schemas import (GroupSessionCreate, GroupSessionTitleUpdate, GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
                      GroupPortraitChange, SQLITE_INT_MAX)
 from core.locking import GroupRuntimeOwner
 from services.conversation.group import session_service as service
 from services.conversation.group.history_service import list_group_rounds
-from services.conversation.group.background_service import submit_group_operation
+from services.conversation.group.background_service import cancel_group_operation, submit_group_operation
 from services.conversation.group.operation_service import accept_group_operation
 from services.conversation.group import query_service as queries
 from services.media.group_portraits import update_group_portrait
@@ -85,6 +85,14 @@ def get_group_session(session_id: GroupResourceId, http: Request, db: Session = 
     try:
         return _available(service.get_group_session_detail(session_id, db), http)
     except service.GroupSessionNotFound as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put("/{session_id}/title")
+async def rename_group_session(session_id: GroupResourceId, body: GroupSessionTitleUpdate, db: Session = Depends(get_db)):
+    try:
+        return await service.rename_group_session(session_id, body.title, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 
 
@@ -190,6 +198,18 @@ def get_group_request(session_id: GroupResourceId, client_request_id: UUID, http
     try:
         return _available(queries.get_group_request(session_id, str(client_request_id), db), http)
     except service.GroupSessionNotFound as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/{session_id}/operations/{operation_id}/cancel")
+async def cancel_group_request(session_id: GroupResourceId, operation_id: GroupResourceId, http: Request,
+                               db: Session = Depends(get_db)):
+    owner = getattr(http.app.state, "group_runtime_owner", None)
+    if not isinstance(owner, GroupRuntimeOwner) or not owner.active:
+        raise HTTPException(503, detail="群聊执行服务不可用")
+    try:
+        return _available(await cancel_group_operation(session_id, operation_id, db, runtime=owner), http)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 
 

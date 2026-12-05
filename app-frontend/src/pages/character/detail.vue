@@ -1,5 +1,13 @@
 <template>
-  <view class="detail-container app-motion-enter" v-if="character">
+  <view
+    class="detail-container app-motion-enter"
+    :class="[
+      `app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`,
+      { 'has-character-palette': hasCustomPalette },
+    ]"
+    :style="hasCustomPalette ? characterPaletteStyle : undefined"
+    v-if="character"
+  >
     <!-- 头部导航栏 -->
     <view class="header" :class="{ 'is-scrolled': isHeaderScrolled }">
       <view class="header-inner">
@@ -25,15 +33,17 @@
           <!-- 模糊氛围背景 -->
           <AvatarImage
             class="portrait-blur-bg" 
-            :src="getAvatarUrl(character.avatar_path || '')"
+            :src="getAvatarUrl(character.avatar_path || '', 'card')"
             :lazy-load="false"
+            :show-skeleton="false"
           />
           <view class="portrait-stage">
             <!-- 前景高清立绘卡 -->
             <view class="portrait-card-wrapper">
               <AvatarImage
                 class="portrait-img" 
-                :src="getAvatarUrl(character.avatar_path || '')"
+                :src="getAvatarUrl(character.avatar_path || '', 'original')"
+                :placeholder-src="character.avatar_path ? getAvatarUrl(character.avatar_path, 'card') : ''"
                 :lazy-load="false"
                 @tap="previewPortrait"
               />
@@ -49,7 +59,25 @@
         <view class="detail-main-column">
         <!-- 角色基本名称与标签区域 -->
         <view class="char-header-section">
-          <text class="archive-eyebrow">CHARACTER FILE</text>
+          <view class="archive-eyebrow-row">
+            <text class="archive-eyebrow">CHARACTER FILE</text>
+            <view class="archive-palette-row" role="group" aria-label="角色专属配色">
+              <view
+                v-for="item in STORY_PALETTES"
+                :key="item.id"
+                class="archive-palette-dot"
+                :class="{ 'is-active': paletteId === item.id }"
+                :style="{ backgroundColor: item.color }"
+                role="button"
+                :aria-label="`使用${item.name}配色`"
+                :aria-pressed="paletteId === item.id"
+                tabindex="0"
+                @tap="selectPalette(item.id)"
+                @keydown.enter.prevent="selectPalette(item.id)"
+                @keydown.space.prevent="selectPalette(item.id)"
+              ></view>
+            </view>
+          </view>
           <text class="char-name">{{ character.name }}</text>
           <CharacterTranslationBar :available="!!translation" :busy="translating" :language="language" :error="translationError" @language="selectLanguage" @translate="translate" />
           <text class="char-summary">
@@ -431,8 +459,10 @@ import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 // 引入重命名分支子组件
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
+import { STORY_PALETTES, useCharacterPalette } from "@/composables/useStoryKeepsakes";
 
 const personaStore = usePersonaStore();
+const chatSettingsStore = useChatSettingsStore();
 
 interface CharacterSessionItem extends SessionSummary {
   lastMessage: string;
@@ -452,6 +482,13 @@ interface MemoryStoryItem {
 
 const characterId = ref<number | null>(null);
 const character = ref<CharacterDetail | null>(null);
+const {
+  paletteId,
+  hasCustomPalette,
+  paletteStyle: characterPaletteStyle,
+  reload: reloadPalette,
+  selectPalette,
+} = useCharacterPalette(() => characterId.value ?? undefined);
 const { translation, language, selectLanguage, translating, error: translationError, readingCard, translate } = useCharacterTranslation(() => character.value);
 const sessions = ref<CharacterSessionItem[]>([]);
 const isNewBranchModalOpen = ref(false);
@@ -546,6 +583,7 @@ onLoad((options) => {
 });
 
 onShow(() => {
+  reloadPalette();
   if (characterId.value !== null) {
     loadCharacterData(characterId.value);
   }
@@ -644,7 +682,8 @@ const isImportSaving = ref(false);
 const portraitLibraryRevision = ref("0");
 const quickUpdateFromCard = () => { isImportOpen.value = true; };
 const onCharxImported = async (id: number, result: CharxImportResult) => {
-  await Promise.all([personaStore.loadCharacters(), loadCharacterData(id)]);
+  personaStore.markCharacterListDirty();
+  await loadCharacterData(id);
   portraitLibraryRevision.value = String(Date.now());
   const prefix = result.card_updated ? "角色设定已同步，" : "";
   uni.showToast({ title: `${prefix}新增 ${result.portraits_added} 张，跳过重复 ${result.duplicates_skipped ?? 0} 张`, icon: "none" });
@@ -655,7 +694,13 @@ const applyImportedCard = async (data: CharacterBase) => {
   try {
     await updateCharacter(characterId.value, data);
     isImportOpen.value = false;
-    await Promise.all([personaStore.loadCharacters(), loadCharacterData(characterId.value)]);
+    personaStore.patchCharacterInList(characterId.value, {
+      name: data.name,
+      avatar_path: data.avatar_path || "",
+      description: data.description,
+      creator: getCardMetadata(data).creator,
+    });
+    await loadCharacterData(characterId.value);
     uni.showToast({ title: "角色设定已更新", icon: "success" });
   } catch (failure) { uni.showModal({ title: "更新未完成", content: failure instanceof Error ? failure.message : "请检查连接后重试。", showCancel: false }); }
   finally { isImportSaving.value = false; }
@@ -690,6 +735,9 @@ const changePortrait = () => {
           };
           await updateCharacter(characterId.value, updatedCharData);
           character.value.avatar_path = uploadRes.avatar_path;
+          personaStore.patchCharacterInList(characterId.value, {
+            avatar_path: uploadRes.avatar_path,
+          });
           uni.showToast({ title: '立绘更换成功', icon: 'success' });
         }
       } catch (e) {

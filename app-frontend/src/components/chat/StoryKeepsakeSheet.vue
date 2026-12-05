@@ -10,7 +10,7 @@
       </view>
       <text class="sheet-subtitle">与{{ characterName || '角色' }}，留下想再读一遍的片段。</text>
       <view class="palette-section">
-        <view class="palette-heading"><text>角色配色</text><text class="palette-hint">同一角色的故事共用</text></view>
+        <view class="palette-heading"><text>角色配色</text><text class="palette-hint">同一角色与档案页共用</text></view>
         <view class="palette-list">
           <button v-for="item in STORY_PALETTES" :key="item.id" class="palette-option"
             :class="{ selected: paletteId === item.id }" :aria-pressed="paletteId === item.id" :aria-label="item.name"
@@ -30,7 +30,18 @@
         </view>
         <view v-else class="keepsake-list">
           <view v-for="(card, index) in cards" :key="card.id" class="keepsake-card">
-            <view class="card-meta"><text>片段 {{ String(cards.length - index).padStart(2, '0') }} · {{ card.speaker }}</text><text>{{ formatDate(card.savedAt) }}</text></view>
+            <text class="card-watermark" aria-hidden="true">”</text>
+            <view class="card-meta">
+              <view class="card-speaker-wrap">
+                <AvatarImage v-if="avatarUrl" class="card-avatar" :src="avatarUrl" />
+                <view v-else class="card-avatar-fallback">
+                  <text class="card-avatar-initial">{{ (card.speaker || characterName || '角').slice(0, 1) }}</text>
+                </view>
+                <text class="card-speaker">{{ card.speaker }}</text>
+                <text class="card-index-pill">NO.{{ String(cards.length - index).padStart(2, '0') }}</text>
+              </view>
+              <text class="card-stamp">{{ formatDate(card.savedAt) || '珍藏' }}</text>
+            </view>
             <input class="card-title" :value="card.title" maxlength="40" aria-label="回忆标题"
               @blur="renameTitle(card.id, $event)" @confirm="renameTitle(card.id, $event)" />
             <text class="card-content" :class="{ expanded: expandedId === card.id }" selectable>{{ card.content }}</text>
@@ -48,9 +59,10 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
+import AvatarImage from "@/components/common/AvatarImage.vue";
 import { STORY_PALETTES } from "@/composables/useStoryKeepsakes";
 import type { StoryKeepsake, StoryPaletteId } from "@/composables/useStoryKeepsakes";
-defineProps<{ cards: StoryKeepsake[]; characterName: string; paletteId: StoryPaletteId }>();
+defineProps<{ cards: StoryKeepsake[]; characterName: string; paletteId: StoryPaletteId; avatarUrl?: string }>();
 const emit = defineEmits<{
   (event: "close"): void;
   (event: "palette", id: StoryPaletteId): void;
@@ -70,8 +82,8 @@ const formatDate = (date: string) => {
 </script>
 
 <style scoped>
-.keepsake-mask { position: fixed; inset: 0; z-index: 210; background: rgba(17, 24, 22, .48); display: flex; align-items: flex-end; justify-content: center; }
-.keepsake-sheet { width: 100%; max-width: 720px; height: 86vh; height: 86dvh; box-sizing: border-box; padding: 36rpx 32rpx calc(env(safe-area-inset-bottom, 0px) + 24rpx); border-radius: 36rpx 36rpx 0 0; background: var(--app-color-background, #f7f9f7); color: var(--app-color-text-primary, #26332e); display: flex; flex-direction: column; overflow: hidden; }
+.keepsake-mask { position: fixed; inset: 0; z-index: 210; background: var(--app-color-mask, rgba(17, 24, 22, .48)); display: flex; align-items: flex-end; justify-content: center; }
+.keepsake-sheet { width: 100%; max-width: 720px; height: 86vh; height: 86dvh; box-sizing: border-box; padding: 36rpx 32rpx calc(env(safe-area-inset-bottom, 0px) + 24rpx); border-radius: 36rpx 36rpx 0 0; background: var(--app-color-background, #f7f9f7); color: var(--app-color-text-primary, #26332e); border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); display: flex; flex-direction: column; overflow: hidden; }
 .sheet-top, .palette-heading, .collection-heading, .card-meta, .card-footer { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; }
 .eyebrow { display: block; font-size: 19rpx; letter-spacing: 3rpx; color: var(--story-readable, var(--story-accent)); font-weight: 600; }
 .sheet-title { display: block; margin-top: 12rpx; font-size: 44rpx; font-weight: 650; letter-spacing: 2rpx; }
@@ -90,13 +102,20 @@ button::after { border: 0; }
 .collection-heading > text:last-child { font-size: 22rpx; color: var(--app-color-text-secondary); font-weight: 400; }
 .keepsake-scroll { flex: 1; min-height: 0; height: 0; }
 .keepsake-list { display: flex; flex-direction: column; gap: 24rpx; padding-bottom: 20rpx; }
-.keepsake-card { position: relative; padding: 28rpx; border: 1px solid var(--app-color-border); border-top: 4rpx solid var(--story-accent); border-radius: 6rpx 6rpx 24rpx 24rpx; background: var(--app-color-surface); }
-.card-meta { font-size: 19rpx; color: var(--app-color-text-secondary); }
-.card-meta > text:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-title { margin: 22rpx 0 18rpx; height: 48rpx; font-size: 31rpx; font-weight: 600; color: var(--app-color-text-primary); }
-.card-content { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; font-size: 27rpx; line-height: 1.85; color: var(--app-color-text-primary); }
+.keepsake-card { position: relative; overflow: hidden; padding: 28rpx; border: 1px solid var(--app-color-border); border-top: 5rpx solid var(--story-accent); border-radius: 8rpx 8rpx 24rpx 24rpx; background: var(--app-color-surface); box-shadow: var(--app-shadow-soft, 0 10rpx 28rpx rgba(45, 72, 62, 0.06)); }
+.card-watermark { position: absolute; right: 20rpx; bottom: 52rpx; font-size: 132rpx; line-height: 1; font-family: Georgia, serif; color: var(--story-accent); opacity: 0.09; pointer-events: none; user-select: none; }
+.card-meta { position: relative; z-index: 1; font-size: 20rpx; color: var(--app-color-text-secondary); }
+.card-speaker-wrap { display: flex; align-items: center; gap: 10rpx; min-width: 0; flex: 1; }
+.card-avatar, .card-avatar-fallback { width: 36rpx; height: 36rpx; border-radius: 50%; flex-shrink: 0; border: 1px solid var(--app-color-border); overflow: hidden; }
+.card-avatar-fallback { display: flex; align-items: center; justify-content: center; background: var(--app-color-primary-soft); }
+.card-avatar-initial { font-size: 18rpx; font-weight: 650; color: var(--story-readable, var(--story-accent)); }
+.card-speaker { color: var(--app-color-text-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-index-pill { flex-shrink: 0; padding: 2rpx 10rpx; border-radius: 999rpx; background: var(--app-color-surface-muted, #f1f5f3); color: var(--app-color-text-secondary); font-size: 18rpx; font-weight: 650; letter-spacing: 0.6rpx; }
+.card-stamp { flex-shrink: 0; padding: 4rpx 12rpx; border-radius: 8rpx; border: 1px dashed var(--story-mist, rgba(112, 174, 155, 0.45)); color: var(--story-readable, var(--story-accent)); font-size: 19rpx; font-weight: 600; letter-spacing: 0.4rpx; }
+.card-title { position: relative; z-index: 1; margin: 20rpx 0 14rpx; height: 48rpx; font-size: 31rpx; font-weight: 650; color: var(--app-color-text-primary); }
+.card-content { position: relative; z-index: 1; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; font-size: 27rpx; line-height: 1.85; color: var(--app-color-text-primary); }
 .card-content.expanded { display: block; }
-.card-footer { border-top: 1px solid var(--app-color-border); margin-top: 24rpx; padding-top: 12rpx; }
+.card-footer { position: relative; z-index: 1; border-top: 1px solid var(--app-color-border); margin-top: 24rpx; padding-top: 12rpx; }
 .card-action { font-size: 22rpx; color: var(--story-readable, var(--story-accent)); min-height: 72rpx; display: flex; align-items: center; }
 .remove-action { color: var(--app-color-text-secondary); min-width: 72rpx; justify-content: flex-end; }
 .empty-keepsakes { text-align: center; padding: 30rpx 12rpx; }

@@ -18,6 +18,9 @@ export interface AppSettings {
   tts_preprocess_model: string;
   tts_thinking_mode: "enabled" | "disabled";
   tts_reasoning_effort: string | null;
+  group_director_model: string;
+  group_director_thinking_mode: "inherit" | "enabled" | "disabled";
+  group_director_reasoning_effort: string | null;
   temperature: number;
   reasoning_mode: boolean;
   context_history_limit: number;
@@ -61,6 +64,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tts_preprocess_model: "",
   tts_thinking_mode: "disabled",
   tts_reasoning_effort: "high",
+  group_director_model: "",
+  group_director_thinking_mode: "inherit",
+  group_director_reasoning_effort: null,
   temperature: 0.7,
   reasoning_mode: false,
   context_history_limit: 15,

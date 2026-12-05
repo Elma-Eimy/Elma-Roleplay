@@ -62,13 +62,23 @@
     </template>
     <template v-else-if="snapshot && !collapsed">
       <view class="state-scene-card">
-        <text class="state-line"><text class="state-line-key">场景：</text>{{ snapshot.state.scene || '未描述' }}</text>
+        <text class="state-scene-kicker">当前场景</text>
+        <text class="state-scene-copy">{{ snapshot.state.scene || '未描述' }}</text>
       </view>
       <view v-for="(actor, name) in snapshot.state.characters || {}" :key="name" class="actor-state">
         <text class="actor-name">{{ name }}</text>
-        <text class="state-line"><text class="state-line-key">姿势：</text>{{ actor.posture || '未描述' }}</text>
-        <text class="state-line"><text class="state-line-key">衣着：</text>{{ actor.clothing || '未描述' }}</text>
-        <text class="state-line"><text class="state-line-key">位置：</text>{{ actor.location || '未描述' }}</text>
+        <view class="actor-field-row">
+          <text class="actor-field-key">姿势</text>
+          <text class="actor-field-val">{{ actor.posture || '未描述' }}</text>
+        </view>
+        <view class="actor-field-row">
+          <text class="actor-field-key">衣着</text>
+          <text class="actor-field-val">{{ actor.clothing || '未描述' }}</text>
+        </view>
+        <view class="actor-field-row">
+          <text class="actor-field-key">位置</text>
+          <text class="actor-field-val">{{ actor.location || '未描述' }}</text>
+        </view>
       </view>
       <text v-if="!Object.keys(snapshot.state.characters || {}).length" class="state-hint">{{ readonlyState ? '暂无人物状态，将随剧情逐步补充。' : '暂无人物状态。可手动填写，或由后续剧情逐步补充。' }}</text>
     </template>
@@ -132,7 +142,8 @@ watch(() => [props.processing, props.timeline], () => {
 .state-chevron {
   width: 26rpx;
   height: 26rpx;
-  opacity: 0.55;
+  opacity: 0.6;
+  filter: var(--app-icon-filter, none);
   transition: transform 0.22s ease;
 }
 
@@ -143,8 +154,8 @@ watch(() => [props.processing, props.timeline], () => {
 .state-sync-pill {
   padding: 2rpx 12rpx;
   border-radius: 999rpx;
-  background: rgba(38, 51, 46, 0.06);
-  color: var(--app-color-text-secondary, #7c8983);
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
   font-size: 20rpx;
   line-height: 1.4;
 }
@@ -172,13 +183,13 @@ watch(() => [props.processing, props.timeline], () => {
 }
 
 .state-btn-soft {
-  background: rgba(112, 174, 155, 0.15);
-  color: #3b7666;
+  background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.15));
+  color: var(--app-color-primary-strong, #427a6a);
 }
 
 .state-btn-ghost {
-  background: #f1f5f2;
-  color: #55635d;
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 .state-btn-danger {
@@ -186,7 +197,7 @@ watch(() => [props.processing, props.timeline], () => {
   padding: 0 18rpx;
   font-size: 22rpx;
   background: rgba(217, 101, 93, 0.1);
-  color: #c6534c;
+  color: var(--app-color-danger, #d9655d);
 }
 
 .state-btn-retry {
@@ -194,11 +205,11 @@ watch(() => [props.processing, props.timeline], () => {
   padding: 0 18rpx;
   font-size: 22rpx;
   background: rgba(217, 101, 93, 0.14);
-  color: #b94646;
+  color: var(--app-color-danger, #d9655d);
 }
 
 .state-btn-primary {
-  background: var(--app-color-primary, #62a390);
+  background: var(--app-color-primary, #70ae9b);
   color: #ffffff;
 }
 
@@ -206,43 +217,77 @@ watch(() => [props.processing, props.timeline], () => {
   display: block;
   font-size: 22rpx;
   line-height: 1.6;
-  color: var(--app-color-text-secondary, #7c8983);
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 .state-label,
 .actor-name {
   display: block;
   font-size: 24rpx;
-  font-weight: 600;
-  color: #2f3b36;
+  font-weight: 650;
+  color: var(--app-color-text-primary, #26332e);
 }
 
 .state-scene-card {
   padding: 14rpx 18rpx;
-  background: var(--app-color-surface-soft, #f3f6f4);
+  background: var(--app-color-surface-muted, #f1f5f3);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  border-left: 5rpx solid var(--app-color-primary, #70ae9b);
   border-radius: 14rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
 }
 
-.state-line {
-  display: block;
+.state-scene-kicker {
+  font-size: 19rpx;
+  font-weight: 650;
+  letter-spacing: 0.8rpx;
+  color: var(--app-color-primary-strong, #427a6a);
+}
+
+.state-scene-copy {
   font-size: 24rpx;
-  line-height: 1.7;
-  color: #3d4b45;
+  line-height: 1.6;
+  color: var(--app-color-text-primary, #26332e);
   overflow-wrap: anywhere;
-}
-
-.state-line-key {
-  color: #6f7e77;
-  font-weight: 500;
 }
 
 .actor-state {
   padding: 16rpx 18rpx;
-  background: var(--app-color-surface-soft, #f3f6f4);
+  background: var(--app-color-surface-muted, #f1f5f3);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 16rpx;
   display: flex;
   flex-direction: column;
-  gap: 8rpx;
+  gap: 10rpx;
+}
+
+.actor-field-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+}
+
+.actor-field-key {
+  flex-shrink: 0;
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  background: var(--app-color-surface, #ffffff);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.actor-field-val {
+  flex: 1;
+  min-width: 0;
+  font-size: 23rpx;
+  line-height: 1.55;
+  color: var(--app-color-text-primary, #26332e);
+  overflow-wrap: anywhere;
 }
 
 textarea,
@@ -251,9 +296,10 @@ input {
   min-width: 0;
   box-sizing: border-box;
   padding: 14rpx 16rpx;
-  border: 2rpx solid var(--app-color-border, #e1e8e2);
+  border: 2rpx solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 12rpx;
   background: var(--app-color-surface, #fff);
+  color: var(--app-color-text-primary, #26332e);
   font-size: 24rpx;
 }
 

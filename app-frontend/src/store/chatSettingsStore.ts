@@ -197,12 +197,21 @@ export const useChatSettingsStore = defineStore("chatSettings", () => {
       return { ...DEFAULT_READING_PREFS };
     }
   };
+  const syncRootThemeClass = (colorTheme: ChatReadingPrefs["colorTheme"]) => {
+    if (typeof document === "undefined" || !document.documentElement?.classList) return;
+    const { classList } = document.documentElement;
+    classList.remove("app-theme-system", "app-theme-light", "app-theme-warm", "app-theme-dark");
+    classList.add(`app-theme-${colorTheme}`);
+  };
   const readingPrefs = ref<ChatReadingPrefs>(readReadingPrefs());
+  syncRootThemeClass(readingPrefs.value.colorTheme);
   watch(
     readingPrefs,
     (value) => {
+      const normalized = normalizeReadingPrefs(value);
+      syncRootThemeClass(normalized.colorTheme);
       try {
-        uni.setStorageSync(READING_STORAGE_KEY, JSON.stringify(normalizeReadingPrefs(value)));
+        uni.setStorageSync(READING_STORAGE_KEY, JSON.stringify(normalized));
       } catch {
         // 存储不可用时保留内存值
       }

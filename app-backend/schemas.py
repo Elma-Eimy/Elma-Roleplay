@@ -227,6 +227,19 @@ class CharacterTranslationRequest(BaseModel):
     card: CharacterCreate
     force: bool = False
 
+class GroupSessionTitleUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    title: str = Field(min_length=1, max_length=50)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("群名称不能为空")
+        return value
+
 class SessionTitleUpdate(BaseModel):
     title: str
 
@@ -286,6 +299,14 @@ class SettingsUpdate(BaseModel):
     tts_preprocess_model: Optional[str] = Field(None, min_length=1, max_length=200)
     tts_thinking_mode: Optional[Literal["enabled", "disabled"]] = None
     tts_reasoning_effort: Optional[str] = None
+    group_director_model: Optional[str] = Field(None, max_length=200)
+    group_director_thinking_mode: Optional[Literal["inherit", "enabled", "disabled"]] = None
+    group_director_reasoning_effort: Optional[str] = Field(None, min_length=1, max_length=30)
+
+    @field_validator("group_director_model")
+    @classmethod
+    def clean_optional_director_model(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("default_chat_model", "memory_model", "tts_preprocess_model", "translation_model")
     @classmethod

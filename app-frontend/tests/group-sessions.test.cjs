@@ -213,3 +213,23 @@ test("single and group Mock creation share the ID space without allowing group b
   assert.equal((await f.api.getGroupSession(group.session_id)).kind, "group");
   await assert.rejects(singles.createSession({ character_id: 1, title: "bad", parent_session_id: group.session_id }), /仅支持单聊/);
 });
+
+test("group rename and cancel operation APIs keep HTTP contract and Mock isolation", async () => {
+  const calls = [];
+  const f = fixture({ request: async (...args) => { calls.push(args); return { session_id: 21, title: "新群名" }; } });
+  await f.api.updateGroupSessionTitle(21, "  新群名  ");
+  await f.api.cancelGroupOperation(21, 88);
+  assert.equal(calls[0][0], "/group-sessions/21/title");
+  assert.equal(calls[0][1].method, "PUT");
+  assert.deepEqual(JSON.parse(calls[0][1].body), { title: "  新群名  " });
+  assert.equal(calls[1][0], "/group-sessions/21/operations/88/cancel");
+  assert.deepEqual(plain(calls[1][1]), { method: "POST" });
+
+  const mock = fixture({ mock: true });
+  const created = await mock.api.createGroupSession(cards());
+  const renamed = await mock.api.updateGroupSessionTitle(created.session_id, "  新的标题  ");
+  assert.equal(renamed.title, "新的标题");
+  assert.equal((await mock.api.getGroupSession(created.session_id)).title, "新的标题");
+  await assert.rejects(mock.api.updateGroupSessionTitle(created.session_id, "   "), /标题需要/);
+  await assert.rejects(mock.api.cancelGroupOperation(created.session_id, 1), /离线模式暂不支持群聊生成/);
+});

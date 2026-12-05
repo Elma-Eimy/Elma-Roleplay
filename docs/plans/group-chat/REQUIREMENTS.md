@@ -94,7 +94,7 @@
 
 | 当前基础 | 群聊设计需解决的问题 |
 | --- | --- |
-| [ORM](../../../app-backend/core/models.py) 的 Session 与 Persona 一对一 | 支持多成员及各自继承起点；不能仅移除唯一约束而忽略调用方 |
+| [ORM](../../../app-backend/core/models/__init__.py) 的 Session 与 Persona 一对一 | 支持多成员及各自继承起点；不能仅移除唯一约束而忽略调用方 |
 | ChatMessage 的 user/assistant 与候选 parent_id | 明确发言成员、轮次、轮内顺序、整轮候选和知情记录 |
 | [回合服务](../../../app-backend/services/conversation/chat_turn_service.py) | 从单次回复扩展为有限多步编排，处理部分成功及失败清理 |
 | [上下文装配](../../../app-backend/services/conversation/context_assembler.py) | 允许看到本轮此前的有效发言，并按成员过滤；保留继承边界 |

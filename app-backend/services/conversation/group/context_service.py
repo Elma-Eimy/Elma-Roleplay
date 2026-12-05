@@ -4,14 +4,16 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 from sqlalchemy import and_, func, text
+from sqlalchemy.orm import selectinload
 
 from services.memory.group_member_insights import member_insights
 from services.memory.group_memory_index import SemanticQuery, unified_memories
 from services.memory.group_memory_recall import recall_inherited_memories
 from core.config import settings
 from core.models import GroupContentItem, GroupContentVisibility, GroupRound, GroupRoundCandidate, SessionPersona
-from .unit_service import _complete_author_visibility
+from .unit_service import _complete_author_visibilities_batch
 from .history_projection import member_history, content_query
+from .context_compression import read_group_context_state
 from . import guards
 from services.conversation.chat_engine import _prepare_generation_kwargs
 from services.conversation.prompting.compiler import build_group_messages
@@ -42,14 +44,17 @@ def _member_state(persona, group, round_, candidate, before_sequence, db):
         # 共同设定可长达 20000 字，是背景文本，不能塞入限长 300 字的 scene。
         state.pop("scene", None)
     affection, mood = initial["affection_score"] or 0, initial["current_mood"]
-    rows = content_query(group.id, round_, candidate, before_sequence, db).join(
+    rows = content_query(session_id=group.id, round_=round_, candidate=candidate, before_sequence=before_sequence, db=db).join(
         GroupContentVisibility, and_(GroupContentVisibility.item_id == GroupContentItem.id,
             GroupContentVisibility.recipient_persona_id == persona.id,
             GroupContentVisibility.decision == "visible")).filter(
-        GroupContentItem.speaker_persona_id == persona.id).order_by(
+        GroupContentItem.speaker_persona_id == persona.id).with_entities(
+        GroupContentItem, GroupRoundCandidate.protocol_version).order_by(
         GroupRound.round_index, GroupContentItem.sequence).all()
-    for item, _ in rows:
-        if db.get(GroupRoundCandidate, item.candidate_id).protocol_version == 2 and not _complete_author_visibility(item, db):
+    v2_items = [item for item, protocol_version in rows if protocol_version == 2]
+    complete_ids = _complete_author_visibilities_batch(v2_items, persona.id, db)
+    for item, protocol_version in rows:
+        if protocol_version == 2 and item.id not in complete_ids:
             continue
         if item.role_state_patch:
             state = merge_state(state, decode_state(item.role_state_patch))
@@ -70,9 +75,13 @@ def _member_memories(persona_id, round_, candidate, rows, requests, basis, db, d
         return []
     if basis:
         passages = [unit["text"] for unit in basis["units"]] if "units" in basis else [basis["content"]]
+        for row in reversed(rows):
+            if row.round_id == round_.id and row.kind == "user":
+                parts = row.visible_passages or (row.content,)
+                passages.extend(parts)
     else:
         passages = [request["content"] for request in requests]
-        for row in rows[-3:]:
+        for row in reversed(rows[-3:]):
             if row.round_id == round_.id:
                 parts = row.visible_passages if row.kind == "user" else tuple(unit.text for unit in row.visible_units)
                 passages.extend(parts or (row.content,))
@@ -123,9 +132,17 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
             raise GroupSessionValidationError("候选缺少用户内容项")
         before = last_sequence + 1
         policy = json.loads(candidate.call_snapshot_json or '{}')
-        limit = min(500, max(1, settings.APP_CONTEXT_HISTORY_LIMIT if history_limit is None else history_limit))
+        base_limit = min(500, max(1, settings.APP_CONTEXT_HISTORY_LIMIT if history_limit is None else history_limit))
+        limit = base_limit
         if policy.get('reply_target'):
-            limit = max(limit, before)
+            limit = min(500, max(limit, base_limit + before - 1 if policy.get('shared_chat') else before))
+        context_summary, uncovered_count = (
+            read_group_context_state(session_id, round_.round_index, db, preserve_recent=True, history_limit=base_limit)
+            if policy.get('shared_chat')
+            else (None, 0)
+        )
+        if context_summary:
+            limit = min(500, max(limit, uncovered_count + before))
         rows = member_history(session_id, persona_id, round_, candidate, before,
             limit, db)
         from .turn_plan import _pending_requests, _current_basis
@@ -138,9 +155,13 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
         if not rows and not requests:
             raise GroupSessionValidationError("没有可见内容，不能生成角色发言")
         state, state_persona = _member_state(persona, group, round_, candidate, before, db)
-        speaker_ids = {row.speaker_persona_id for row in rows if row.speaker_persona_id is not None}
-        names = {member.id: member.character.name for member in db.query(SessionPersona).filter(
-            SessionPersona.id.in_(speaker_ids)).all()}
+        names = {
+            member.id: member.character.name
+            for member in db.query(SessionPersona)
+            .options(selectinload(SessionPersona.character))
+            .filter_by(session_id=session_id)
+            .all()
+        }
         memories = _member_memories(persona.id, round_, candidate, rows, requests, basis, db, distances)
         if isinstance(memories, SemanticQuery):
             return memories
@@ -151,7 +172,7 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
             shared_setting=group.shared_setting, greetings=greetings, current_role_state=state,
             protocol_version=1 if policy.get('shared_chat') else candidate.protocol_version,
             current_round_id=round_.id, turn_requests=requests, response_basis=basis, inherited_memories=memories,
-            insights=member_insights(persona.id, round_, candidate, db))
+            insights=member_insights(persona.id, round_, candidate, db), context_summary=context_summary)
         # 所有 ORM 读取与参数准备在事务内完成，外部调用仅使用序列化快照。
         kwargs = (_prepare_generation_kwargs(persona.character, messages, model=model) if generation_parameters_json is None
                   else {**json.loads(generation_parameters_json), "messages": messages})

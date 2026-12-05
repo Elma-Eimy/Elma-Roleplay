@@ -20,28 +20,82 @@ export interface StoryKeepsake {
   savedAt: string;
 }
 
+const readStorageJson = (key: string): unknown => {
+  try {
+    const raw = uni.getStorageSync(key);
+    return typeof raw === "string" && raw ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+};
+
+export function readSavedCharacterPaletteId(
+  characterId: number | null | undefined,
+  server = getBaseUrl()
+): StoryPaletteId | null {
+  if (!characterId) return null;
+  const saved = readStorageJson(`character_palette_v1:${server}:${characterId}`);
+  return STORY_PALETTES.find(item => item.id === saved)?.id ?? null;
+}
+
+export function buildStoryPaletteStyle(id: StoryPaletteId): Record<string, string> {
+  const palette = STORY_PALETTES.find(item => item.id === id) || STORY_PALETTES[0];
+  return {
+    "--story-accent": palette.color,
+    "--story-soft": palette.soft,
+    "--story-mist": palette.mist,
+  };
+}
+
+export function useCharacterPalette(
+  characterId: () => number | undefined,
+  options: { registerServerChange?: boolean } = {}
+) {
+  const savedPaletteId = ref<StoryPaletteId | null>(null);
+  let endpoint = getBaseUrl();
+  const reload = () => {
+    endpoint = getBaseUrl();
+    savedPaletteId.value = readSavedCharacterPaletteId(characterId(), endpoint);
+  };
+  const resetForServer = () => {
+    savedPaletteId.value = null;
+    endpoint = getBaseUrl();
+  };
+  const selectPalette = (id: StoryPaletteId) => {
+    const cid = characterId();
+    if (!cid || endpoint !== getBaseUrl() || !STORY_PALETTES.some(item => item.id === id)) return;
+    try {
+      uni.setStorageSync(`character_palette_v1:${endpoint}:${cid}`, JSON.stringify(id));
+      savedPaletteId.value = id;
+    } catch {
+      uni.showToast({ title: "配色保存失败，请重试", icon: "none" });
+    }
+  };
+  watch(characterId, reload, { immediate: true, flush: "sync" });
+  if (options.registerServerChange !== false) {
+    const unsubscribe = onServerChange(resetForServer);
+    onScopeDispose(unsubscribe);
+  }
+  const paletteId = computed<StoryPaletteId>(() => savedPaletteId.value ?? "sage");
+  const hasCustomPalette = computed(() => savedPaletteId.value !== null);
+  const paletteStyle = computed(() => buildStoryPaletteStyle(paletteId.value));
+  return { savedPaletteId, paletteId, hasCustomPalette, paletteStyle, reload, resetForServer, selectPalette };
+}
+
 export function useStoryKeepsakes(sessionId: Ref<number | null>, characterId: () => number | undefined) {
   const cards = ref<StoryKeepsake[]>([]);
-  const paletteId = ref<StoryPaletteId>("sage");
   const isOpen = ref(false);
   let endpoint = getBaseUrl();
   const cardKey = () => `story_keepsakes_v1:${endpoint}:${sessionId.value}`;
-  const paletteKey = () => `character_palette_v1:${endpoint}:${characterId()}`;
-  const read = (key: string): unknown => {
-    try {
-      const raw = uni.getStorageSync(key);
-      return typeof raw === "string" && raw ? JSON.parse(raw) : raw;
-    } catch { return null; }
-  };
+  const paletteState = useCharacterPalette(characterId, { registerServerChange: false });
   const reload = () => {
     endpoint = getBaseUrl();
-    const raw = sessionId.value === null ? null : read(cardKey());
+    const raw = sessionId.value === null ? null : readStorageJson(cardKey());
     cards.value = Array.isArray(raw) ? raw.filter((card): card is StoryKeepsake =>
       card && typeof card.id === "string" && Number.isInteger(card.messageId) && card.messageId > 0 &&
       typeof card.title === "string" && typeof card.content === "string" &&
       typeof card.speaker === "string" && typeof card.savedAt === "string") : [];
-    const savedPalette = characterId() ? read(paletteKey()) : null;
-    paletteId.value = STORY_PALETTES.find(item => item.id === savedPalette)?.id || "sage";
+    paletteState.reload();
   };
   const persistCards = (next: StoryKeepsake[]) => {
     if (sessionId.value === null || endpoint !== getBaseUrl()) return false;
@@ -78,26 +132,22 @@ export function useStoryKeepsakes(sessionId: Ref<number | null>, characterId: ()
   const rename = (id: string, title: string) => persistCards(cards.value.map(card =>
     card.id === id ? { ...card, title: title.trim().slice(0, 40) || "值得记住的这一刻" } : card));
   const remove = (id: string) => persistCards(cards.value.filter(card => card.id !== id));
-  const selectPalette = (id: StoryPaletteId) => {
-    if (!characterId() || endpoint !== getBaseUrl() || !STORY_PALETTES.some(item => item.id === id)) return;
-    try {
-      uni.setStorageSync(paletteKey(), JSON.stringify(id));
-      paletteId.value = id;
-    } catch { uni.showToast({ title: "配色保存失败，请重试", icon: "none" }); }
-  };
-  const palette = computed(() => STORY_PALETTES.find(item => item.id === paletteId.value) || STORY_PALETTES[0]);
-  const paletteStyle = computed(() => ({
-    "--story-accent": palette.value.color,
-    "--story-soft": palette.value.soft,
-    "--story-mist": palette.value.mist,
-  }));
   watch([sessionId, characterId], () => { isOpen.value = false; reload(); }, { immediate: true, flush: "sync" });
   const unsubscribe = onServerChange(() => {
     isOpen.value = false;
     cards.value = [];
-    paletteId.value = "sage";
     endpoint = getBaseUrl();
+    paletteState.resetForServer();
   });
   onScopeDispose(unsubscribe);
-  return { cards, paletteId, paletteStyle, isOpen, save, rename, remove, selectPalette };
+  return {
+    cards,
+    paletteId: paletteState.paletteId,
+    paletteStyle: paletteState.paletteStyle,
+    isOpen,
+    save,
+    rename,
+    remove,
+    selectPalette: paletteState.selectPalette,
+  };
 }

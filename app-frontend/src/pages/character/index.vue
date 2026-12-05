@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container app-motion-enter">
+  <view class="page-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`">
     <AppSoftGlow />
     <AppPageHeader
       title="角色画册"
@@ -7,14 +7,22 @@
       subtitle="收藏每一位故事主角"
     />
 
-    <scroll-view scroll-y class="character-scroll" @scrolltolower="loadNextPage">
+    <scroll-view scroll-y class="character-scroll" :lower-threshold="360" @scrolltolower="loadNextPage">
       <view class="gallery-content">
-        <view class="gallery-toolbar">
+        <view v-if="personaStore.characterList.length > 0" class="gallery-toolbar">
           <view class="gallery-toolbar-left">
             <text class="gallery-toolbar-label">你收藏的故事主角</text>
             <text v-if="personaStore.characterList.length > 0" class="gallery-toolbar-count">{{ filteredCharacters.length }}</text>
           </view>
-          <view class="gallery-import-pill" role="button" @tap="goToImport">
+          <view
+            class="gallery-import-pill"
+            role="button"
+            aria-label="导入角色卡"
+            tabindex="0"
+            @tap="goToImport"
+            @keydown.enter.prevent="goToImport"
+            @keydown.space.prevent="goToImport"
+          >
             <text class="gallery-import-pill-text">+ 导入角色卡</text>
           </view>
         </view>
@@ -28,10 +36,43 @@
             placeholder="搜索角色名、作者或简介…"
             placeholder-class="gallery-search-placeholder"
           />
-          <view v-if="searchQuery" class="gallery-search-clear" role="button" aria-label="清空搜索" @tap="searchQuery = ''">
+          <view
+            v-if="searchQuery"
+            class="gallery-search-clear"
+            role="button"
+            aria-label="清空搜索"
+            tabindex="0"
+            @tap="searchQuery = ''"
+            @keydown.enter.prevent="searchQuery = ''"
+            @keydown.space.prevent="searchQuery = ''"
+          >
             <text>×</text>
           </view>
         </view>
+
+        <scroll-view
+          v-if="creatorFilterOptions.length > 0"
+          scroll-x
+          class="creator-filter-scroll"
+          :show-scrollbar="false"
+        >
+          <view class="creator-filter-row">
+            <view
+              v-for="item in creatorFilterOptions"
+              :key="item.value"
+              class="creator-filter-pill"
+              :class="{ 'is-active': activeCreatorFilter === item.value }"
+              role="button"
+              :aria-pressed="activeCreatorFilter === item.value"
+              tabindex="0"
+              @tap="selectedCreator = item.value"
+              @keydown.enter.prevent="selectedCreator = item.value"
+              @keydown.space.prevent="selectedCreator = item.value"
+            >
+              <text class="creator-filter-text">{{ item.label }}</text>
+            </view>
+          </view>
+        </scroll-view>
 
         <view v-if="isInitialLoading" class="gallery-skeleton">
           <view
@@ -43,27 +84,30 @@
 
         <view v-else-if="filteredCharacters.length > 0" class="character-grid">
           <view
-            v-for="(char, index) in filteredCharacters"
+            v-for="char in filteredCharacters"
             :key="char.id"
             class="character-card"
-            :class="getCardTheme(index)"
+            role="button"
+            :aria-label="`查看${char.name || '未命名角色'}的档案`"
+            tabindex="0"
             @tap="goToDetail(char)"
+            @keydown.enter.prevent="goToDetail(char)"
+            @keydown.space.prevent="goToDetail(char)"
             @longpress="onCharacterLongPress(char)"
             @contextmenu.prevent="onCharacterLongPress(char)"
           >
-            <view class="card-background-glow"></view>
             <AvatarImage
               class="character-art"
-              :src="getAvatarUrl(char.avatar_path || '')"
+              :src="getAvatarUrl(char.avatar_path || '', 'card')"
             />
-            <view class="card-theme-wash"></view>
             <view class="card-content-gradient"></view>
 
+            <view class="card-label">
+              <view class="card-label-dot"></view>
+              <text class="card-label-text">{{ char.creator ? `by ${char.creator}` : "角色档案" }}</text>
+            </view>
+
             <view class="card-copy">
-              <view class="card-label">
-                <view class="card-label-dot"></view>
-                <text class="card-label-text">{{ char.creator ? `作者 · ${char.creator}` : "角色档案" }}</text>
-              </view>
               <text class="character-name">{{ char.name || "未命名角色" }}</text>
               <text class="character-description">
                 {{ plainCardText(char.description).slice(0, 120) || "这位角色还没有留下介绍。" }}
@@ -76,12 +120,12 @@
           v-else-if="personaStore.characterList.length > 0"
           eyebrow="画册检索"
           title="没有找到匹配的角色"
-          :description="`未找到与“${searchQuery.trim()}”相关的角色。`"
+          :description="searchQuery.trim() ? `未找到与“${searchQuery.trim()}”相关的角色。` : '当前作者筛选下没有匹配的角色。'"
         >
           <template #actions>
             <view class="empty-actions-stack">
-              <view class="secondary-button" role="button" @tap="searchQuery = ''">
-                <text class="secondary-button-label">清空搜索条件</text>
+              <view class="secondary-button" role="button" @tap="resetGalleryFilters">
+                <text class="secondary-button-label">清空筛选条件</text>
               </view>
             </view>
           </template>
@@ -112,7 +156,7 @@
         </view>
 
         <view
-          v-else-if="!hasMore && personaStore.characterList.length > limit"
+          v-else-if="!personaStore.characterListHasMore && personaStore.characterList.length > CHARACTER_PAGE_SIZE"
           class="pagination-state pagination-end"
         >
           <view class="pagination-line"></view>
@@ -127,7 +171,10 @@
       class="create-fab"
       role="button"
       aria-label="创建角色"
+      tabindex="0"
       @tap="goToCreate"
+      @keydown.enter.prevent="goToCreate"
+      @keydown.space.prevent="goToCreate"
     >
       <image class="create-fab-icon" src="/static/icons/header_plus.svg" mode="aspectFit" />
     </view>
@@ -140,7 +187,8 @@
 import { computed, ref } from "vue";
 import { plainCardText } from "@/utils/characterCard";
 import { onShow } from "@dcloudio/uni-app";
-import { usePersonaStore } from "@/store/personaStore";
+import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import TabBar from "@/components/common/TabBar.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import AppEmptyState from "@/components/common/AppEmptyState.vue";
@@ -151,18 +199,52 @@ import { getAvatarUrl } from "@/api/characters";
 import type { CharacterSummary } from "@/api/characters";
 
 const personaStore = usePersonaStore();
-const limit = 15;
-const offset = ref(0);
-const hasMore = ref(true);
+const chatSettingsStore = useChatSettingsStore();
 const searchQuery = ref("");
-const cardThemes = ["theme-mint", "theme-sky", "theme-warm"];
+const selectedCreator = ref("__all__");
+
+const creatorFilterOptions = computed(() => {
+  const counts = new Map<string, number>();
+  let hasUnnamed = false;
+  for (const char of personaStore.characterList) {
+    const creator = (char.creator || "").trim();
+    if (creator) {
+      counts.set(creator, (counts.get(creator) || 0) + 1);
+    } else {
+      hasUnnamed = true;
+    }
+  }
+  if (counts.size === 0) return [];
+  const topCreators = [...counts.entries()]
+    .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0], "zh-CN"))
+    .slice(0, 8)
+    .map(([creator]) => ({ value: creator, label: creator }));
+  const options = [{ value: "__all__", label: "全部" }, ...topCreators];
+  if (hasUnnamed) options.push({ value: "__unnamed__", label: "未署名" });
+  return options;
+});
+
+const activeCreatorFilter = computed(() =>
+  creatorFilterOptions.value.some((item) => item.value === selectedCreator.value)
+    ? selectedCreator.value
+    : "__all__"
+);
+
+const resetGalleryFilters = () => {
+  searchQuery.value = "";
+  selectedCreator.value = "__all__";
+};
 
 const filteredCharacters = computed(() => {
+  const creatorFilter = activeCreatorFilter.value;
   const keyword = searchQuery.value.trim().toLowerCase();
-  if (!keyword) {
-    return personaStore.characterList;
-  }
   return personaStore.characterList.filter((char) => {
+    const creator = (char.creator || "").trim();
+    if (creatorFilter === "__unnamed__" && creator) return false;
+    if (creatorFilter !== "__all__" && creatorFilter !== "__unnamed__" && creator !== creatorFilter) {
+      return false;
+    }
+    if (!keyword) return true;
     const haystack = [
       char.name || "",
       char.creator || "",
@@ -181,25 +263,15 @@ const isInitialLoading = computed(
 );
 
 const loadNextPage = async () => {
-  if (personaStore.isLoadingCharacters || !hasMore.value) return;
-  const count = await personaStore.loadCharacters(limit, offset.value, offset.value > 0);
-  if (count < limit) {
-    hasMore.value = false;
-  }
-  offset.value += count;
+  await personaStore.loadMoreCharacters(CHARACTER_PAGE_SIZE);
 };
 
 onShow(() => {
   // #ifndef H5
   uni.hideTabBar({ animation: false });
   // #endif
-  offset.value = 0;
-  hasMore.value = true;
-  loadNextPage();
+  void personaStore.ensureCharactersLoaded(CHARACTER_PAGE_SIZE);
 });
-
-const getCardTheme = (index: number) =>
-  cardThemes[index % cardThemes.length];
 
 const goToDetail = (char: CharacterSummary) => {
   uni.navigateTo({
@@ -319,7 +391,10 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 }
 
 .gallery-import-pill {
+  min-height: 64rpx;
   padding: 10rpx 22rpx;
+  display: flex;
+  align-items: center;
   border-radius: 999rpx;
   background-color: rgba(112, 174, 155, 0.14);
   border: 1px solid rgba(112, 174, 155, 0.24);
@@ -329,6 +404,13 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 .gallery-import-pill:active {
   background-color: rgba(112, 174, 155, 0.24);
   transform: scale(0.97);
+}
+
+.gallery-import-pill:focus-visible,
+.create-fab:focus-visible,
+.gallery-search-clear:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
 }
 
 .gallery-import-pill-text {
@@ -341,7 +423,53 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   position: relative;
   display: flex;
   align-items: center;
-  margin-bottom: 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.creator-filter-scroll {
+  width: 100%;
+  margin-bottom: 22rpx;
+  white-space: nowrap;
+}
+
+.creator-filter-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 2rpx 0;
+}
+
+.creator-filter-pill {
+  flex-shrink: 0;
+  min-height: 52rpx;
+  padding: 0 22rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.78));
+  transition: background-color var(--app-motion-fast, 160ms) ease, border-color var(--app-motion-fast, 160ms) ease, transform var(--app-motion-fast, 160ms) ease;
+}
+
+.creator-filter-pill:active {
+  transform: scale(0.96);
+}
+
+.creator-filter-pill.is-active {
+  border-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.creator-filter-text {
+  font-size: 22rpx;
+  font-weight: 560;
+  color: var(--app-color-text-secondary, #64716b);
+}
+
+.creator-filter-pill.is-active .creator-filter-text {
+  color: var(--app-color-primary-strong, #427a6a);
+  font-weight: 660;
 }
 
 .gallery-search-input {
@@ -350,10 +478,10 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   padding: 0 68rpx 0 26rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 22rpx;
-  background-color: rgba(255, 255, 255, 0.86);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.86));
   color: var(--app-color-text-primary, #26332e);
   font-size: 25rpx;
-  box-shadow: 0 6rpx 18rpx rgba(45, 72, 62, 0.04);
+  box-shadow: var(--app-shadow-soft, 0 6rpx 18rpx rgba(45, 72, 62, 0.04));
   box-sizing: border-box;
 }
 
@@ -370,7 +498,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgba(38, 51, 46, 0.07);
+  background-color: var(--app-color-surface-muted, rgba(38, 51, 46, 0.07));
   color: var(--app-color-text-secondary, #64716b);
   font-size: 26rpx;
   line-height: 1;
@@ -384,14 +512,13 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 }
 
 .character-card {
-  --character-glow: rgba(112, 174, 155, 0.22);
   position: relative;
   display: flex;
   height: 438rpx;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.68);
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 34rpx;
-  background-color: var(--app-color-surface, #ffffff);
+  background-color: #1f2e28;
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
   transform: translateZ(0);
   transition:
@@ -399,27 +526,14 @@ const onCharacterLongPress = (char: CharacterSummary) => {
     box-shadow var(--app-motion-fast, 160ms) ease;
 }
 
-.character-card.theme-sky {
-  --character-glow: rgba(139, 184, 220, 0.24);
-}
-
-.character-card.theme-warm {
-  --character-glow: rgba(241, 201, 141, 0.24);
-}
-
 .character-card:active {
-  box-shadow: 0 8rpx 24rpx rgba(45, 72, 62, 0.1);
+  box-shadow: 0 8rpx 24rpx rgba(20, 34, 28, 0.18);
   transform: scale(0.978);
 }
 
-.card-background-glow {
-  position: absolute;
-  top: -90rpx;
-  right: -100rpx;
-  width: 300rpx;
-  height: 300rpx;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--character-glow), transparent 70%);
+.character-card:focus-visible {
+  outline: 4rpx solid rgba(66, 122, 106, 0.36);
+  outline-offset: 4rpx;
 }
 
 .character-art {
@@ -427,14 +541,8 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   inset: 0;
   width: 100%;
   height: 100%;
-  background-color: var(--character-glow);
-}
-
-.card-theme-wash {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 88% 8%, var(--character-glow), transparent 48%);
-  pointer-events: none;
+  background-color: #1f2e28;
+  transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .card-content-gradient {
@@ -442,10 +550,9 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0) 34%,
-    rgba(255, 255, 255, 0.18) 48%,
-    rgba(248, 250, 248, 0.9) 72%,
-    rgba(255, 255, 255, 0.99) 100%
+    rgba(15, 27, 24, 0.04) 36%,
+    rgba(15, 27, 24, 0.46) 68%,
+    rgba(15, 27, 24, 0.90) 100%
   );
   pointer-events: none;
 }
@@ -458,25 +565,28 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   z-index: 2;
   display: flex;
   min-width: 0;
-  padding: 66rpx 24rpx 24rpx;
+  padding: 56rpx 24rpx 24rpx;
   flex-direction: column;
 }
 
 .card-label {
+  position: absolute;
+  top: 18rpx;
+  right: 18rpx;
+  z-index: 2;
   display: inline-flex;
-  align-self: flex-start;
-  max-width: 100%;
+  max-width: calc(100% - 36rpx);
   height: 38rpx;
-  padding: 0 12rpx;
+  padding: 0 14rpx;
   align-items: center;
   gap: 8rpx;
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--app-radius-pill, 999rpx);
-  background-color: rgba(255, 255, 255, 0.76);
-  color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: rgba(15, 27, 24, 0.56);
+  color: #edf5f1;
   font-size: 19rpx;
-  font-weight: 650;
-  backdrop-filter: blur(12px);
+  font-weight: 600;
+  backdrop-filter: blur(10px);
 }
 
 .card-label-text {
@@ -489,17 +599,17 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   width: 8rpx;
   height: 8rpx;
   border-radius: 50%;
-  background-color: var(--character-glow);
-  box-shadow: 0 0 0 5rpx var(--character-glow);
+  flex-shrink: 0;
+  background-color: #9ad1bf;
 }
 
 .character-name {
-  margin-top: 12rpx;
   overflow: hidden;
-  color: var(--app-color-text-primary, #26332e);
+  color: #ffffff;
   font-size: 31rpx;
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: -0.3rpx;
+  text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -509,7 +619,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   min-height: 62rpx;
   margin-top: 6rpx;
   overflow: hidden;
-  color: var(--app-color-text-secondary, #7c8983);
+  color: rgba(231, 239, 233, 0.84);
   font-size: 22rpx;
   line-height: 1.42;
   -webkit-box-orient: vertical;
@@ -527,7 +637,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   height: 96rpx;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--app-color-border-strong, rgba(255, 255, 255, 0.35));
   border-radius: 50%;
   background-color: var(--app-color-primary, #70ae9b);
   box-shadow: 0 18rpx 38rpx rgba(79, 142, 124, 0.3);
@@ -576,9 +686,9 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   border-radius: 34rpx;
   background: linear-gradient(
     105deg,
-    rgba(255, 255, 255, 0.56) 12%,
-    rgba(255, 255, 255, 0.98) 34%,
-    rgba(255, 255, 255, 0.56) 58%
+    var(--app-color-skeleton-base, rgba(255, 255, 255, 0.56)) 12%,
+    var(--app-color-skeleton-shine, rgba(255, 255, 255, 0.98)) 34%,
+    var(--app-color-skeleton-base, rgba(255, 255, 255, 0.56)) 58%
   );
   background-size: 220% 100%;
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
@@ -633,6 +743,10 @@ const onCharacterLongPress = (char: CharacterSummary) => {
     transform: translateY(-4px);
     box-shadow: 0 18px 38px rgba(45, 72, 62, 0.12);
   }
+
+  .character-card:hover .character-art {
+    transform: scale(1.035);
+  }
 }
 
 @media screen and (min-width: 720px) {
@@ -665,6 +779,8 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 
 @media (prefers-reduced-motion: reduce) {
   .character-card,
+  .character-art,
+  .creator-filter-pill,
   .gallery-import-pill,
   .create-fab {
     transition: none;

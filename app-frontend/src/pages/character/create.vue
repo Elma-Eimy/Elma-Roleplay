@@ -1,5 +1,5 @@
 <template>
-  <view class="create-container app-motion-enter">
+  <view class="create-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`">
     <!-- 头部区域 -->
     <view class="header">
       <view class="back-btn" @tap="goBack">
@@ -43,7 +43,7 @@
           <view class="avatar-section" @tap="chooseAvatar">
             <AvatarImage
               v-if="avatarPreview"
-              :src="getAvatarUrl(avatarPreview)"
+              :src="getAvatarUrl(avatarPreview, 'card')"
               class="avatar-upload has-image"
               :lazy-load="false"
             />
@@ -192,12 +192,14 @@ import { uploadAvatar, createCharacter, updateCharacter, getAvatarUrl, getCharac
 import type { CharacterBase } from "@/api/characters";
 import { createSession } from "@/api/sessions";
 import { usePersonaStore } from "@/store/personaStore";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import CharacterImportSheet from "@/components/character/CharacterImportSheet.vue";
 import CharacterGreetings from "@/components/character/CharacterGreetings.vue";
 import NewSessionModal from "@/components/common/NewSessionModal.vue";
-import { getCardGreetings, getEmbeddedEntries, cardImportError } from "@/utils/characterCard";
+import { getCardGreetings, getCardMetadata, getEmbeddedEntries, cardImportError } from "@/utils/characterCard";
 const personaStore = usePersonaStore();
+const chatSettingsStore = useChatSettingsStore();
 type AdvancedSectionKey = "identity" | "dialogue" | "system" | "openings";
 
 const advancedSections = ref<Record<AdvancedSectionKey, boolean>>({
@@ -357,7 +359,7 @@ const chooseAvatar = () => {
 
 const importCharacterCard = () => { isImportOpen.value = true; };
 const onCharxImported = async (id: number, result: CharxImportResult) => {
-  await personaStore.loadCharacters();
+  personaStore.markCharacterListDirty();
   uni.redirectTo({ url: `/pages/character/detail?id=${id}`, success: () => {
     uni.showToast({ title: `${result.created ? "角色已创建" : "图片已补充"}，新增 ${result.portraits_added} 张立绘，跳过重复 ${result.duplicates_skipped ?? 0} 张`, icon: "none" });
   } });
@@ -371,7 +373,12 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
     const characterData = { ...form.value, avatar_path: avatarPreview.value };
     if (isEditMode.value && editingCharId.value !== null) {
       await updateCharacter(editingCharId.value, characterData);
-      await personaStore.loadCharacters();
+      personaStore.patchCharacterInList(editingCharId.value, {
+        name: characterData.name,
+        avatar_path: characterData.avatar_path || "",
+        description: characterData.description,
+        creator: getCardMetadata(characterData).creator,
+      });
       uni.hideLoading();
       uni.navigateBack();
     } else {
@@ -385,7 +392,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
         }
         id = response.character_id; savedNewCharacterId.value = id;
       } else await updateCharacter(id, characterData);
-      await personaStore.loadCharacters();
+      personaStore.markCharacterListDirty();
       if (story) {
         const session = await createSession({ character_id: id, title: story.title, greeting_index: story.greeting_index === null ? undefined : story.greeting_index });
         uni.redirectTo({ url: `/pages/chat/chat?sessionId=${session.session_id}` });
@@ -419,7 +426,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
   padding-right: 36rpx;
   box-sizing: border-box;
   border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-  background-color: rgba(247, 249, 247, 0.82);
+  background-color: var(--app-color-surface-translucent, rgba(247, 249, 247, 0.82));
   backdrop-filter: blur(18px);
   z-index: 20;
 }
@@ -431,13 +438,13 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 6rpx 18rpx rgba(45, 72, 62, 0.07);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.72));
+  border: 1px solid var(--app-color-border, rgba(255, 255, 255, 0.8));
+  box-shadow: var(--app-shadow-soft, 0 6rpx 18rpx rgba(45, 72, 62, 0.07));
 }
 
 .back-btn:active {
-  background-color: #ffffff;
+  background-color: var(--app-color-surface, #ffffff);
   transform: scale(0.95);
 }
 
@@ -459,6 +466,9 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 }
 
 .form-content {
+  width: 100%;
+  max-width: 840px;
+  margin: 0 auto;
   padding: 38rpx var(--app-page-gutter, 36rpx) 240rpx;
   display: flex;
   flex-direction: column;
@@ -497,7 +507,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 .import-section {
   display: flex;
   align-items: center;
-  background-color: rgba(255, 255, 255, 0.48);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.48));
   border: 1px dashed rgba(112, 174, 155, 0.42);
   border-radius: var(--app-radius-md, 24rpx);
   padding: 22rpx 24rpx;
@@ -506,7 +516,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 }
 
 .import-section:active {
-  background-color: rgba(255, 255, 255, 0.78);
+  background-color: var(--app-color-surface, rgba(255, 255, 255, 0.78));
   transform: scale(0.985);
 }
 
@@ -549,9 +559,9 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 /* ===== 基础信息卡与头像区域 ===== */
 .form-card {
   padding: 30rpx;
-  border: 1px solid rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--app-color-border, rgba(255, 255, 255, 0.82));
   border-radius: var(--app-radius-lg, 36rpx);
-  background-color: rgba(255, 255, 255, 0.74);
+  background-color: var(--app-color-surface, rgba(255, 255, 255, 0.74));
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
 }
 
@@ -619,13 +629,13 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
   height: 116rpx;
   flex-shrink: 0;
   border-radius: 32rpx;
-  background-color: rgba(255, 255, 255, 0.7);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.7));
   border: 1px dashed rgba(112, 174, 155, 0.38);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  box-shadow: 0 10rpx 24rpx rgba(45, 72, 62, 0.08);
+  box-shadow: var(--app-shadow-soft, 0 10rpx 24rpx rgba(45, 72, 62, 0.08));
 }
 
 .avatar-upload.has-image {
@@ -669,7 +679,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 }
 
 .input, .textarea, .textarea-small {
-  background-color: rgba(247, 249, 247, 0.78);
+  background-color: var(--app-color-surface-muted, rgba(247, 249, 247, 0.78));
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 18rpx;
   padding: 20rpx 24rpx;
@@ -681,7 +691,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 
 .input:focus, .textarea:focus, .textarea-small:focus {
   border-color: var(--app-color-primary, #70ae9b);
-  background-color: #ffffff;
+  background-color: var(--app-color-surface, #ffffff);
   box-shadow: 0 0 0 5rpx rgba(112, 174, 155, 0.08);
 }
 
@@ -718,7 +728,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
   overflow: hidden;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: var(--app-radius-md, 24rpx);
-  background-color: rgba(255, 255, 255, 0.54);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.54));
 }
 
 .advanced-toggle {
@@ -789,16 +799,16 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
   width: 100%;
   box-sizing: border-box;
   padding: 20rpx var(--app-page-gutter, 36rpx) calc(env(safe-area-inset-bottom, 0px) + 24rpx);
-  background-color: rgba(247, 249, 247, 0.88);
+  background-color: var(--app-color-surface-translucent, rgba(247, 249, 247, 0.88));
   backdrop-filter: blur(20px);
   border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-  box-shadow: 0 -12rpx 34rpx rgba(45, 72, 62, 0.06);
+  box-shadow: var(--app-shadow-soft, 0 -12rpx 34rpx rgba(45, 72, 62, 0.06));
   z-index: 30;
 }
 
 .save-btn {
   height: 88rpx;
-  background-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-strong, #427a6a);
   border-radius: 44rpx;
   display: flex;
   align-items: center;
@@ -807,7 +817,7 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 }
 
 .save-btn:active {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: #386556;
   transform: scale(0.975);
 }
 
@@ -830,14 +840,17 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 .back-icon {
   width: 44rpx;
   height: 44rpx;
+  filter: var(--app-icon-filter, none);
 }
 .upload-icon {
   width: 48rpx;
   height: 48rpx;
+  filter: var(--app-icon-filter, none);
 }
 .advanced-icon {
   width: 32rpx;
   height: 32rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 /* Fallback Unicode Icon Styles */
@@ -859,16 +872,26 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
 </style>
 
 <style scoped>
-.import-result { display: flex; flex-direction: column; gap: 10rpx; padding: 24rpx; margin-bottom: 24rpx; border-radius: 20rpx; background: #edf6f0; color: #4f7560; font-size: 25rpx; }
-.import-result text:last-child { font-size: 22rpx; color: #7c8983; }
+.import-result { display: flex; flex-direction: column; gap: 10rpx; padding: 24rpx; margin-bottom: 24rpx; border-radius: 20rpx; background: var(--app-color-primary-soft, #edf6f0); color: var(--app-color-primary-strong, #4f7560); font-size: 25rpx; }
+.import-result text:last-child { font-size: 22rpx; color: var(--app-color-text-secondary, #7c8983); }
 .footer { display: flex; gap: 18rpx; }
 .save-btn { margin: 0; flex: 1; padding: 0 20rpx; }
-.library-save { margin: 0; padding: 0 24rpx; font-size: 25rpx; color: #4f8e7c; background: #eef4ef; border-radius: 20rpx; display: flex; align-items: center; }
+.library-save { margin: 0; padding: 0 24rpx; font-size: 25rpx; color: var(--app-color-primary-strong, #4f8e7c); background: var(--app-color-primary-soft, #eef4ef); border-radius: 20rpx; display: flex; align-items: center; }
 .save-btn[disabled] { opacity: .45; }
 .greeting-editor { margin-top: 28rpx; }
 .greeting-textarea, .notes-textarea { height: 360rpx; overflow-y: auto; }
 .greeting-actions { display: flex; flex-wrap: wrap; gap: 16rpx; margin: 20rpx 0; }
 .greeting-actions button { margin: 0; font-size: 23rpx; color: #4f8e7c; }
+@media screen and (min-width: 900px) {
+  .footer {
+    left: 50%;
+    width: 840px;
+    transform: translateX(-50%);
+    border-right: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+    border-left: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+    border-radius: 24px 24px 0 0;
+  }
+}
 </style>
 
 <style scoped>

@@ -130,6 +130,21 @@ export async function deleteGroupSession(sessionId: number): Promise<DeleteGroup
   return { deleted_session_id: sessionId, members_deleted: group.members.length, local_memories_deleted: 0 };
 }
 
+export async function updateGroupSessionTitle(sessionId: number, title: string): Promise<{ session_id: number; title: string; updated_at: string }> {
+  const cleanTitle = title.trim();
+  if (!cleanTitle || cleanTitle.length > 50) {
+    throw new Error("标题需要 1–50 字");
+  }
+  const db = getMockDB();
+  const group = requireGroup(db, sessionId);
+  const updatedAt = new Date().toISOString();
+  const next = (db.groupSessions ?? []).map(item =>
+    item.session_id === sessionId ? { ...item, title: cleanTitle, updated_at: updatedAt } : item
+  );
+  setMockDB({ ...db, groupSessions: next });
+  return { session_id: group.session_id, title: cleanTitle, updated_at: updatedAt };
+}
+
 export async function getGroupRounds(sessionId: number, limit = 20, offset = 0): Promise<GetGroupRoundsResponse> {
   const db = getMockDB();
   requireGroup(db, sessionId);

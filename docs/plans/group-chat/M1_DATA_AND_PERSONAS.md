@@ -16,7 +16,7 @@ M1 提供群聊创建、列表、详情和完整删除，建立固定成员、�
 
 | 入口 | 核对结果 | 设计影响 |
 | --- | --- | --- |
-| [ORM](../../../app-backend/core/models.py) | Session.persona 是标量，Persona.session_id 唯一，角色删除级联 Persona | 支持多人格后必须阻止旧入口随机取首成员 |
+| [ORM](../../../app-backend/core/models/__init__.py) | Session.persona 是标量，Persona.session_id 唯一，角色删除级联 Persona | 支持多人格后必须阻止旧入口随机取首成员 |
 | [会话服务](../../../app-backend/services/conversation/session_service.py) | 列表连接 Persona 后分页；删除仅收集一个 Persona；分支复制父状态并建立继承链 | 群聊不能直接复用列表、删除和分支创建 |
 | [人格继承](../../../app-backend/services/memory/persona_lineage.py) | 祖先边界来自子 Session.fork_message_id | 一个会话级边界无法表示多个成员的独立来源 |
 | [记忆视图](../../../app-backend/services/memory/memory_visibility.py) | 读取当前卡片、来源边界、整理快照和替代关系；允许真正无来源卡继承 | 消息上界不能冻结原卡编辑和后续无来源卡新增 |

@@ -157,6 +157,8 @@ send/regenerate/resume 返回 202，select/discard 返回 200，结构为 `{oper
 
 ## 请求与候选查询
 
+`POST /group-sessions/{session_id}/operations/{operation_id}/cancel` 请求安全取消仍在排队或运行中的群聊生成任务（无请求体）。若任务仍在运行则触发取消、等待检查点收敛为 `failed`（`error_code: "cancelled"`）并保留已保存的发言前缀；若已结束则幂等返回 `200 OK`、最新状态与 `cancel_requested: false`。运行权不可用返回 503，群聊或操作不存在返回 404，单聊 ID 返回 409。
+
 `GET /group-sessions/{session_id}/requests/{client_request_id}` 返回回执的 operation_id、request_id、kind、status、revision、round_id、candidate_id、call_count、call_limit、created_at、started_at、deadline_at、finished_at、error_code，以及 accepted、round、candidate、current、can_generate。revision 属于本次操作，candidate.revision 属于候选，current.group_revision 属于会话。查询不会派发模型、增加额度或延长期限。未找到请求返回 404，可能仍在接受事务中；撤回后仍能查询原回执。
 
 `GET /group-sessions/{session_id}/rounds/{round_id}/candidates?limit=20&offset=0` 按 version 倒序分页（limit 1–100，offset 非负），返回 `{round, candidates, current, can_generate, total, limit, offset, has_more}`。round 包含 round_id、round_index、user_content、selected_candidate_id、confirmed、discarded_at、created_at。候选元数据包含 candidate_id、version、revision、status、checkpoint、protocol_version、selected、finish_reason、error_code、can_select、can_resume。
@@ -198,7 +200,16 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
 
 旧候选缺少立绘快照时使用不可变入群资料中的 portrait_base，不读取后来修改的起步选择。素材删除或归属不符时回退头像，不删除候选或改写原快照。轮次列表新增 portraits 数组，候选 state_preview.members 每项新增 portrait 对象，形状均与上述成员项相同；未升级服务器缺少这些字段时前端沿用头像。资源上传和管理继续使用角色立绘接口，Mock 明确拒绝群聊立绘查询和修改。
 
-## 删除与错误
+## 重命名、删除与错误
+
+`PUT /group-sessions/{session_id}/title` 修改群聊标题（1–50 字，去首尾空白，拒绝未知字段），返回 `{session_id, title, updated_at}`；活动任务执行期间返回 409。
+
+<!-- request-example: PUT /group-sessions/{session_id}/title -->
+```json
+{
+  "title": "雪夜边境酒馆"
+}
+```
 
 `POST /group-sessions/{session_id}/delete` 删除整个群聊，使用 POST 兼容移动端代理。无需 JSON 请求体，返回：
 

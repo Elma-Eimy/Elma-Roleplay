@@ -154,7 +154,13 @@ class Settings:
             updates["chat_thinking_mode"] = alias
         changed = False
         for field, value in updates.items():
-            if value is None and field not in ("reasoning_effort", "memory_reasoning_effort", "tts_reasoning_effort", "translation_reasoning_effort"):
+            if value is None and field not in (
+                "reasoning_effort",
+                "memory_reasoning_effort",
+                "tts_reasoning_effort",
+                "translation_reasoning_effort",
+                "group_director_reasoning_effort",
+            ):
                 continue
             for namespace, fields in CONFIG_SCHEMA.items():
                 meta = fields.get(field)

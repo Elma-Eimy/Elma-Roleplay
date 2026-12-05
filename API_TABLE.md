@@ -18,13 +18,14 @@
 
 * **Base URL**: `http://127.0.0.1:8000`
 * **Content-Type**: `application/json` (except file uploads)
-* **Authentication**: Business API endpoints require the `X-API-Key` header when `ACCESS_API_KEY` is configured in `.env`. Public avatar files under `/assets/avatars/` are exempt; the built-in `/docs`, `/redoc`, and `/openapi.json` pages are also currently public.
+* **Authentication**: Business API endpoints require the `X-API-Key` header when `ACCESS_API_KEY` is configured in `.env`. Public avatar files under `/assets/avatars/` and `/assets/avatar-thumbs/` are exempt; the built-in `/docs`, `/redoc`, and `/openapi.json` pages are also currently public.
   - Header: `X-API-Key: <your-secret>`
   - If `ACCESS_API_KEY` is empty (local dev), the header can be omitted.
   - Missing or wrong key returns `403 Forbidden`.
 * **CORS**: Enabled for `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS` methods and all headers.
 * **Static Assets & Audio**: 
   - Uploaded avatars: `http://127.0.0.1:8000/assets/avatars/{filename}`
+  - On-demand WebP thumbnails (`sm` / `card`): `http://127.0.0.1:8000/assets/avatar-thumbs/{preset}/{filename}` (public, no API key required)
   - Synthesized speech: `http://127.0.0.1:8000/audio/{filename}` (requires the authentication header; see [audio recovery limitations](docs/api/GENERAL.md#get-audiofilename))
   - Static asset URLs must be public or short-lived signed URLs. Clients must never put the long-lived API key in URL query parameters.
 
@@ -39,6 +40,7 @@
 | :--- | :--- | :--- |
 | **GET** | `/` | Service health status check |
 | **POST** | `/upload/avatar` | Upload raw avatar image |
+| **GET** | `/assets/avatar-thumbs/{preset}/{filename}` | Generate and serve cached WebP avatar thumbnail (`sm` / `card`) |
 | **GET** | `/utils/settings` | Retrieve active customizable dialogue and retrieval settings |
 | **PUT** | `/utils/settings` | Update customizable dialogue and retrieval settings (instant & persistent) |
 | **POST** | `/utils/tts` | Synthesize speech from text (returns audio URL) |
@@ -88,8 +90,10 @@
 | **POST** | `/group-sessions/{session_id}/rounds/{round_id}/select-candidate` | 选择最新未确认轮次的成功候选 |
 | **POST** | `/group-sessions/{session_id}/rounds/{round_id}/discard` | 撤回最新未确认轮次并保留请求回执 |
 | **GET** | `/group-sessions/{session_id}/requests/{client_request_id}` | 查询接受结果、执行终态与当前选择，不派发模型 |
+| **POST** | `/group-sessions/{session_id}/operations/{operation_id}/cancel` | 请求取消运行中的群聊生成任务并保留已保存前缀 |
 | **GET** | `/group-sessions/{session_id}/rounds/{round_id}/candidates` | 分页读取同轮候选元数据与可用操作 |
 | **GET** | `/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}` | 读取指定候选前缀、成员状态及冻结范围内的个人认识 |
+| **PUT** | `/group-sessions/{session_id}/title` | 修改群聊标题（1–50 字） |
 | **POST** | `/group-sessions/{session_id}/delete` | 删除整个群聊并登记资源清理 |
 
 ### 会话、消息与记忆 API

@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container" :class="{ 'is-android': isAndroid }">
+  <view class="page-container" :class="[`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`, { 'is-android': isAndroid }]">
     <!-- 导航栏 -->
     <view class="nav-bar">
       <view class="back-btn" @tap="goBack">
@@ -177,8 +177,10 @@ import { ref, computed } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { getLorebook, updateLorebook } from "@/api/lorebooks";
 import type { LorebookDetail, LorebookEntry } from "@/api/lorebooks";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import LorebookEntryModal from "./LorebookEntryModal.vue";
 
+const chatSettingsStore = useChatSettingsStore();
 const lorebookId = ref<number | null>(null);
 const lorebook = ref<LorebookDetail | null>(null);
 const showAdvanced = ref(false);

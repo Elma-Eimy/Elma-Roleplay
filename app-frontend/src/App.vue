@@ -50,11 +50,13 @@ page {
   --app-color-surface: #ffffff;
   --app-color-surface-soft: rgba(255, 255, 255, 0.78);
   --app-color-surface-translucent: rgba(255, 255, 255, 0.88);
+  --app-color-surface-muted: #f1f5f3;
+  --app-color-surface-elevated: rgba(255, 255, 255, 0.92);
   --app-color-text-primary: #26332e;
   --app-color-text-secondary: #64716b;
-  --app-color-text-muted: #89958f;
+  --app-color-text-muted: #68766f;
   --app-color-primary: #70ae9b;
-  --app-color-primary-strong: #4f8e7c;
+  --app-color-primary-strong: #427a6a;
   --app-color-primary-soft: rgba(112, 174, 155, 0.14);
   --app-color-secondary: #8bb8dc;
   --app-color-warm: #f1c98d;
@@ -70,6 +72,12 @@ page {
   --app-color-bubble-user-border: rgba(112, 174, 155, 0.16);
   --app-color-thought-bg: rgba(247, 249, 247, 0.72);
   --app-color-thought-expanded-bg: rgba(238, 246, 241, 0.82);
+  --app-color-skeleton-base: rgba(255, 255, 255, 0.56);
+  --app-color-skeleton-shine: rgba(255, 255, 255, 0.96);
+  --app-glow-primary: rgba(112, 174, 155, 0.14);
+  --app-glow-secondary: rgba(139, 184, 220, 0.13);
+  --app-glow-warm: rgba(241, 201, 141, 0.12);
+  --app-icon-filter: none;
 
   --app-font-size-caption: 22rpx;
   --app-font-size-body-sm: 24rpx;
@@ -205,6 +213,118 @@ page {
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+
+/* ===== 全站暖羊皮护眼色调 ===== */
+.app-theme-warm,
+html.app-theme-warm,
+html.app-theme-warm body,
+html.app-theme-warm #app {
+  --app-color-background: #f5efe4;
+  --app-color-surface: #fbf7ef;
+  --app-color-surface-soft: rgba(251, 247, 239, 0.84);
+  --app-color-surface-translucent: rgba(251, 247, 239, 0.92);
+  --app-color-surface-muted: #ece4d5;
+  --app-color-surface-elevated: rgba(251, 247, 239, 0.94);
+  --app-color-text-primary: #332a22;
+  --app-color-text-secondary: #6f6255;
+  --app-color-text-muted: #8a7b6c;
+  --app-color-primary: #96724c;
+  --app-color-primary-strong: #6d4e2e;
+  --app-color-primary-soft: rgba(150, 114, 76, 0.14);
+  --app-color-border: rgba(51, 42, 34, 0.09);
+  --app-color-border-strong: rgba(51, 42, 34, 0.16);
+  --app-color-bubble-ai: rgba(252, 248, 240, 0.86);
+  --app-color-bubble-ai-border: rgba(122, 98, 72, 0.12);
+  --app-color-bubble-user: rgba(235, 224, 206, 0.92);
+  --app-color-bubble-user-border: rgba(150, 114, 76, 0.22);
+  --app-color-thought-bg: rgba(242, 234, 220, 0.78);
+  --app-color-thought-expanded-bg: rgba(238, 228, 211, 0.88);
+  --app-color-skeleton-base: rgba(236, 228, 213, 0.72);
+  --app-color-skeleton-shine: rgba(251, 247, 239, 0.96);
+  --app-shadow-soft: 0 12rpx 36rpx rgba(78, 59, 38, 0.08);
+  --app-shadow-raised: 0 20rpx 52rpx rgba(78, 59, 38, 0.13);
+  --app-glow-primary: rgba(182, 138, 88, 0.16);
+  --app-glow-secondary: rgba(214, 172, 114, 0.14);
+  --app-glow-warm: rgba(236, 198, 134, 0.16);
+  --app-icon-filter: sepia(0.28) brightness(0.88);
+  background-color: #f5efe4;
+  color: #332a22;
+}
+
+/* ===== 全站夜间深松林色调（支持手动切换与跟随系统） ===== */
+.app-theme-dark,
+html.app-theme-dark,
+html.app-theme-dark body,
+html.app-theme-dark #app {
+  --app-color-background: #141c19;
+  --app-color-surface: #1c2723;
+  --app-color-surface-soft: rgba(28, 39, 35, 0.84);
+  --app-color-surface-translucent: rgba(28, 39, 35, 0.92);
+  --app-color-surface-muted: #22302b;
+  --app-color-surface-elevated: rgba(28, 39, 35, 0.94);
+  --app-color-text-primary: #e7efe9;
+  --app-color-text-secondary: #a8b8b0;
+  --app-color-text-muted: #788881;
+  --app-color-primary: #70ae9b;
+  --app-color-primary-strong: #9ad1bf;
+  --app-color-primary-soft: rgba(112, 174, 155, 0.18);
+  --app-color-border: rgba(255, 255, 255, 0.09);
+  --app-color-border-strong: rgba(255, 255, 255, 0.16);
+  --app-color-bubble-ai: rgba(28, 39, 35, 0.9);
+  --app-color-bubble-ai-border: rgba(255, 255, 255, 0.08);
+  --app-color-bubble-user: rgba(45, 79, 67, 0.88);
+  --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
+  --app-color-thought-bg: rgba(22, 31, 28, 0.85);
+  --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
+  --app-color-skeleton-base: rgba(28, 39, 35, 0.72);
+  --app-color-skeleton-shine: rgba(43, 60, 54, 0.94);
+  --app-shadow-soft: 0 12rpx 36rpx rgba(0, 0, 0, 0.28);
+  --app-shadow-raised: 0 20rpx 52rpx rgba(0, 0, 0, 0.42);
+  --app-glow-primary: rgba(112, 174, 155, 0.16);
+  --app-glow-secondary: rgba(94, 138, 152, 0.12);
+  --app-glow-warm: rgba(176, 144, 102, 0.08);
+  --app-icon-filter: brightness(0) invert(0.88);
+  background-color: #141c19;
+  color: #e7efe9;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-theme-system,
+  html.app-theme-system,
+  html.app-theme-system body,
+  html.app-theme-system #app {
+    --app-color-background: #141c19;
+    --app-color-surface: #1c2723;
+    --app-color-surface-soft: rgba(28, 39, 35, 0.84);
+    --app-color-surface-translucent: rgba(28, 39, 35, 0.92);
+    --app-color-surface-muted: #22302b;
+    --app-color-surface-elevated: rgba(28, 39, 35, 0.94);
+    --app-color-text-primary: #e7efe9;
+    --app-color-text-secondary: #a8b8b0;
+    --app-color-text-muted: #788881;
+    --app-color-primary: #70ae9b;
+    --app-color-primary-strong: #9ad1bf;
+    --app-color-primary-soft: rgba(112, 174, 155, 0.18);
+    --app-color-border: rgba(255, 255, 255, 0.09);
+    --app-color-border-strong: rgba(255, 255, 255, 0.16);
+    --app-color-bubble-ai: rgba(28, 39, 35, 0.9);
+    --app-color-bubble-ai-border: rgba(255, 255, 255, 0.08);
+    --app-color-bubble-user: rgba(45, 79, 67, 0.88);
+    --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
+    --app-color-thought-bg: rgba(22, 31, 28, 0.85);
+    --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
+    --app-color-skeleton-base: rgba(28, 39, 35, 0.72);
+    --app-color-skeleton-shine: rgba(43, 60, 54, 0.94);
+    --app-shadow-soft: 0 12rpx 36rpx rgba(0, 0, 0, 0.28);
+    --app-shadow-raised: 0 20rpx 52rpx rgba(0, 0, 0, 0.42);
+    --app-glow-primary: rgba(112, 174, 155, 0.16);
+    --app-glow-secondary: rgba(94, 138, 152, 0.12);
+    --app-glow-warm: rgba(176, 144, 102, 0.08);
+    --app-icon-filter: brightness(0) invert(0.88);
+    background-color: #141c19;
+    color: #e7efe9;
   }
 }
 </style>

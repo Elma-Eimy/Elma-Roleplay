@@ -125,13 +125,15 @@ test("discarding a failed message only removes local unsent user messages", t =>
 
 test("reading preferences normalize invalid values and persist across story resets", () => {
   const plain = value => JSON.parse(JSON.stringify(value));
-  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "lg", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" })),
-    { fontScale: "lg", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
-  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "huge", lineSpacing: null, bubbleStyle: 123, colorTheme: "neon" })),
+  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" })),
+    { fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" })),
+    { fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" });
+  assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "huge", fontFamily: "mono", lineSpacing: null, bubbleStyle: 123, colorTheme: "neon" })),
     plain(display.DEFAULT_READING_PREFS));
 
   setActivePinia(createPinia());
-  const storage = new Map([["chat_reading_prefs_v1", JSON.stringify({ fontScale: "xl", bubbleStyle: "novel", colorTheme: "dark" })]]);
+  const storage = new Map([["chat_reading_prefs_v1", JSON.stringify({ fontScale: "xl", fontFamily: "serif", bubbleStyle: "novel", colorTheme: "dark" })]]);
   const load = createLoader({
     mocks: {
       "@/api/config": { getBaseUrl: () => "https://one.test" },
@@ -140,12 +142,15 @@ test("reading preferences normalize invalid values and persist across story rese
     globals: { uni: { getStorageSync: key => storage.get(key), setStorageSync: (key, val) => storage.set(key, val) } },
   });
   const settings = load("store/chatSettingsStore.ts").useChatSettingsStore();
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "xl", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
-  settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad" });
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "xl", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
+  settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad", fontFamily: "invalid", colorTheme: "warm" });
+  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", fontFamily: "sans", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "warm" });
   settings.$reset();
   assert.equal(settings.readingPrefs.bubbleStyle, "novel", "device reading prefs survive session reset");
+  assert.equal(settings.readingPrefs.colorTheme, "warm", "warm theme survives session reset");
   assert.deepEqual(JSON.parse(storage.get("chat_reading_prefs_v1")), plain(settings.readingPrefs));
+  settings.resetReadingPrefs();
+  assert.deepEqual(plain(settings.readingPrefs), plain(display.DEFAULT_READING_PREFS));
 });
 
 test("immersive header fades on downward scroll and restores near the top or on upward scroll", () => {
@@ -239,4 +244,19 @@ test("render window slicing and bounded LRU cache cap work for long sessions", (
   assert.equal(cache.get("a"), 1);
   assert.equal(cache.get("c"), 3);
   assert.equal(cache.size, 2);
+});
+
+test("describeAffectionStage maps affection scores to literary relationship stages", () => {
+  assert.equal(display.describeAffectionStage(null), "");
+  assert.equal(display.describeAffectionStage(undefined), "");
+  assert.equal(display.describeAffectionStage(Number.NaN), "");
+  assert.equal(display.describeAffectionStage(-5), "疏离");
+  assert.equal(display.describeAffectionStage(0), "初遇");
+  assert.equal(display.describeAffectionStage(19), "初遇");
+  assert.equal(display.describeAffectionStage(20), "初识");
+  assert.equal(display.describeAffectionStage(40), "熟稔");
+  assert.equal(display.describeAffectionStage(60), "信任");
+  assert.equal(display.describeAffectionStage(80), "亲密");
+  assert.equal(display.describeAffectionStage(95), "羁绊");
+  assert.equal(display.describeAffectionStage(100), "羁绊");
 });

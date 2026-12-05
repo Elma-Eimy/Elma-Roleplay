@@ -219,7 +219,8 @@ const submit = () => {
 .custom-toggle {
   width: 90rpx;
   height: 52rpx;
-  background-color: rgba(0, 0, 0, 0.08);
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 30rpx;
   padding: 4rpx;
   box-sizing: border-box;
@@ -313,7 +314,8 @@ const submit = () => {
 .modal-close-icon {
   width: 30rpx;
   height: 30rpx;
-  opacity: 0.5;
+  opacity: 0.6;
+  filter: var(--app-icon-filter, none);
 }
 
 .modal-scroll-form {
@@ -434,12 +436,12 @@ const submit = () => {
 }
 
 .modal-btn.cancel {
-  background-color: rgba(38, 51, 46, 0.05);
+  background-color: var(--app-color-surface-muted, #f1f5f3);
   color: var(--app-color-text-secondary, #64716b);
 }
 
 .modal-btn.cancel:active {
-  background-color: rgba(38, 51, 46, 0.1);
+  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .modal-btn.save {

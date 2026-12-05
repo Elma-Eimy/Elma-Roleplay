@@ -8,7 +8,12 @@
       <view
         class="reasoning-toggle-btn"
         :class="{ 'is-reasoning': useReasoning }"
+        role="button"
+        aria-label="模型与生成设置"
+        tabindex="0"
         @tap="emit('open-model-settings')"
+        @keydown.enter.prevent="emit('open-model-settings')"
+        @keydown.space.prevent="emit('open-model-settings')"
       >
         <image
           class="reasoning-icon"
@@ -44,13 +49,33 @@
         @linechange="emit('line-change')"
       />
       <view
+        v-if="isGenerating && canStop"
+        class="send-btn is-stop"
+        :class="{ 'is-stopping': stopping }"
+        role="button"
+        aria-label="停止生成"
+        :aria-disabled="stopping"
+        tabindex="0"
+        @tap="!stopping && emit('stop')"
+        @keydown.enter.prevent="!stopping && emit('stop')"
+        @keydown.space.prevent="!stopping && emit('stop')"
+      >
+        <view class="stop-square"></view>
+      </view>
+      <view
+        v-else
         class="send-btn"
         :class="{
           'is-active': !disabled && !sendDisabled && !isGenerating && modelValue.trim().length > 0,
           'is-generating': isGenerating,
         }"
+        role="button"
+        aria-label="发送消息"
         :aria-disabled="disabled || sendDisabled || isGenerating"
+        tabindex="0"
         @tap="!disabled && !sendDisabled && !isGenerating && emit('send')"
+        @keydown.enter.prevent="!disabled && !sendDisabled && !isGenerating && emit('send')"
+        @keydown.space.prevent="!disabled && !sendDisabled && !isGenerating && emit('send')"
       >
         <view v-if="isGenerating" class="send-busy-dots">
           <view class="busy-dot"></view>
@@ -86,6 +111,8 @@ const props = withDefaults(defineProps<{
   keyboardHeight: number;
   wrapperStyle: CSSProperties;
   isGenerating?: boolean;
+  canStop?: boolean;
+  stopping?: boolean;
   disabled?: boolean;
   sendDisabled?: boolean;
   maxlength?: number;
@@ -93,6 +120,8 @@ const props = withDefaults(defineProps<{
   characterName?: string;
 }>(), {
   isGenerating: false,
+  canStop: false,
+  stopping: false,
   disabled: false,
   sendDisabled: false,
   maxlength: -1,
@@ -112,6 +141,7 @@ const emit = defineEmits<{
   (event: "focus-change", focused: boolean): void;
   (event: "line-change"): void;
   (event: "send"): void;
+  (event: "stop"): void;
 }>();
 
 const handleInput = (event: Event) => {
@@ -229,6 +259,7 @@ const handleInput = (event: Event) => {
 }
 
 .send-btn {
+  position: relative;
   width: 68rpx;
   height: 68rpx;
   border-radius: 50%;
@@ -243,8 +274,20 @@ const handleInput = (event: Event) => {
     background-color var(--app-motion-normal, 0.25s);
 }
 
+.send-btn::after {
+  content: "";
+  position: absolute;
+  inset: -10rpx;
+}
+
+.send-btn:focus-visible,
+.reasoning-toggle-btn:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
+}
+
 .send-btn.is-active {
-  background-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-strong, #427a6a);
   box-shadow: 0 8rpx 20rpx rgba(79, 142, 124, 0.24);
 }
 
@@ -259,6 +302,27 @@ const handleInput = (event: Event) => {
 
 .send-btn.is-generating {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.send-btn.is-stop {
+  background-color: rgba(217, 101, 93, 0.14);
+  border: 1px solid rgba(217, 101, 93, 0.28);
+}
+
+.send-btn.is-stop:active {
+  transform: scale(0.92);
+  background-color: rgba(217, 101, 93, 0.24);
+}
+
+.send-btn.is-stopping {
+  opacity: 0.5;
+}
+
+.stop-square {
+  width: 22rpx;
+  height: 22rpx;
+  border-radius: 6rpx;
+  background-color: var(--app-color-danger, #d9655d);
 }
 
 .send-busy-dots {

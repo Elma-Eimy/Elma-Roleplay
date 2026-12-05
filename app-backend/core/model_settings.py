@@ -21,7 +21,7 @@ def model_capability(model: str, config=None) -> dict:
 
 def model_catalog(config=None) -> list[dict]:
     models = [config.LLM_DEFAULT_CHAT_MODEL, config.LLM_MEMORY_MODEL, config.LLM_TTS_PREPROCESS_MODEL,
-              config.LLM_TRANSLATION_MODEL]
+              config.LLM_TRANSLATION_MODEL, getattr(config, "LLM_GROUP_DIRECTOR_MODEL", "")]
     models.extend(item['id'] for item in config.LLM_MODEL_PROFILES if isinstance(item, dict) and isinstance(item.get('id'), str))
     return [model_capability(model, config) for model in dict.fromkeys(models) if model]
 
@@ -160,4 +160,29 @@ def validate_model_settings(config, *, updates=(), legacy_chat=False):
         task_config.LLM_REASONING_EFFORT = effort
         selection = resolve_selection(model=model, thinking_mode=mode, effort=effort, config=task_config)
         modes[key] = "enabled" if selection.thinking else "disabled"
+    director_model = getattr(config, "LLM_GROUP_DIRECTOR_MODEL", "")
+    director_mode = getattr(config, "LLM_GROUP_DIRECTOR_THINKING_MODE", "inherit")
+    director_effort = getattr(config, "LLM_GROUP_DIRECTOR_REASONING_EFFORT", None)
+    if not isinstance(director_model, str) or len(director_model) > 200:
+        raise ValueError("群聊导演模型 ID 必须是长度不超过 200 的文本。")
+    if director_mode not in ("inherit", "enabled", "disabled"):
+        raise ValueError("群聊导演思考模式必须为 inherit、enabled 或 disabled。")
+    if director_effort is not None and director_effort not in EFFORTS:
+        raise ValueError("群聊导演思考强度无效。")
+    effective_director_model = director_model.strip() or config.LLM_DEFAULT_CHAT_MODEL
+    director_cap = model_capability(effective_director_model, config)
+    if director_mode == "inherit":
+        if director_effort is not None and director_cap["efforts"] and director_effort not in director_cap["efforts"]:
+            if not (director_cap["adapter"] == "deepseek" and director_effort in ("minimal", "medium", "xhigh", "ultra")):
+                raise ValueError(f'{effective_director_model} 不支持思考强度 {director_effort}。')
+        modes["group_director_thinking_mode"] = "inherit"
+    else:
+        resolved_mode = director_mode
+        if director_cap["thinking"] == "always" and "group_director_thinking_mode" not in updates:
+            resolved_mode = "inherit"
+        task_config = copy.copy(config)
+        task_config.LLM_REASONING_EFFORT = director_effort
+        selection = resolve_selection(model=effective_director_model, thinking_mode=resolved_mode,
+                                      effort=director_effort, config=task_config)
+        modes["group_director_thinking_mode"] = "enabled" if selection.thinking else "disabled"
     return modes

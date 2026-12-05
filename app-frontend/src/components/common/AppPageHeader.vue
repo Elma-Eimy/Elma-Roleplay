@@ -6,7 +6,10 @@
         class="back-button app-icon-button"
         role="button"
         aria-label="返回"
+        tabindex="0"
         @tap="handleBack"
+        @keydown.enter.prevent="handleBack"
+        @keydown.space.prevent="handleBack"
       >
         <image
           class="back-icon"
@@ -131,5 +134,6 @@ const handleBack = () => {
 .back-icon {
   width: 40rpx;
   height: 40rpx;
+  filter: var(--app-icon-filter, none);
 }
 </style>

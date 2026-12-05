@@ -1,5 +1,5 @@
 <template>
-  <view class="page-container app-motion-enter" :class="{ 'is-android': isAndroid }">
+  <view class="page-container app-motion-enter" :class="[`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`, { 'is-android': isAndroid }]">
     <AppSoftGlow />
 
     <AppPageHeader
@@ -60,14 +60,19 @@
 
             <view
               class="featured-card"
+              role="button"
+              :aria-label="`继续故事${featuredStory.title}`"
+              tabindex="0"
               @tap="goToStory(featuredStory)"
+              @keydown.enter.prevent="goToStory(featuredStory)"
+              @keydown.space.prevent="goToStory(featuredStory)"
               @longpress="onStoryLongPress(featuredStory)"
               @contextmenu.prevent="onStoryLongPress(featuredStory)"
             >
               <AvatarImage
                 v-if="featuredBackgroundAvatar"
                 class="featured-art"
-                :src="getAvatarUrl(featuredBackgroundAvatar)"
+                :src="getAvatarUrl(featuredBackgroundAvatar, 'card')"
                 :lazy-load="false"
               />
               <view class="featured-image-wash"></view>
@@ -84,7 +89,7 @@
                       <AvatarImage
                         v-if="avatar.avatarPath"
                         class="featured-group-avatar-img"
-                        :src="getAvatarUrl(avatar.avatarPath)"
+                        :src="getAvatarUrl(avatar.avatarPath, 'sm')"
                         :lazy-load="false"
                       />
                       <text v-else class="featured-group-avatar-initial">{{ avatar.name.slice(0, 1) }}</text>
@@ -137,13 +142,16 @@
                   :class="{ 'has-portrait': !!character.avatar_path }"
                   role="button"
                   :aria-label="`查看${character.name || '未命名角色'}的档案`"
+                  tabindex="0"
                   @tap="goToCharacter(character.id)"
+                  @keydown.enter.prevent="goToCharacter(character.id)"
+                  @keydown.space.prevent="goToCharacter(character.id)"
                 >
                   <view class="character-portrait-wrap">
                     <AvatarImage
                       v-if="character.avatar_path"
                       class="character-portrait"
-                      :src="getAvatarUrl(character.avatar_path)"
+                      :src="getAvatarUrl(character.avatar_path, 'card')"
                     />
                     <text v-else class="character-initial">{{ (character.name || '角色').slice(0, 1) }}</text>
                     <view class="portrait-shade"></view>
@@ -154,7 +162,15 @@
                   </view>
                 </view>
 
-                <view class="character-shortcut add-character-shortcut" @tap="goToCreateCharacter">
+                <view
+                  class="character-shortcut add-character-shortcut"
+                  role="button"
+                  aria-label="创建新角色"
+                  tabindex="0"
+                  @tap="goToCreateCharacter"
+                  @keydown.enter.prevent="goToCreateCharacter"
+                  @keydown.space.prevent="goToCreateCharacter"
+                >
                   <view class="character-portrait-wrap add-character-portrait">
                     <text class="add-character-plus">＋</text>
                   </view>
@@ -178,14 +194,19 @@
                 v-for="story in recentStories"
                 :key="story.key"
                 class="story-row"
+                role="button"
+                :aria-label="`继续故事${story.title}`"
+                tabindex="0"
                 @tap="goToStory(story)"
+                @keydown.enter.prevent="goToStory(story)"
+                @keydown.space.prevent="goToStory(story)"
                 @longpress="onStoryLongPress(story)"
                 @contextmenu.prevent="onStoryLongPress(story)"
               >
                 <AvatarImage
                   v-if="story.kind === 'single'"
                   class="story-avatar"
-                  :src="getAvatarUrl(story.avatars[0]?.avatarPath || '')"
+                  :src="getAvatarUrl(story.avatars[0]?.avatarPath || '', 'sm')"
                 />
                 <view
                   v-else
@@ -201,7 +222,7 @@
                     <AvatarImage
                       v-if="avatar.avatarPath"
                       class="group-avatar-img"
-                      :src="getAvatarUrl(avatar.avatarPath)"
+                      :src="getAvatarUrl(avatar.avatarPath, 'sm')"
                     />
                     <text v-else class="group-avatar-fallback">{{ avatar.name.slice(0, 1) }}</text>
                   </view>
@@ -251,16 +272,15 @@
     </scroll-view>
 
     <!-- 重命名会话模态框 -->
-    <view v-if="renamingSessionId !== null" class="rename-modal-backdrop">
-      <view class="rename-modal">
-        <text class="modal-title">重命名会话</text>
-        <input class="rename-input" v-model="newSessionTitle" placeholder="请输入新会话名称..." :focus="true" />
-        <view class="modal-actions">
-          <view class="modal-btn cancel" @tap="cancelRename">取消</view>
-          <view class="modal-btn save" @tap="saveRename">保存</view>
-        </view>
-      </view>
-    </view>
+    <RenameSessionModal
+      :is-open="renamingSessionId !== null"
+      :title="newSessionTitle"
+      :heading="renamingKind === 'group' ? '重命名群聊' : '重命名会话'"
+      placeholder="请输入新名称..."
+      :saving="isRenamingSession"
+      @close="cancelRename"
+      @save="saveRename"
+    />
     <!-- 自定义底部导航栏 -->
     <TabBar activeTab="index" />
   </view>
@@ -270,14 +290,14 @@
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
-import { usePersonaStore } from "@/store/personaStore";
+import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
 import {
   getRecentSessions,
   getAllSessions,
   updateSessionTitle,
   deleteSession,
 } from "@/api/sessions";
-import { deleteGroupSession, getGroupSessions } from "@/api/groupSessions";
+import { deleteGroupSession, getGroupSessions, updateGroupSessionTitle } from "@/api/groupSessions";
 import { getBaseUrl } from "@/api/config";
 import type { RecentSessionSummary } from "@/api/sessions";
 import type { GroupSessionDetail } from "@/types/groupSessions";
@@ -289,13 +309,17 @@ import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
+import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import { getAvatarUrl } from "@/api/characters";
 
 const personaStore = usePersonaStore();
+const chatSettingsStore = useChatSettingsStore();
 const isMenuOpen = ref(false);
 
 const renamingSessionId = ref<number | null>(null);
+const renamingKind = ref<"single" | "group">("single");
 const newSessionTitle = ref("");
+const isRenamingSession = ref(false);
 
 const singleSessions = ref<HomeSingleSession[]>([]);
 const groupSessions = ref<GroupSessionDetail[]>([]);
@@ -401,7 +425,7 @@ const loadRecentStories = async () => {
 };
 
 const loadHomeData = async () => {
-  await personaStore.loadCharacters(QUICK_CHARACTER_LIMIT, 0);
+  await personaStore.ensureCharactersLoaded(CHARACTER_PAGE_SIZE);
   await loadRecentStories();
 };
 
@@ -494,9 +518,15 @@ const onStoryLongPress = (story: HomeStoryItem) => {
   uni.vibrateShort({ success: () => {} });
   if (story.kind === "group") {
     uni.showActionSheet({
-      itemList: ['删除群聊'],
+      itemList: ['重命名', '删除群聊'],
       success: (res) => {
-        if (res.tapIndex !== 0) return;
+        if (res.tapIndex === 0) {
+          renamingKind.value = "group";
+          renamingSessionId.value = story.id;
+          newSessionTitle.value = story.title || "";
+          return;
+        }
+        if (res.tapIndex !== 1) return;
         uni.showModal({
           title: '删除群聊',
           content: '确定要删除此群聊吗？所有群聊记录与群内记忆数据将无法找回。',
@@ -527,6 +557,7 @@ const onStoryLongPress = (story: HomeStoryItem) => {
     itemList: ['重命名', '删除会话'],
     success: (res) => {
       if (res.tapIndex === 0) {
+        renamingKind.value = "single";
         renamingSessionId.value = session.id;
         newSessionTitle.value = session.title || session.characterName;
       } else if (res.tapIndex === 1) {
@@ -558,18 +589,30 @@ const onStoryLongPress = (story: HomeStoryItem) => {
 };
 
 const cancelRename = () => {
+  if (isRenamingSession.value) return;
   renamingSessionId.value = null;
+  renamingKind.value = "single";
   newSessionTitle.value = "";
 };
 
-const saveRename = async () => {
-  if (renamingSessionId.value !== null && newSessionTitle.value.trim() !== "") {
+const saveRename = async (submittedTitle?: string) => {
+  const nextTitle = (typeof submittedTitle === "string" ? submittedTitle : newSessionTitle.value).trim();
+  if (renamingSessionId.value !== null && nextTitle !== "" && !isRenamingSession.value) {
+    isRenamingSession.value = true;
     try {
-      await updateSessionTitle(renamingSessionId.value, newSessionTitle.value.trim());
+      if (renamingKind.value === "group") {
+        await updateGroupSessionTitle(renamingSessionId.value, nextTitle);
+      } else {
+        await updateSessionTitle(renamingSessionId.value, nextTitle);
+      }
+      isRenamingSession.value = false;
       cancelRename();
       await loadRecentStories();
     } catch (e) {
+      isRenamingSession.value = false;
       console.error("Failed to update session title", e);
+      const errMessage = e instanceof Error ? e.message : "重命名失败，请稍后重试";
+      uni.showToast({ title: errMessage || "重命名失败", icon: "none" });
     }
   }
 };

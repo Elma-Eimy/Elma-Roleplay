@@ -1,13 +1,1 @@
 @import "../../components/chat/chatTheme.css";
-
-/* 单聊顶部回忆丝带与入口。 */
-.story-ribbon { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12rpx; padding: 12rpx 28rpx; border-bottom: 1px solid var(--app-color-border); }
-.story-ribbon-mark { display: flex; align-items: center; gap: 12rpx; color: var(--app-color-text-secondary); font-size: 20rpx; letter-spacing: 2rpx; }
-.story-color-dot { width: 10rpx; height: 10rpx; border-radius: 50%; background: var(--story-accent); }
-.keepsake-entry { margin: 0; padding: 0 18rpx; min-height: 64rpx; display: flex; align-items: center; gap: 14rpx; border-radius: 999rpx; background: var(--app-color-surface); color: var(--story-readable); font-size: 23rpx; line-height: normal; }
-.keepsake-entry::after { border: 1px solid var(--app-color-border); border-radius: 999rpx; }
-.keepsake-count { font-size: 20rpx; }
-.is-immersive .story-ribbon { border-bottom-color: transparent; }
-.is-immersive .story-ribbon-mark { color: #eef2ed; text-shadow: 0 1px 4px #17231c; }
-.is-immersive .keepsake-entry { color: #fff; background: rgba(19, 29, 27, .76); }
-.is-immersive .keepsake-entry::after { border-color: rgba(255, 255, 255, .24); }

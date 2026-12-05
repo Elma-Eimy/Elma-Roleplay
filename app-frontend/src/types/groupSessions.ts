@@ -209,6 +209,13 @@ export type GroupPortraitChange = Omit<GroupObservedCommand, "client_request_id"
 export interface GetGroupRequestResponse extends GroupOperationSummary {
   can_generate: boolean; accepted: GroupAcceptedOperation["accepted"];
   round: GroupRoundSummary; candidate: GroupCandidateSummary; current: GroupCurrentState;
+  cancel_requested?: boolean;
+}
+
+export interface UpdateGroupTitleResponse {
+  session_id: number;
+  title: string;
+  updated_at: string;
 }
 
 export interface GroupPromptPreview {

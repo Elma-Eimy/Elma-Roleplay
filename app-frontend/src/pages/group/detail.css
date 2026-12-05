@@ -1,0 +1,14 @@
+.group-chat-page :deep(.status-text) { max-width: 250rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-immersive .composer-feedback {
+  --app-color-surface: rgba(20,34,28,.92); --app-color-border: rgba(255,255,255,.18);
+  --app-color-border-strong: rgba(255,255,255,.35); --app-color-text-secondary: #e0eae4;
+  --app-color-primary-strong: #d2eddf; --app-color-danger: #ffb5ad;
+}
+.composer-feedback { display: flex; align-items: center; gap: 16rpx; margin: 8rpx 24rpx; padding: 18rpx 22rpx; border-radius: 20rpx; color: var(--app-color-text-secondary); background: var(--app-color-surface); border: 1px solid var(--app-color-border); }
+.composer-feedback.is-error { color: var(--app-color-danger); }
+.feedback-copy { flex: 1; min-width: 0; font-size: 24rpx; line-height: 1.6; overflow-wrap: anywhere; }
+.feedback-action { flex-shrink: 0; margin: 0; padding: 10rpx 16rpx; min-height: 72rpx; line-height: 1.5; font-size: 24rpx; background: transparent; color: var(--app-color-primary-strong); }
+.feedback-action::after { border: 0; }
+.group-composer { flex-shrink: 0; }
+.group-composer .group-card { margin: 0; padding: 0 32rpx; background: transparent; border: 0; }
+.group-composer .group-copy, .group-composer .group-error { margin: 8rpx 0; font-size: var(--app-font-size-caption); }

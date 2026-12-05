@@ -1,6 +1,6 @@
 # 后端测试
 
-自动回归按职责分组，沿用标准库 `unittest`。使用当前后端虚拟环境，在 `app-backend/` 目录执行命令。
+自动回归按职责分组，沿用标准库 `unittest`。使用当前后端虚拟环境，在 `app-backend/` 目录执行命令。统一入口 `python -m tests` 默认在测试模块不少于 4 个时启用最多 4 个隔离工作副本并行执行（可通过 `-j 1` 切回单进程串行），并在测试 SQLite 连接与群聊夹具上启用 `PRAGMA synchronous=OFF`、`PRAGMA temp_store=MEMORY` 及进程内模板基线库拷贝以缩短运行耗时（不影响生产代码）。
 
 ## 自动回归
 

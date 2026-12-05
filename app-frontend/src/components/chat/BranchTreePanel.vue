@@ -24,9 +24,10 @@
             description="正在还原这段故事的分支关系。"
             compact
           />
-          <BranchTreeView 
+          <BranchTreeView
             v-else
-            :sessions="sessions" 
+            :sessions="sessions"
+            :current-session-id="currentSessionId"
             @tap-node="tapNode"
             @longpress-node="longpressNode"
             @branch-node="branchNode"
@@ -47,6 +48,7 @@ defineProps<{
   isOpen: boolean;
   isLoading: boolean;
   sessions: BranchTreeSession[];
+  currentSessionId?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -83,9 +85,9 @@ const branchNode = (session: BranchTreeSession) => {
   justify-content: space-between;
   padding-left: 36rpx;
   padding-right: 36rpx;
-  background-color: rgba(255, 255, 255, 0.65);
+  background-color: var(--app-color-surface-translucent, rgba(255, 255, 255, 0.88));
   backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   z-index: 50;
 }
 
@@ -96,11 +98,11 @@ const branchNode = (session: BranchTreeSession) => {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background-color: rgba(0, 0, 0, 0.02);
+  background-color: var(--app-color-surface-muted, #f1f5f3);
 }
 
 .header-btn:active {
-  background-color: rgba(0, 0, 0, 0.06);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
 }
 
 .left-btn {
@@ -140,7 +142,7 @@ const branchNode = (session: BranchTreeSession) => {
 .tree-overlay-panel {
   width: 100%;
   height: 100%;
-  background-color: #ffffff;
+  background-color: var(--app-color-background, #f7f9f7);
   display: flex;
   flex-direction: column;
   animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -156,14 +158,14 @@ const branchNode = (session: BranchTreeSession) => {
 }
 
 .border-bottom {
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .tree-scroll-area {
   flex: 1;
   width: 100%;
   height: 0;
-  background-color: #fafafa;
+  background-color: var(--app-color-background, #f7f9f7);
 }
 
 .tree-padding {
@@ -174,5 +176,6 @@ const branchNode = (session: BranchTreeSession) => {
 .back-icon {
   width: 44rpx;
   height: 44rpx;
+  filter: var(--app-icon-filter, none);
 }
 </style>

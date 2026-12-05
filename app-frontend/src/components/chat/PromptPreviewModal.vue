@@ -338,7 +338,7 @@ const getSectionName = (key: string): string => {
 .estimate-details-table {
   border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   padding: 20rpx 28rpx 24rpx 28rpx;
-  background-color: rgba(247, 249, 247, 0.72);
+  background-color: var(--app-color-surface-muted, #f0f4f1);
   animation: slideDown 0.25s ease-out;
 }
 
@@ -363,7 +363,7 @@ const getSectionName = (key: string): string => {
   padding: 12rpx 0;
   font-size: 22rpx;
   color: var(--app-color-text-primary, #26332e);
-  border-bottom: 1px dashed rgba(38, 51, 46, 0.06);
+  border-bottom: 1px dashed var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .table-row:last-child {
@@ -453,7 +453,8 @@ const getSectionName = (key: string): string => {
 }
 
 .prompt-section-card.is-empty-section {
-  background-color: rgba(255, 255, 255, 0.72);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.72));
+  opacity: 0.85;
 }
 
 .section-header {
@@ -507,13 +508,13 @@ const getSectionName = (key: string): string => {
 
 .section-badge.is-muted {
   color: var(--app-color-text-muted, #89958f);
-  background-color: rgba(38, 51, 46, 0.06);
+  background-color: var(--app-color-surface-muted, rgba(38, 51, 46, 0.06));
 }
 
 .section-body {
   border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   padding: 20rpx;
-  background-color: rgba(247, 249, 247, 0.75);
+  background-color: var(--app-color-surface-muted, #f0f4f1);
   display: flex;
   flex-direction: column;
   gap: 16rpx;
@@ -577,11 +578,11 @@ const getSectionName = (key: string): string => {
 
 .role-system .prompt-msg-role-tag {
   background-color: rgba(139, 184, 220, 0.18);
-  color: #3f76a3;
+  color: #5490c2;
 }
 
 .role-user .prompt-msg-role-tag {
-  background-color: rgba(38, 51, 46, 0.08);
+  background-color: var(--app-color-surface-muted, rgba(38, 51, 46, 0.08));
   color: var(--app-color-text-primary, #26332e);
 }
 

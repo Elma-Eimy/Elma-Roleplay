@@ -71,7 +71,7 @@
           :class="{ selected: selection?.portrait_id === portrait.id }"
         >
           <button class="portrait-preview" :aria-label="`预览${portrait.name}`" @tap="preview(portrait)">
-            <AvatarImage class="portrait-image" :src="getAvatarUrl(portrait.image_path)" mode="aspectFit" />
+            <AvatarImage class="portrait-image" :src="getAvatarUrl(portrait.image_path, 'card')" mode="aspectFit" />
             <view v-if="selection?.portrait_id === portrait.id" class="portrait-active-pill">
               <text class="portrait-active-pill-text">使用中</text>
             </view>
@@ -303,7 +303,8 @@ onScopeDispose(() => { disposed = true; version++; });
 .portraits-chevron {
   width: 26rpx;
   height: 26rpx;
-  opacity: 0.55;
+  opacity: 0.6;
+  filter: var(--app-icon-filter, none);
   transition: transform 0.22s ease;
 }
 
@@ -314,8 +315,8 @@ onScopeDispose(() => { disposed = true; version++; });
 .portraits-count {
   padding: 2rpx 12rpx;
   border-radius: 999rpx;
-  background: rgba(112, 174, 155, 0.14);
-  color: #3f7e6d;
+  background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  color: var(--app-color-primary-strong, #427a6a);
   font-size: 20rpx;
   font-weight: 600;
   line-height: 1.4;
@@ -324,8 +325,8 @@ onScopeDispose(() => { disposed = true; version++; });
 .portraits-sync-badge {
   padding: 2rpx 12rpx;
   border-radius: 999rpx;
-  background: rgba(38, 51, 46, 0.06);
-  color: var(--app-color-text-secondary, #7c8983);
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
   font-size: 20rpx;
   line-height: 1.4;
 }
@@ -333,7 +334,7 @@ onScopeDispose(() => { disposed = true; version++; });
 .portraits-hint {
   font-size: 22rpx;
   line-height: 1.55;
-  color: var(--app-color-text-secondary, #7c8983);
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 /* 通用按钮重置与语义样式，避免 uni-app mini 按钮默认宽内边距导致窄列文字竖排换行 */
@@ -363,8 +364,8 @@ onScopeDispose(() => { disposed = true; version++; });
   height: 56rpx;
   padding: 0 22rpx;
   border-radius: 999rpx;
-  background: rgba(112, 174, 155, 0.15);
-  color: #3b7666;
+  background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.15));
+  color: var(--app-color-primary-strong, #427a6a);
   font-size: 23rpx;
 }
 
@@ -375,8 +376,8 @@ onScopeDispose(() => { disposed = true; version++; });
   gap: 14rpx;
   padding: 14rpx 18rpx;
   border-radius: 14rpx;
-  background: rgba(217, 101, 93, 0.08);
-  border: 2rpx solid rgba(217, 101, 93, 0.2);
+  background: rgba(217, 101, 93, 0.1);
+  border: 2rpx solid rgba(217, 101, 93, 0.24);
 }
 
 .portraits-error-text {
@@ -384,7 +385,7 @@ onScopeDispose(() => { disposed = true; version++; });
   min-width: 0;
   font-size: 22rpx;
   line-height: 1.5;
-  color: var(--app-color-danger, #c6534c);
+  color: var(--app-color-danger, #d9655d);
 }
 
 .portrait-btn-retry {
@@ -392,8 +393,9 @@ onScopeDispose(() => { disposed = true; version++; });
   height: 48rpx;
   padding: 0 18rpx;
   border-radius: 999rpx;
-  background: rgba(217, 101, 93, 0.14);
-  color: #b94646;
+  background: var(--app-color-surface, #ffffff);
+  color: var(--app-color-danger, #d9655d);
+  border: 1px solid rgba(217, 101, 93, 0.28);
   font-size: 22rpx;
 }
 
@@ -404,8 +406,8 @@ onScopeDispose(() => { disposed = true; version++; });
   gap: 14rpx;
   padding: 14rpx 18rpx;
   border-radius: 16rpx;
-  background: var(--app-color-surface-soft, #f3f6f4);
-  border: 2rpx solid rgba(38, 51, 46, 0.06);
+  background: var(--app-color-surface-muted, #f1f5f3);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .portraits-status-info {
@@ -421,18 +423,18 @@ onScopeDispose(() => { disposed = true; version++; });
   height: 14rpx;
   border-radius: 50%;
   flex-shrink: 0;
-  background: #a5b4ae;
+  background: var(--app-color-text-muted, #8a9790);
 }
 
 .portraits-status-dot.is-custom {
-  background: #4f8e7c;
-  box-shadow: 0 0 0 4rpx rgba(112, 174, 155, 0.2);
+  background: var(--app-color-primary, #70ae9b);
+  box-shadow: 0 0 0 4rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.2));
 }
 
 .portraits-status-text {
   font-size: 23rpx;
   font-weight: 500;
-  color: #46544e;
+  color: var(--app-color-text-primary, #26332e);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -443,23 +445,23 @@ onScopeDispose(() => { disposed = true; version++; });
   height: 48rpx;
   padding: 0 18rpx;
   border-radius: 999rpx;
-  background: #ffffff;
-  color: #4c5d56;
+  background: var(--app-color-surface, #ffffff);
+  color: var(--app-color-text-secondary, #64716b);
   font-size: 22rpx;
-  border: 2rpx solid rgba(38, 51, 46, 0.1);
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .portraits-empty {
   padding: 28rpx 20rpx;
   border-radius: 16rpx;
-  background: var(--app-color-surface-soft, #f5f7f5);
-  border: 2rpx dashed rgba(38, 51, 46, 0.1);
+  background: var(--app-color-surface-muted, #f1f5f3);
+  border: 2rpx dashed var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   text-align: center;
 }
 
 .portraits-empty-text {
   font-size: 23rpx;
-  color: var(--app-color-text-secondary, #7c8983);
+  color: var(--app-color-text-secondary, #64716b);
 }
 
 .portraits-grid {
@@ -470,10 +472,10 @@ onScopeDispose(() => { disposed = true; version++; });
 
 .portrait-item {
   padding: 14rpx;
-  border: 2rpx solid var(--app-color-border, #e2e9e4);
+  border: 2rpx solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 20rpx;
-  background: #ffffff;
-  box-shadow: 0 4rpx 14rpx rgba(25, 35, 31, 0.03);
+  background: var(--app-color-surface, #ffffff);
+  box-shadow: var(--app-shadow-soft, 0 4rpx 14rpx rgba(25, 35, 31, 0.03));
   display: flex;
   flex-direction: column;
   gap: 12rpx;
@@ -482,9 +484,9 @@ onScopeDispose(() => { disposed = true; version++; });
 }
 
 .portrait-item.selected {
-  border-color: var(--app-color-primary, #62a390);
-  background: linear-gradient(180deg, rgba(112, 174, 155, 0.07) 0%, #ffffff 100%);
-  box-shadow: 0 8rpx 20rpx rgba(79, 142, 124, 0.12);
+  border-color: var(--app-color-primary, #70ae9b);
+  background: linear-gradient(180deg, var(--app-color-primary-soft, rgba(112, 174, 155, 0.08)) 0%, var(--app-color-surface, #ffffff) 100%);
+  box-shadow: 0 8rpx 20rpx rgba(112, 174, 155, 0.14);
 }
 
 .portrait-preview {
@@ -493,7 +495,7 @@ onScopeDispose(() => { disposed = true; version++; });
   margin: 0;
   padding: 8rpx;
   border-radius: 14rpx;
-  background: linear-gradient(180deg, #f3f6f4 0%, #eaf0ec 100%);
+  background: var(--app-color-surface-muted, #f1f5f3);
   line-height: 1;
   overflow: hidden;
   box-sizing: border-box;
@@ -511,7 +513,7 @@ onScopeDispose(() => { disposed = true; version++; });
   right: 10rpx;
   padding: 4rpx 12rpx;
   border-radius: 999rpx;
-  background: rgba(59, 118, 102, 0.9);
+  background: var(--app-color-primary, #70ae9b);
   box-shadow: 0 4rpx 10rpx rgba(22, 46, 39, 0.18);
 }
 
@@ -525,7 +527,7 @@ onScopeDispose(() => { disposed = true; version++; });
 .portrait-name {
   font-size: 24rpx;
   font-weight: 600;
-  color: #2f3b36;
+  color: var(--app-color-text-primary, #26332e);
   line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
@@ -538,14 +540,14 @@ onScopeDispose(() => { disposed = true; version++; });
   height: 54rpx;
   padding: 0 12rpx;
   border-radius: 12rpx;
-  background: rgba(112, 174, 155, 0.14);
-  color: #3b7666;
+  background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  color: var(--app-color-primary-strong, #427a6a);
   font-size: 23rpx;
 }
 
 .portrait-btn-use.is-active {
-  background: rgba(112, 174, 155, 0.22);
-  color: #2f6355;
+  background: var(--app-color-primary, #70ae9b);
+  color: #ffffff;
   opacity: 1;
 }
 
@@ -565,19 +567,19 @@ onScopeDispose(() => { disposed = true; version++; });
 }
 
 .portrait-btn-ghost {
-  background: #f1f5f2;
-  color: #55635d;
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
   font-weight: 500;
 }
 
 .portrait-btn-danger {
   background: rgba(217, 101, 93, 0.1);
-  color: #c6534c;
+  color: var(--app-color-danger, #d9655d);
   font-weight: 500;
 }
 
 .portrait-btn-primary {
-  background: #62a390;
+  background: var(--app-color-primary, #70ae9b);
   color: #ffffff;
 }
 
@@ -592,10 +594,10 @@ onScopeDispose(() => { disposed = true; version++; });
   height: 56rpx;
   padding: 0 14rpx;
   border-radius: 10rpx;
-  background: #f5f8f6;
-  border: 2rpx solid rgba(98, 163, 144, 0.45);
+  background: var(--app-color-background, #f7f9f7);
+  border: 2rpx solid var(--app-color-primary, #70ae9b);
   font-size: 23rpx;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
   box-sizing: border-box;
 }
 
@@ -603,8 +605,8 @@ onScopeDispose(() => { disposed = true; version++; });
   width: 100%;
   height: 60rpx;
   border-radius: 14rpx;
-  background: var(--app-color-surface-soft, #f3f6f4);
-  color: #4c5d56;
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
   font-size: 23rpx;
 }
 </style>

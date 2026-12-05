@@ -23,11 +23,12 @@
             role="button"
             @tap="emit('select-member', item.persona_id)"
           >
-            <AvatarImage class="member-chip-avatar" :src="getAvatarUrl(item.character.avatar_path || '')" />
+            <AvatarImage class="member-chip-avatar" :src="getAvatarUrl(item.character.avatar_path || '', 'sm')" />
             <text class="member-chip-name">{{ item.character.name }}</text>
           </view>
         </view>
         <text class="member-picker-hint">切换成员，查看各自的状态、立绘与记忆。</text>
+        <text v-if="promptError" class="drawer-inline-error">{{ promptError }}</text>
       </view>
     </template>
 
@@ -101,7 +102,41 @@
       </view>
 
       <view class="panel-section">
+        <text class="section-title">背景人物</text>
+        <view class="member-chips">
+          <view
+            class="member-chip"
+            :class="{ 'is-active': !focusedPersonaId }"
+            role="button"
+            @tap="emit('update:focused-persona-id', null)"
+          >
+            <text class="member-chip-name">跟随发言</text>
+          </view>
+          <view
+            v-for="item in group.members"
+            :key="`bg-${item.persona_id}`"
+            class="member-chip"
+            :class="{ 'is-active': focusedPersonaId === item.persona_id }"
+            role="button"
+            @tap="emit('update:focused-persona-id', item.persona_id)"
+          >
+            <text class="member-chip-name">{{ item.character.name }}</text>
+          </view>
+        </view>
+        <text class="member-picker-hint">选择“跟随发言”或固定展示某位成员的立绘背景。</text>
+      </view>
+
+      <view class="panel-section">
         <text class="section-title">群聊管理</text>
+        <view
+          class="action-btn outline"
+          :class="{ 'is-disabled': operationBusy || deleting || renaming }"
+          role="button"
+          @tap="!(operationBusy || deleting || renaming) && emit('rename-group')"
+        >
+          <image class="btn-icon" src="/static/icons/char_pencil.svg" mode="aspectFit" />
+          <text class="btn-text">重命名群聊</text>
+        </view>
         <view
           class="action-btn outline"
           :class="{ 'is-disabled': loadingGroup || deleting }"
@@ -155,11 +190,16 @@ const props = defineProps<{
   loadingGroup: boolean;
   deleting: boolean;
   groupError: string;
+  focusedPersonaId?: number | null;
+  promptError?: string;
+  renaming?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "close"): void;
   (e: "update:background-mode", mode: "clean" | "character"): void;
+  (e: "update:focused-persona-id", personaId: number | null): void;
+  (e: "rename-group"): void;
   (e: "delete-session"): void;
   (e: "select-member", personaId: number): void;
   (e: "open-prompt-preview", personaId: number): void;
@@ -195,16 +235,16 @@ const drawerProfile = computed<ChatDrawerProfile>(() => ({
   gap: 10rpx;
   padding: 8rpx 18rpx 8rpx 10rpx;
   border-radius: 999rpx;
-  border: 1px solid rgba(38, 51, 46, 0.08);
-  background: rgba(0, 0, 0, 0.025);
-  color: #46544e;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background: var(--app-color-surface-muted, rgba(0, 0, 0, 0.025));
+  color: var(--app-color-text-secondary, #46544e);
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .member-chip.is-active {
-  background: rgba(112, 174, 155, 0.16);
-  border-color: rgba(79, 142, 124, 0.45);
-  color: #2f6355;
+  background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
+  border-color: var(--app-color-primary, rgba(79, 142, 124, 0.45));
+  color: var(--app-color-primary-strong, #2f6355);
 }
 
 .member-chip-avatar {
@@ -224,13 +264,13 @@ const drawerProfile = computed<ChatDrawerProfile>(() => ({
 .drawer-inline-hint {
   font-size: 22rpx;
   line-height: 1.5;
-  color: #7c8983;
+  color: var(--app-color-text-muted, #7c8983);
 }
 
 .drawer-body-copy {
   font-size: 24rpx;
   line-height: 1.65;
-  color: #3a3a3c;
+  color: var(--app-color-text-primary, #3a3a3c);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -238,21 +278,21 @@ const drawerProfile = computed<ChatDrawerProfile>(() => ({
 .drawer-inline-error {
   font-size: 23rpx;
   line-height: 1.5;
-  color: #d9655d;
+  color: var(--app-color-danger, #d9655d);
   overflow-wrap: anywhere;
 }
 
 .insight-item {
   padding: 12rpx 16rpx;
-  border-left: 4rpx solid rgba(112, 174, 155, 0.45);
-  background: rgba(0, 0, 0, 0.02);
+  border-left: 4rpx solid var(--app-color-primary, rgba(112, 174, 155, 0.45));
+  background: var(--app-color-surface-muted, rgba(0, 0, 0, 0.02));
   border-radius: 0 12rpx 12rpx 0;
 }
 
 .insight-text {
   font-size: 24rpx;
   line-height: 1.6;
-  color: #3a3a3c;
+  color: var(--app-color-text-primary, #3a3a3c);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

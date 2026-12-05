@@ -1,8 +1,10 @@
 """导演协议和场景快照；不执行角色调用或授予群聊写入权。"""
 import json
+import re
 from dataclasses import dataclass, replace
 
-from sqlalchemy import text
+from sqlalchemy import and_, func, or_, text
+from sqlalchemy.orm import selectinload
 
 from core.models import (GroupRound, GroupRoundCandidate, GroupContentItem, GroupContentVisibility,
                          GroupContentUnit, GroupUnitVisibility, SessionPersona)
@@ -175,8 +177,166 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
             '用户指定回应对象、顺序或次数时优先遵守；需要角色互相回答时选择对应角色发言的 reference，'
             '不要始终退回用户最初的消息。允许 A 回应用户、B 回应 A、A 再回应 B；'
             '不要求每人轮流说话，也不要求用满发言预算。别人向用户提问时不要安排角色代替用户作答；'
-            '没有需要角色承接的新内容时返回 end，等待用户。只决定谁说、回应哪条和何时结束，不代写台词。')
+            '没有需要角色承接的新内容时返回 end，等待用户。只决定谁说、回应哪条和何时结束，不代写台词。'
+            'members 中的 profile 与 current_mood 仅用于结合角色性格与当前情绪判断谁最适合自然接话，'
+            '不得将未说出的设定当作已发生事实，也不代写台词。')
+    if payload.get("earlier_summary"):
+        contract += '\nearlier_summary 是较早已确认轮次的压缩摘要，仅作背景参考；优先承接本轮和最近原文。'
     return [{"role": "system", "content": contract}, {"role": "user", "content": encoded}]
+
+
+def _member_director_profile(character, user_nickname, max_chars=160):
+    from services.conversation.prompting.templates import replace_placeholders
+    char_name = (getattr(character, "name", None) or "AI").strip() or "AI"
+    user_name = (user_nickname or "用户").strip() or "用户"
+    parts = []
+    for raw in (getattr(character, "personality", None), getattr(character, "description", None)):
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        cleaned = re.sub(r"\s+", " ", replace_placeholders(raw, char_name, user_name)).strip()
+        if cleaned and cleaned not in parts:
+            parts.append(cleaned)
+    if not parts:
+        return None
+    combined = "；".join(parts)
+    if len(combined) > max_chars:
+        return combined[:max_chars - 1].rstrip() + "…"
+    return combined
+
+
+def _members_current_moods(session_id, members, round_, candidate, db):
+    moods = {}
+    for member in members:
+        if member.group_origin and member.group_origin.initial_state_json:
+            try:
+                initial = json.loads(member.group_origin.initial_state_json)
+            except (ValueError, TypeError):
+                initial = {}
+            mood = initial.get("current_mood")
+            if isinstance(mood, str) and mood.strip():
+                moods[member.id] = mood.strip()
+    scope_filter = and_(
+        GroupRound.confirmed_at.isnot(None),
+        GroupRound.discarded_at.is_(None),
+        GroupRound.selected_candidate_id == GroupRoundCandidate.id,
+        GroupRoundCandidate.status == "awaiting_confirmation",
+    )
+    if round_ is not None and candidate is not None:
+        scope_filter = or_(
+            and_(GroupRound.round_index < round_.round_index, scope_filter),
+            GroupRoundCandidate.id == candidate.id,
+        )
+    latest_moods = {}
+    ranked = (
+        db.query(
+            GroupContentItem.speaker_persona_id.label("speaker_persona_id"),
+            GroupContentItem.emotion_tag.label("emotion_tag"),
+            func.row_number().over(
+                partition_by=GroupContentItem.speaker_persona_id,
+                order_by=(GroupRound.round_index.desc(), GroupContentItem.sequence.desc()),
+            ).label("rn"),
+        )
+        .join(GroupRoundCandidate, GroupContentItem.candidate_id == GroupRoundCandidate.id)
+        .join(GroupRound, GroupRoundCandidate.round_id == GroupRound.id)
+        .join(
+            GroupContentVisibility,
+            and_(
+                GroupContentVisibility.item_id == GroupContentItem.id,
+                GroupContentVisibility.recipient_persona_id == GroupContentItem.speaker_persona_id,
+                GroupContentVisibility.decision == "visible",
+            ),
+        )
+        .filter(
+            GroupRound.session_id == session_id,
+            GroupContentItem.kind == "utterance",
+            GroupContentItem.speaker_persona_id.in_([member.id for member in members]),
+            GroupContentItem.emotion_tag.isnot(None),
+            scope_filter,
+        )
+        .subquery()
+    )
+    mood_rows = (
+        db.query(ranked.c.speaker_persona_id, ranked.c.emotion_tag)
+        .filter(ranked.c.rn == 1)
+        .all()
+    )
+    for pid, tag in mood_rows:
+        if isinstance(tag, str) and tag.strip():
+            latest_moods[pid] = tag.strip()
+    moods.update(latest_moods)
+    return moods
+
+
+def _serialize_director_rows(rows, ids, turn_policy, reply_target, db):
+    if not rows:
+        return []
+    v2_item_ids = [item.id for item, _, pv in rows if pv == 2]
+    v1_item_ids = [item.id for item, _, pv in rows if pv != 2]
+    units_by_item = {}
+    unit_vis_by_id = {}
+    if v2_item_ids:
+        all_units = []
+        for offset in range(0, len(v2_item_ids), 500):
+            chunk = v2_item_ids[offset:offset + 500]
+            all_units.extend(
+                db.query(GroupContentUnit)
+                .filter(GroupContentUnit.item_id.in_(chunk))
+                .order_by(GroupContentUnit.item_id, GroupContentUnit.unit_index)
+                .all()
+            )
+        for unit in all_units:
+            units_by_item.setdefault(unit.item_id, []).append(unit)
+        unit_ids = [unit.id for unit in all_units]
+        for offset in range(0, len(unit_ids), 500):
+            chunk = unit_ids[offset:offset + 500]
+            for vis in db.query(GroupUnitVisibility).filter(GroupUnitVisibility.unit_id.in_(chunk)).all():
+                unit_vis_by_id.setdefault(vis.unit_id, {})[vis.recipient_persona_id] = vis.decision
+    item_vis_by_id = {}
+    if v1_item_ids:
+        for offset in range(0, len(v1_item_ids), 500):
+            chunk = v1_item_ids[offset:offset + 500]
+            for vis in db.query(GroupContentVisibility).filter(GroupContentVisibility.item_id.in_(chunk)).all():
+                item_vis_by_id.setdefault(vis.item_id, {})[vis.recipient_persona_id] = vis.decision
+
+    from .turn_plan import _user_plan
+    serialized = []
+    for item, owner, protocol_version in rows:
+        if protocol_version == 2:
+            parts = []
+            user_plan = _user_plan(item, owner, db) if turn_policy and item.kind == "user" else None
+            for unit in units_by_item.get(item.id, ()):
+                visibility = unit_vis_by_id.get(unit.id, {})
+                parts.append({
+                    "kind": unit.kind,
+                    "text": owner.user_content[unit.source_start:unit.source_end] if unit.kind == "user" else unit.text,
+                    "recipients": [
+                        {"persona_id": pid, "decision": visibility.get(pid, "hidden")
+                         if unit.kind != "thought" or pid == item.speaker_persona_id else "hidden"}
+                        for pid in ids
+                    ],
+                })
+                if user_plan and user_plan.units[unit.unit_index].meaning:
+                    parts[-1].update(
+                        meaning=user_plan.units[unit.unit_index].meaning,
+                        request_to=list(user_plan.request_targets[unit.unit_index]),
+                        request_reference=f"request:{item.id}:{unit.unit_index}",
+                    )
+            serialized.append({
+                "kind": item.kind,
+                "speaker_persona_id": item.speaker_persona_id,
+                "units": parts,
+                **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {}),
+            })
+        else:
+            visibility = item_vis_by_id.get(item.id, {})
+            serialized.append({
+                "kind": item.kind,
+                "speaker_persona_id": item.speaker_persona_id,
+                "content": owner.user_content if item.kind == "user" else item.content,
+                "recipients": [{"persona_id": pid, "decision": visibility.get(pid, "hidden")} for pid in ids],
+                **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {}),
+            })
+    return serialized
 
 
 @group_session_operation
@@ -191,88 +351,126 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
     db.execute(text("BEGIN"))
     try:
         group = guards.require_group(session_id, db)
-        members = db.query(SessionPersona).filter_by(session_id=session_id).order_by(SessionPersona.member_slot).all()
+        members = (
+            db.query(SessionPersona)
+            .options(selectinload(SessionPersona.character), selectinload(SessionPersona.group_origin))
+            .filter_by(session_id=session_id)
+            .order_by(SessionPersona.member_slot)
+            .all()
+        )
         ids = tuple(member.id for member in members)
         _ids(ids)
-        # 卡片 description/personality 也可能含秘密；原型仅允许名称作为公开成员资料。
-        payload = {"shared_setting": group.shared_setting, "user_nickname": group.user_nickname,
-                   "members": [{"persona_id": member.id, "name": member.character.name} for member in members],
-                   "history": [], "eligible_persona_ids": [], "history_incomplete": False}
         from .session_service import public_greetings
         greetings = public_greetings(group)
-        if greetings:
-            payload["greetings"] = greetings
         response_sources = None
         query = db.query(GroupContentItem, GroupRound).join(GroupRoundCandidate,
             GroupContentItem.candidate_id == GroupRoundCandidate.id).join(GroupRound,
             GroupRoundCandidate.round_id == GroupRound.id).filter(GroupRound.session_id == session_id, GroupRound.discarded_at.is_(None))
+        round_ = None
+        candidate = None
         if candidate_id is None:
             if db.query(GroupRound.id).filter_by(session_id=session_id, confirmed_at=None, discarded_at=None).first():
                 raise GroupDirectorError("pending_round")
             boundary = None
             current = []
+            eligible = ()
         else:
             round_, candidate = guards.require_writable_candidate(session_id, candidate_id, expected_revision, db, scope=scope)
             boundary = round_.round_index
-            current = query.filter(GroupRoundCandidate.id == candidate_id).order_by(GroupContentItem.sequence).all()
-            if reply_target:
-                payload['current_turn_counts'] = [{'persona_id': pid,
-                    'count': sum(item.kind == 'utterance' and item.speaker_persona_id == pid for item, _ in current)}
-                    for pid in ids]
-            eligible = (() if scope is not None and candidate.checkpoint == "user_visibility" else
-                        tuple(pid for pid in ids if member_history(session_id, pid, round_, candidate, 2**63-1, 1, db)))
+            current = (
+                query.filter(GroupRoundCandidate.id == candidate_id)
+                .with_entities(GroupContentItem, GroupRound, GroupRoundCandidate.protocol_version)
+                .order_by(GroupContentItem.sequence)
+                .all()
+            )
             if (turn_policy or reply_target) and candidate.checkpoint != "user_visibility":
                 from .turn_plan import _sources
                 sources = {str(pid): _sources(session_id, pid, round_, candidate, 2**63-1, db) for pid in ids}
                 eligible = tuple(pid for pid in ids if sources[str(pid)])
                 response_sources = {pid: {reference: {key: value for key, value in source.items() if key not in ("content", "units")}
                     for reference, source in values.items()} for pid, values in sources.items()}
-            payload["eligible_persona_ids"] = list(eligible)
+            elif scope is not None and candidate.checkpoint == "user_visibility":
+                eligible = ()
+            else:
+                eligible = tuple(pid for pid in ids if member_history(session_id, pid, round_, candidate, 2**63-1, 1, db))
             if scope is not None and candidate.checkpoint == "user_visibility":
                 current = []
 
-        def content(row):
-            item, owner = row
-            if db.get(GroupRoundCandidate, item.candidate_id).protocol_version == 2:
-                unit_rows = db.query(GroupContentUnit).filter_by(item_id=item.id).order_by(GroupContentUnit.unit_index).all()
-                parts = []
-                from .turn_plan import _user_plan
-                user_plan = _user_plan(item, owner, db) if turn_policy and item.kind == "user" else None
-                for unit in unit_rows:
-                    visibility = dict(db.query(GroupUnitVisibility.recipient_persona_id, GroupUnitVisibility.decision)
-                                      .filter_by(unit_id=unit.id).all())
-                    parts.append({"kind": unit.kind,
-                        "text": owner.user_content[unit.source_start:unit.source_end] if unit.kind == "user" else unit.text,
-                        "recipients": [{"persona_id": pid, "decision": visibility.get(pid, "hidden")
-                            if unit.kind != "thought" or pid == item.speaker_persona_id else "hidden"} for pid in ids]})
-                    if user_plan and user_plan.units[unit.unit_index].meaning:
-                        parts[-1].update(meaning=user_plan.units[unit.unit_index].meaning,
-                            request_to=list(user_plan.request_targets[unit.unit_index]),
-                            request_reference=f"request:{item.id}:{unit.unit_index}")
-                return {"kind": item.kind, "speaker_persona_id": item.speaker_persona_id, "units": parts,
-                        **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {})}
-            visibility = dict(db.query(GroupContentVisibility.recipient_persona_id, GroupContentVisibility.decision)
-                              .filter_by(item_id=item.id).all())
-            return {"kind": item.kind, "speaker_persona_id": item.speaker_persona_id,
-                    "content": owner.user_content if item.kind == "user" else item.content,
-                    "recipients": [{"persona_id": pid, "decision": visibility.get(pid, "hidden")} for pid in ids],
-                    **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {})}
-
-        payload["history"] = [content(row) for row in current]
-        if len(json.dumps(payload, ensure_ascii=False)) > max_chars:
+        member_rows = []
+        moods = _members_current_moods(session_id, members, round_, candidate, db) if reply_target else {}
+        for member in members:
+            entry = {"persona_id": member.id, "name": member.character.name}
+            if reply_target:
+                profile = _member_director_profile(member.character, group.user_nickname)
+                if profile:
+                    entry["profile"] = profile
+                mood = moods.get(member.id)
+                if mood:
+                    entry["current_mood"] = mood
+            member_rows.append(entry)
+        # 卡片 description/personality 也可能含秘密；非共同群聊模式仅允许名称作为公开成员资料。
+        payload = {"shared_setting": group.shared_setting, "user_nickname": group.user_nickname,
+                   "members": member_rows,
+                   "history": [], "eligible_persona_ids": list(eligible), "history_incomplete": False}
+        if greetings:
+            payload["greetings"] = greetings
+        if candidate_id is not None and reply_target:
+            payload['current_turn_counts'] = [{'persona_id': pid,
+                'count': sum(item.kind == 'utterance' and item.speaker_persona_id == pid for item, _, _ in current)}
+                for pid in ids]
+        payload["history"] = _serialize_director_rows(current, ids, turn_policy, reply_target, db)
+        payload_len = len(json.dumps(payload, ensure_ascii=False))
+        if payload_len > max_chars:
             raise GroupDirectorError("context_budget")
-        older = query.filter(GroupRound.confirmed_at.isnot(None),
+        if reply_target:
+            from .context_compression import read_group_context_summary
+            snapshot_limit = None
+            if candidate is not None and candidate.call_snapshot_json:
+                snapshot_limit = json.loads(candidate.call_snapshot_json).get("history_limit")
+            earlier_summary = read_group_context_summary(
+                session_id,
+                boundary if boundary is not None else 2**63 - 1,
+                db,
+                preserve_recent=True,
+                history_limit=snapshot_limit,
+            )
+            if earlier_summary:
+                trial_summary = {**payload, "earlier_summary": earlier_summary}
+                trial_len = len(json.dumps(trial_summary, ensure_ascii=False))
+                if trial_len <= max_chars:
+                    payload["earlier_summary"] = earlier_summary
+                    payload_len = trial_len
+        older_query = query.filter(GroupRound.confirmed_at.isnot(None),
             GroupRound.selected_candidate_id == GroupRoundCandidate.id, GroupRoundCandidate.status == "awaiting_confirmation")
         if boundary is not None:
-            older = older.filter(GroupRound.round_index < boundary)
+            older_query = older_query.filter(GroupRound.round_index < boundary)
+        older_query = (
+            older_query
+            .with_entities(GroupContentItem, GroupRound, GroupRoundCandidate.protocol_version)
+            .order_by(GroupRound.round_index.desc(), GroupContentItem.sequence.desc())
+        )
         prefix = []
-        for row in older.order_by(GroupRound.round_index.desc(), GroupContentItem.sequence.desc()).yield_per(100):
-            item = content(row)
-            trial = {**payload, "history": [item] + list(reversed(prefix)) + payload["history"]}
-            if len(json.dumps(trial, ensure_ascii=False)) > max_chars:
-                payload["history_incomplete"] = True
+        has_history = bool(payload["history"])
+        offset = 0
+        batch_size = 40
+        stop = False
+        while not stop:
+            chunk = older_query.offset(offset).limit(batch_size).all()
+            if not chunk:
                 break
-            prefix.append(item)
+            offset += len(chunk)
+            for item in _serialize_director_rows(chunk, ids, turn_policy, reply_target, db):
+                item_len = len(json.dumps(item, ensure_ascii=False))
+                delta = item_len + (2 if has_history else 0)
+                if payload_len + delta > max_chars:
+                    payload["history_incomplete"] = True
+                    stop = True
+                    break
+                payload_len += delta
+                has_history = True
+                prefix.append(item)
+            if len(chunk) < batch_size:
+                break
         payload["history"] = list(reversed(prefix)) + payload["history"]
         if response_sources is not None:
             payload["response_sources"] = response_sources
@@ -281,6 +479,8 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
                 payload["history"].pop(0)
                 payload["history_incomplete"] = True
                 _trim_sources(payload)
+            if len(json.dumps(payload, ensure_ascii=False)) > max_chars and "earlier_summary" in payload:
+                payload.pop("earlier_summary")
             if len(json.dumps(payload, ensure_ascii=False)) > max_chars:
                 raise GroupDirectorError("context_budget")
         return DirectorContext(json.dumps(payload, ensure_ascii=False), ids, tuple(payload["eligible_persona_ids"]),

@@ -63,7 +63,7 @@ watch(
 .generation-backdrop {
   position: absolute;
   inset: 0;
-  background: #17291f70;
+  background: var(--app-color-mask, rgba(23, 41, 31, 0.44));
   backdrop-filter: blur(8px);
 }
 .generation-sheet {
@@ -71,7 +71,9 @@ watch(
   width: 100%;
   max-width: 640px;
   max-height: 90vh;
-  background: #fff;
+  background: var(--app-color-surface, #ffffff);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  box-shadow: var(--app-shadow-card, 0 18rpx 48rpx rgba(45, 72, 62, 0.14));
   border-radius: 28rpx;
   overflow: hidden;
   display: flex;
@@ -82,6 +84,7 @@ watch(
   display: flex;
   justify-content: space-between;
   align-items: center;
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 .sheet-heading button {
   margin: 0;
@@ -91,20 +94,21 @@ watch(
   line-height: 60rpx;
   border-radius: 50%;
   font-size: 38rpx;
-  background: #f1f5f1;
-  color: #7c8983;
+  background: var(--app-color-surface-muted, #f1f5f1);
+  color: var(--app-color-text-secondary, #7c8983);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 .sheet-kicker {
   display: block;
   font-size: 18rpx;
   letter-spacing: 3rpx;
-  color: #71917f;
+  color: var(--app-color-primary-strong, #4f8e7c);
   margin-bottom: 8rpx;
 }
 .sheet-title {
   font-size: 32rpx;
   font-weight: 700;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 .sheet-body {
   height: 480rpx;
@@ -112,29 +116,41 @@ watch(
   min-height: 0;
 }
 .sheet-inner {
-  padding: 0 32rpx 32rpx;
+  padding: 20rpx 32rpx 32rpx;
 }
 .scope-hint {
   display: block;
   font-size: 23rpx;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #7c8983);
   line-height: 1.8;
   margin-bottom: 24rpx;
 }
 .load-error {
   padding: 20rpx;
-  background: #fff6e8;
-  color: #8f7045;
+  background: rgba(201, 165, 107, 0.16);
+  border: 1px solid rgba(201, 165, 107, 0.3);
+  border-radius: 16rpx;
+  color: var(--app-color-text-primary, #26332e);
   font-size: 24rpx;
   margin-bottom: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.load-error button {
+  margin: 0;
+  background: var(--app-color-surface, #ffffff);
+  color: var(--app-color-text-primary, #26332e);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.1));
 }
 .sheet-footer {
   padding: 24rpx 32rpx max(24rpx, env(safe-area-inset-bottom));
-  border-top: 1px solid #e2e9e3;
+  border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 .sheet-footer button {
-  background: #4f8e7c;
-  color: #fff;
+  background: var(--app-color-primary-strong, #4f8e7c);
+  color: #ffffff;
   border-radius: 18rpx;
   font-size: 27rpx;
 }

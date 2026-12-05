@@ -68,7 +68,7 @@
             <view class="preview-identity">
               <AvatarImage
                 class="preview-avatar"
-                :src="getAvatarUrl(card.avatar_path || '')"
+                :src="getAvatarUrl(card.avatar_path || '', 'card')"
                 :lazy-load="false"
               />
               <view class="preview-name"
@@ -379,7 +379,7 @@ const confirm = () => {
 .sheet-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(28, 44, 37, 0.46);
+  background: var(--app-color-mask, rgba(28, 44, 37, 0.46));
   backdrop-filter: blur(8px);
 }
 .import-sheet {
@@ -392,8 +392,10 @@ const confirm = () => {
   flex-direction: column;
   border-radius: 32rpx;
   background: var(--app-color-surface, #fff);
+  color: var(--app-color-text-primary, #26332e);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   overflow: hidden;
-  box-shadow: 0 24px 90px #15291e33;
+  box-shadow: var(--app-shadow-raised, 0 24px 90px #15291e33);
 }
 .sheet-header {
   display: flex;
@@ -406,14 +408,14 @@ const confirm = () => {
   display: block;
   font-size: 18rpx;
   letter-spacing: 3rpx;
-  color: #71917f;
+  color: var(--app-color-primary-strong, #427a6a);
   margin-bottom: 8rpx;
 }
 .sheet-title {
   display: block;
   font-size: 34rpx;
   font-weight: 700;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 .sheet-close {
   margin: 0;
@@ -423,8 +425,8 @@ const confirm = () => {
   line-height: 58rpx;
   border-radius: 50%;
   font-size: 40rpx;
-  background: #f3f6f3;
-  color: #718177;
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
 }
 .sheet-close::after,
 .preview-tabs button::after,
@@ -435,13 +437,14 @@ const confirm = () => {
   display: flex;
   justify-content: space-between;
   gap: 8rpx;
-  background: #f5f8f5;
+  background: var(--app-color-surface-muted, #f1f5f3);
   padding: 18rpx 32rpx;
   font-size: 20rpx;
-  color: #89958d;
+  color: var(--app-color-text-muted, #68766f);
 }
 .import-steps .done {
-  color: #4f8e7c;
+  color: var(--app-color-primary-strong, #427a6a);
+  font-weight: 600;
 }
 .sheet-scroll {
   flex: 1;
@@ -461,35 +464,35 @@ const confirm = () => {
 .file-illustration {
   width: 120rpx;
   height: 150rpx;
-  background: linear-gradient(150deg, #f3eee1, #dbece2);
-  border: 6rpx solid #fff;
+  background: linear-gradient(150deg, var(--app-color-surface-muted, #f3eee1), var(--app-color-primary-soft, #dbece2));
+  border: 6rpx solid var(--app-color-surface, #fff);
   border-radius: 18rpx;
-  box-shadow: 0 12rpx 40rpx #405c4220;
+  box-shadow: var(--app-shadow-soft, 0 12rpx 40rpx #405c4220);
   transform: rotate(-8deg);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 42rpx;
-  color: #66856c;
+  color: var(--app-color-primary-strong, #427a6a);
   margin-bottom: 12rpx;
 }
 .file-title {
   font-size: 32rpx;
   font-weight: 600;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
 }
 .file-description {
   font-size: 27rpx;
   line-height: 1.8;
   text-align: center;
-  color: #697c70;
+  color: var(--app-color-text-secondary, #64716b);
   max-width: 540rpx;
 }
 .file-tip {
   display: block;
   font-size: 24rpx;
   line-height: 1.8;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #64716b);
   margin-bottom: 20rpx;
 }
 .primary-button,
@@ -501,13 +504,13 @@ const confirm = () => {
   line-height: 84rpx;
 }
 .primary-button {
-  background: #4f8e7c;
+  background: var(--app-color-primary, #70ae9b);
   color: white;
   font-weight: 600;
 }
 .secondary-button {
-  background: #f3f6f3;
-  color: #597363;
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-primary-strong, #427a6a);
 }
 .choose-button {
   min-width: 360rpx;
@@ -518,11 +521,11 @@ const confirm = () => {
   flex-direction: column;
   gap: 12rpx;
   padding: 24rpx;
-  background: #fff5ec;
-  border: 1px solid #f0dcc7;
+  background: rgba(217, 101, 93, 0.1);
+  border: 1px solid rgba(217, 101, 93, 0.24);
   border-radius: 20rpx;
   font-size: 25rpx;
-  color: #8c6345;
+  color: var(--app-color-danger, #d9655d);
   line-height: 1.7;
   overflow-wrap: anywhere;
   width: 100%;
@@ -549,7 +552,7 @@ const confirm = () => {
 .preview-eyebrow {
   display: block;
   font-size: 20rpx;
-  color: #7c8983;
+  color: var(--app-color-text-muted, #68766f);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -558,18 +561,18 @@ const confirm = () => {
   display: block;
   font-size: 34rpx;
   font-weight: 700;
-  color: #26332e;
+  color: var(--app-color-text-primary, #26332e);
   margin: 10rpx 0;
   word-break: break-word;
 }
 .creator-line {
   display: block;
   font-size: 23rpx;
-  color: #6f8577;
+  color: var(--app-color-primary-strong, #427a6a);
 }
 .preview-counts {
   display: flex;
-  background: #f3f7f3;
+  background: var(--app-color-surface-muted, #f1f5f3);
   border-radius: 20rpx;
   margin: 28rpx 0;
   padding: 22rpx 0;
@@ -584,16 +587,17 @@ const confirm = () => {
 .preview-counts text:first-child {
   font-size: 34rpx;
   font-weight: 700;
-  color: #4f7560;
+  color: var(--app-color-primary-strong, #427a6a);
 }
 .preview-counts text:last-child {
   font-size: 21rpx;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #64716b);
 }
 .missing-notice {
   padding: 20rpx;
-  background: #fff6e8;
-  color: #8f7045;
+  background: rgba(214, 156, 74, 0.12);
+  border: 1px solid rgba(214, 156, 74, 0.24);
+  color: var(--app-color-warning, #d69c4a);
   font-size: 24rpx;
   line-height: 1.7;
   border-radius: 16rpx;
@@ -601,7 +605,7 @@ const confirm = () => {
 }
 .import-modes {
   padding: 24rpx;
-  border: 1px solid #e0e8e1;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 20rpx;
   margin-bottom: 28rpx;
 }
@@ -609,38 +613,39 @@ const confirm = () => {
   display: block;
   font-size: 25rpx;
   font-weight: 600;
+  color: var(--app-color-text-primary, #26332e);
   margin-bottom: 16rpx;
 }
 .mode-option {
   margin: 12rpx 0;
   padding: 18rpx 20rpx;
-  border: 1px solid #e2e9e3;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 14rpx;
-  background: white;
+  background: var(--app-color-background, #f7f9f7);
   line-height: 1.5;
   text-align: left;
 }
 .mode-option.active {
-  border-color: #4f8e7c;
-  background: #eef6f1;
+  border-color: var(--app-color-primary, #70ae9b);
+  background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
 }
 .mode-option text {
   display: block;
   font-size: 24rpx;
-  color: #355b47;
+  color: var(--app-color-text-primary, #26332e);
 }
 .mode-option text:last-child {
   font-size: 21rpx;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #64716b);
   margin-top: 6rpx;
 }
 .mode-footnote {
   font-size: 22rpx;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #64716b);
 }
 .preview-tabs {
   display: flex;
-  border-bottom: 1px solid #e2e9e3;
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   margin-bottom: 28rpx;
 }
 .preview-tabs button {
@@ -650,19 +655,19 @@ const confirm = () => {
   background: transparent;
   border-radius: 0;
   font-size: 24rpx;
-  color: #7c8983;
+  color: var(--app-color-text-secondary, #64716b);
   line-height: 76rpx;
 }
 .preview-tabs .active {
-  color: #4f8e7c;
+  color: var(--app-color-primary-strong, #427a6a);
   font-weight: 600;
-  border-bottom: 4rpx solid #4f8e7c;
+  border-bottom: 4rpx solid var(--app-color-primary, #70ae9b);
 }
 .content-label {
   display: block;
   font-size: 26rpx;
   font-weight: 600;
-  color: #355b47;
+  color: var(--app-color-text-primary, #26332e);
   margin: 24rpx 0 18rpx;
 }
 .preview-tags {
@@ -670,17 +675,17 @@ const confirm = () => {
   flex-wrap: wrap;
   gap: 12rpx;
 }
-.preview-tag-toggle { margin: 12rpx 0 0; padding: 0; background: transparent; color: #4f8e7c; font-size: 22rpx; line-height: 48rpx; text-align: left; }
+.preview-tag-toggle { margin: 12rpx 0 0; padding: 0; background: transparent; color: var(--app-color-primary-strong, #427a6a); font-size: 22rpx; line-height: 48rpx; text-align: left; }
 .preview-tag-toggle::after { border: 0; }
 .preview-tags text {
   padding: 7rpx 14rpx;
-  background: #f4f5ef;
-  color: #7a8264;
+  background: var(--app-color-surface-muted, #f1f5f3);
+  color: var(--app-color-text-secondary, #64716b);
   font-size: 20rpx;
   border-radius: 10rpx;
 }
 .world-entry {
-  border-bottom: 1px solid #e2e9e3;
+  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   padding-bottom: 24rpx;
 }
 .sheet-footer {
@@ -688,8 +693,8 @@ const confirm = () => {
   gap: 16rpx;
   padding: 24rpx 32rpx;
   padding-bottom: max(24rpx, env(safe-area-inset-bottom));
-  border-top: 1px solid #e2e9e3;
-  background: white;
+  border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background: var(--app-color-surface, #ffffff);
 }
 .sheet-footer .primary-button {
   flex: 1;

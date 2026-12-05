@@ -199,3 +199,25 @@ class GroupSessionRoutesTests(unittest.TestCase):
         self.assertEqual("nice to meet you", listed[0]["last_message"]["content"])
         self.assertIsNone(listed[1]["last_message"])
         self.assertEqual(listed[0], self.client.get(f"/group-sessions/{sid1}").json())
+
+    def test_rename_group_session_updates_title_and_enforces_boundaries(self):
+        created = self.client.post("/group-sessions", json=self.payload).json()
+        gid = created["session_id"]
+
+        renamed = self.client.put(f"/group-sessions/{gid}/title", json={"title": "  深夜酒馆  "})
+        self.assertEqual(200, renamed.status_code, renamed.text)
+        self.assertEqual("深夜酒馆", renamed.json()["title"])
+        self.assertEqual("深夜酒馆", self.client.get(f"/group-sessions/{gid}").json()["title"])
+        self.assertEqual("深夜酒馆", self.client.get("/group-sessions").json()["sessions"][0]["title"])
+
+        self.assertEqual(404, self.client.put("/group-sessions/999999/title", json={"title": "不存在"}).status_code)
+        self.assertEqual(409, self.client.put("/group-sessions/10/title", json={"title": "单聊禁止"}).status_code)
+        for bad in ({"title": "   "}, {"title": "a" * 51}, {"title": "ok", "extra": 1}):
+            self.assertEqual(422, self.client.put(f"/group-sessions/{gid}/title", json=bad).status_code)
+
+        lock = get_session_lock(gid)
+        asyncio.run(lock.acquire())
+        try:
+            self.assertEqual(409, self.client.put(f"/group-sessions/{gid}/title", json={"title": "锁定冲突"}).status_code)
+        finally:
+            lock.release()

@@ -7,6 +7,7 @@
 
 # Personal drafts and third-party reference copies remain local.
 /docs/local/
+/plan.md
 
 # Machine-specific frontend deployment settings.
 /app-frontend/.env.production

@@ -87,7 +87,9 @@ Prompt 模块集中在 `services/conversation/prompting/`。调用方从对应�
 
 `application/charx_upload.py` 在读取 CHARX 请求体前完成鉴权，限制流式请求总字节与并发上传，再交给仅允许一个文件的 multipart 解析。`services/media/charx_plan.py` 明确 CCv3 字段映射与兼容性报告；`charx_import.py` 负责有界 ZIP 读取、短期预览、素材去重与确认保存。解压和像素解码在生命周期锁外运行，同一 ZIP 条目的失败也缓存；临时目录不公开。`application.lifecycle` 管理每 60 秒回收过期预览的任务。状态接口从 SQLite 幂等回执恢复已提交结果，不依赖临时文件；取消/过期仅保留短期状态标记。`character_portraits.content_sha256` 支持跨上传去重，旧资源按需填充，资源共享仍沿用 Outbox 引用检查。保持单进程部署，不引入额外任务队列。
 
-`schemas.py` 当前体量较小，仍集中管理；`core/models.py` 的 ORM 关系和迁移链保持原样。数据库、头像、音频、配置和虚拟环境位置不因代码目录整理而移动。
+`schemas.py` 当前体量较小，仍集中管理。ORM 定义已按领域拆分为 `core/models/` 子包（`base.py`、`character.py`、`session.py`、`group.py`、`memory.py`、`lorebook.py`、`infra.py`），由 `core/models/__init__.py` 全量重导出全部表模型、枚举与触发器安装钩子并保持无配置/数据库导入副作用，Alembic 迁移链与表关系保持原样。数据库、头像、音频、配置和虚拟环境位置不因代码目录整理而移动。
+
+单聊会话路由按领域拆出 `routers/session_messages.py`、`routers/session_memories.py` 与 `routers/session_consolidations.py`（均使用 `SessionAPIRouter` 保持单聊访问边界），由 `routers/sessions.py` 统一挂载并保留原有端点函数的顶层兼容重导出。
 
 CHARX 确认区分新建、追加素材和更新已有角色；设定合并、独立世界书同步、默认开场交换与素材写入、回执在同一事务完成。已有角色名称保留，世界书只有显式开启同步时替换。GIF/APNG/WebP 保留原文件，逐帧校验并累计解码预算，单图最多 300 帧；首帧缩略图不代替原动画。预览位于系统临时目录，确认后的所选资源进入 `app.upload_avatar_dir`；目录规则和客户端能力边界见[角色卡说明](../features/CHARACTER_CARDS.md#charx-首版)。
 

@@ -3,8 +3,8 @@ import asyncio
 import logging
 from sqlalchemy.orm import Session
 from core.locking import group_execution, require_group_runtime
-from core.models import GroupRoundCandidate
-from . import operation_service as operations, guards
+from core.models import GroupRoundCandidate, GroupRoundOperation
+from . import operation_service as operations, guards, query_service as queries
 from . import generation_service as generation, checkpoint_service as checkpoints
 from .call_snapshot import capture_group_calls, restore_group_calls
 from .round_service import _execute_round, GroupRoundBudget
@@ -52,6 +52,7 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
         async with group_execution(session_id, engine, runtime) as execution:
             scope = None
             target = None
+            op_key = None
             try:
                 snapshot = None
                 if request["kind"] != "resume":
@@ -69,6 +70,8 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                 if not created:
                     accepted.set_result((True, receipt))
                     return
+                op_key = (session_id, receipt["operation_id"])
+                runtime.operation_tasks[op_key] = asyncio.current_task()
                 scope = bind_target(execution, receipt, db)
                 target = dict(round_id=scope.round_id, candidate_id=scope.candidate_id,
                               revision=receipt["accepted"]["candidate_revision"])
@@ -80,15 +83,15 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                     snapshot, _ = restore_group_calls(db.get(GroupRoundCandidate, scope.candidate_id), guards.member_ids(session_id, db))
                     db.rollback()
                 budget = GroupRoundBudget(max(1, progress["remaining"]), 300, snapshot.call_timeout, director_ending=snapshot.director_ending)
-                async def execute(invoke):
+                async def execute(invoke, *, compress_context=False):
                     return await _execute_round(session_id, progress["user_content"], db, execution, snapshot, budget,
-                        invoke, False, 2, target=target, scope=scope, progress=progress)
+                        invoke, False, 2, target=target, scope=scope, progress=progress, compress_context=compress_context)
                 if progress["remaining"] == 0 or call_model is not None:
                     return await execute(call_model)
                 async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
                     async def invoke(stage, parameters):
                         return await client.chat.completions.create(**parameters)
-                    return await execute(invoke)
+                    return await execute(invoke, compress_context=True)
             except BaseException as exc:
                 if scope is not None:
                     try:
@@ -101,3 +104,33 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 logger.warning("后台群聊未完成 error_type=%s", type(exc).__name__)
+            finally:
+                if op_key is not None:
+                    runtime.operation_tasks.pop(op_key, None)
+
+
+@group_session_operation
+async def cancel_group_operation(session_id, operation_id, db, *, runtime):
+    """安全请求取消活动中的群聊生成任务，并等待后台完成检查点收敛与锁释放。"""
+    guards.require_group(session_id, db)
+    guards.require_clean_transaction(db)
+    guards.positive(operation_id, "操作 ID")
+    require_group_runtime(runtime, db.get_bind())
+    operation = db.query(GroupRoundOperation).filter_by(id=operation_id, session_id=session_id).first()
+    if operation is None:
+        raise guards.GroupSessionNotFound("群聊操作不存在")
+    request_id = operation.client_request_id
+    db.rollback()
+
+    task = runtime.operation_tasks.get((session_id, operation_id))
+    cancel_requested = False
+    if task is not None and not task.done():
+        task.cancel()
+        cancel_requested = True
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=5.0)
+        except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+            pass
+
+    detail = queries.get_group_request(session_id, request_id, db)
+    return {**detail, "cancel_requested": cancel_requested}

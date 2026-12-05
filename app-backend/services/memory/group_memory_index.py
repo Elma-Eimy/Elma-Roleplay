@@ -60,6 +60,38 @@ class SemanticQuery:
             return {}
 
 
+def _semantic_query_text(passages: tuple[str, ...], max_chars: int = 2400) -> str:
+    """在总长上限内保底保留短段落原文，避免单段长描写挤掉短问题。"""
+    cleaned = tuple(dict.fromkeys(p.strip() for p in passages if isinstance(p, str) and p.strip()))
+    if not cleaned:
+        return ""
+    joined = "\n".join(cleaned)
+    if len(joined) <= max_chars:
+        return joined
+    count = len(cleaned)
+    separator_budget = count - 1
+    if max_chars <= separator_budget:
+        return joined[:max_chars]
+    available = max_chars - separator_budget
+    floor = max(1, available // count)
+    short_used = sum(len(text) for text in cleaned if len(text) <= floor)
+    long_indices = [index for index, text in enumerate(cleaned) if len(text) > floor]
+    long_budget = max(0, available - short_used)
+    per_long = long_budget // len(long_indices) if long_indices else 0
+    extra = long_budget % len(long_indices) if long_indices else 0
+    parts = []
+    long_pos = 0
+    for text in cleaned:
+        if len(text) <= floor:
+            parts.append(text)
+        else:
+            take = per_long + (1 if long_pos < extra else 0)
+            if take > 0:
+                parts.append(text[:take])
+            long_pos += 1
+    return "\n".join(part for part in parts if part)[:max_chars]
+
+
 @group_session_operation
 def unified_memories(persona_id, round_index, ceiling, passages, db, distances, *, include_ids=False, facts=False, limit=3):
     if type(limit) is not int or not 1 <= limit <= 12:
@@ -70,7 +102,7 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
         return []
     if distances is None and db.execute(text("SELECT 1 FROM group_recall_cards WHERE persona_id=:pid "
             "AND id<=:ceiling AND indexed=1 LIMIT 1"), {"pid": persona_id, "ceiling": ceiling}).first():
-        return SemanticQuery(persona_id, ceiling, max(passages, key=len))
+        return SemanticQuery(persona_id, ceiling, _semantic_query_text(passages))
     terms = set().union(*(_terms(p) for p in passages))
     best = {}
     view = CARD_ROWS + " AND d.persona_id=:pid AND d.id<=:ceiling AND (s.id IS NOT NULL OR r.round_index<:turn)"

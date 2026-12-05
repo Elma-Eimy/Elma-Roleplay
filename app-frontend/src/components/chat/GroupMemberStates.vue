@@ -37,7 +37,7 @@ import { getAvatarUrl } from "@/api/characters";
 const props = defineProps<{ states: GroupCandidateMemberState[]; members: GroupSessionMember[]; userNickname: string }>();
 const expanded = ref<Record<number, boolean>>({});
 const memberImage = (state: GroupCandidateMemberState) => getAvatarUrl(state.portrait?.image_path
-  || props.members.find(member => member.persona_id === state.persona_id)?.character.avatar_path || '');
+  || props.members.find(member => member.persona_id === state.persona_id)?.character.avatar_path || '', 'sm');
 const memberName = (id: number) => {
   const member = props.members.find(row => row.persona_id === id);
   return member?.character.name || "未知成员";

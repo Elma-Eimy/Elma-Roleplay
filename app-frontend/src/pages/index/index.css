@@ -12,14 +12,26 @@
 
 /* ===== 顶部操作与菜单 ===== */
 .plus-btn {
+  position: relative;
   width: 72rpx;
   height: 72rpx;
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   transition: transform var(--app-motion-normal, 240ms) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.plus-btn::after {
+  content: "";
+  position: absolute;
+  inset: -8rpx;
+}
+
 .plus-btn:active {
   transform: scale(0.94);
+}
+
+.plus-btn:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
 }
 
 .plus-btn.is-active {
@@ -30,12 +42,14 @@
 .plus-icon {
   width: 32rpx;
   height: 32rpx;
+  filter: var(--app-icon-filter, none);
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .menu-icon {
   width: 36rpx;
   height: 36rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 /* ===== 下拉快捷菜单 ===== */
@@ -149,6 +163,13 @@
 
 .featured-card:active {
   transform: scale(0.986);
+}
+
+.featured-card:focus-visible,
+.story-row:focus-visible,
+.character-shortcut:focus-visible {
+  outline: 4rpx solid rgba(66, 122, 106, 0.32);
+  outline-offset: 4rpx;
 }
 
 .featured-art {
@@ -302,8 +323,8 @@
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: var(--app-radius-lg, 36rpx);
   background:
-    radial-gradient(circle at 92% 12%, rgba(139, 184, 220, 0.18), transparent 42%),
-    linear-gradient(140deg, rgba(255, 255, 255, 0.98), rgba(239, 246, 242, 0.96));
+    radial-gradient(circle at 92% 12%, rgba(112, 174, 155, 0.14), transparent 45%),
+    var(--app-color-surface, #ffffff);
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
 }
 
@@ -525,7 +546,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgba(255, 255, 255, 0.86);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.86));
 }
 
 .group-avatar-tile.is-lead {
@@ -630,7 +651,7 @@
   gap: 8rpx;
   border: 1px dashed var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: var(--app-radius-md, 24rpx);
-  background-color: rgba(255, 255, 255, 0.48);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.48));
 }
 
 .recent-prompt-title {
@@ -682,9 +703,9 @@
 .skeleton-character {
   background: linear-gradient(
     100deg,
-    rgba(255, 255, 255, 0.54) 10%,
-    rgba(255, 255, 255, 0.96) 34%,
-    rgba(255, 255, 255, 0.54) 58%
+    var(--app-color-skeleton-base, rgba(255, 255, 255, 0.54)) 10%,
+    var(--app-color-skeleton-shine, rgba(255, 255, 255, 0.96)) 34%,
+    var(--app-color-skeleton-base, rgba(255, 255, 255, 0.54)) 58%
   );
   background-size: 220% 100%;
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
@@ -724,99 +745,9 @@
   }
 }
 
-/* ===== 重命名模态框 ===== */
-.rename-modal-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  background-color: var(--app-color-mask, rgba(25, 37, 32, 0.42));
-  backdrop-filter: blur(10px);
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: fadeIn 0.2s ease;
-}
-
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-.rename-modal {
-  width: 580rpx;
-  background-color: var(--app-color-surface, #ffffff);
-  border-radius: var(--app-radius-lg, 32rpx);
-  padding: 44rpx 36rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 28rpx;
-  box-shadow: var(--app-shadow-card, 0 18rpx 48rpx rgba(45, 72, 62, 0.1));
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-}
-
-.modal-title {
-  font-size: 32rpx;
-  font-weight: 600;
-  color: var(--app-color-text-primary, #26332e);
-  text-align: center;
-}
-
-.rename-input {
-  width: 100%;
-  height: 80rpx;
-  background-color: var(--app-color-background, #f7f9f7);
-  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-  border-radius: 16rpx;
-  padding: 0 20rpx;
-  font-size: 28rpx;
-  color: var(--app-color-text-primary, #26332e);
-  box-sizing: border-box;
-}
-
-.rename-input:focus {
-  border-color: var(--app-color-primary, #70ae9b);
-  background-color: var(--app-color-surface, #ffffff);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 20rpx;
-}
-
-.modal-btn {
-  flex: 1;
-  height: 80rpx;
-  border-radius: 40rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26rpx;
-  font-weight: 600;
-  transition: all 0.2s;
-}
-
-.modal-btn.cancel {
-  background-color: rgba(38, 51, 46, 0.05);
-  color: var(--app-color-text-secondary, #64716b);
-}
-
-.modal-btn.cancel:active {
-  background-color: rgba(38, 51, 46, 0.1);
-}
-
-.modal-btn.save {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
-  color: #ffffff;
-}
-
-.modal-btn.save:active {
-  background-color: #427a6a;
-  transform: scale(0.97);
 }
 
 /* Android Performance Fallbacks (Disable Frosted Glass) */
@@ -825,11 +756,6 @@
   background-color: var(--app-color-surface, #ffffff) !important;
   box-shadow: var(--app-shadow-card, 0 18rpx 48rpx rgba(45, 72, 62, 0.12)) !important;
   border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.12)) !important;
-}
-
-.is-android .rename-modal-backdrop {
-  backdrop-filter: none !important;
-  background-color: rgba(25, 37, 32, 0.56) !important;
 }
 
 /* 人物卡保留无图角色的文字入口。 */

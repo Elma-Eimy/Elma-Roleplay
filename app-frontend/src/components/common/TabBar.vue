@@ -5,7 +5,13 @@
       <view 
         class="tab-item" 
         :class="{ 'is-active': activeTab === 'index' }" 
+        role="button"
+        aria-label="会话"
+        :aria-current="activeTab === 'index' ? 'page' : undefined"
+        tabindex="0"
         @tap="switchTab('/pages/index/index')"
+        @keydown.enter.prevent="switchTab('/pages/index/index')"
+        @keydown.space.prevent="switchTab('/pages/index/index')"
       >
         <image 
           class="tab-icon" 
@@ -19,7 +25,13 @@
       <view 
         class="tab-item" 
         :class="{ 'is-active': activeTab === 'character' }" 
+        role="button"
+        aria-label="角色"
+        :aria-current="activeTab === 'character' ? 'page' : undefined"
+        tabindex="0"
         @tap="switchTab('/pages/character/index')"
+        @keydown.enter.prevent="switchTab('/pages/character/index')"
+        @keydown.space.prevent="switchTab('/pages/character/index')"
       >
         <image 
           class="tab-icon" 
@@ -33,7 +45,13 @@
       <view 
         class="tab-item" 
         :class="{ 'is-active': activeTab === 'settings' }" 
+        role="button"
+        aria-label="设置"
+        :aria-current="activeTab === 'settings' ? 'page' : undefined"
+        tabindex="0"
         @tap="switchTab('/pages/settings/index')"
+        @keydown.enter.prevent="switchTab('/pages/settings/index')"
+        @keydown.space.prevent="switchTab('/pages/settings/index')"
       >
         <image 
           class="tab-icon" 
@@ -116,7 +134,13 @@ const switchTab = (url: string) => {
 }
 
 .tab-item.is-active {
-  color: var(--app-color-primary-strong, #4f8e7c);
+  color: var(--app-color-primary-strong, #427a6a);
+}
+
+.tab-item:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: -6rpx;
+  border-radius: 40rpx;
 }
 
 .tab-icon {
@@ -126,7 +150,12 @@ const switchTab = (url: string) => {
 }
 
 .tab-item.is-active .tab-icon {
-  transform: scale(1.1) translateY(-2rpx);
+  filter: var(--app-icon-filter, none);
+  transform: scale(1.06) translateY(-2rpx);
+}
+
+.tab-item:not(.is-active) .tab-icon {
+  filter: var(--app-icon-filter, none);
 }
 
 .tab-label {

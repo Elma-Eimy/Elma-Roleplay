@@ -1,88 +1,101 @@
 <template>
   <view class="page-container group-chat-page"
     :style="paletteStyle"
-    :class="[`font-${chatSettingsStore.readingPrefs.fontScale}`, `spacing-${chatSettingsStore.readingPrefs.lineSpacing}`,
-      `style-${chatSettingsStore.readingPrefs.bubbleStyle}`, `theme-${chatSettingsStore.readingPrefs.colorTheme}`,
-      { 'is-immersive': isImmersive, 'is-android': isAndroid, 'is-portrait-only': isImmersive && isPortraitOnly }]">
-    <ChatSceneBackground :src="backgroundUrl" :immersive="isImmersive" :wide="isWideScreen" @unavailable="onBackgroundUnavailable" />
-    <ChatHeader
-      :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
-      :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '') : ''"
-      :is-android="isAndroid" :show-portrait-toggle="isImmersive" @back="backToList" @open-status="openDetails"
-      @toggle-portrait-view="isPortraitOnly = true"
+    :class="[`font-${chatSettingsStore.readingPrefs.fontScale}`, `family-${chatSettingsStore.readingPrefs.fontFamily || 'sans'}`, `spacing-${chatSettingsStore.readingPrefs.lineSpacing}`,
+      `style-${chatSettingsStore.readingPrefs.bubbleStyle}`, `theme-${chatSettingsStore.readingPrefs.colorTheme}`, `app-theme-${chatSettingsStore.readingPrefs.colorTheme}`,
+      { 'is-immersive': isImmersive && !isSplitStage, 'is-split-stage': isSplitStage, 'is-android': isAndroid, 'is-portrait-only': isImmersive && isPortraitOnly }]">
+    <ChatSceneBackground :src="backgroundUrl" :immersive="isImmersive && !isSplitStage" :wide="isWideScreen" @unavailable="onBackgroundUnavailable" />
+    <ChatPortraitStage
+      v-if="isSplitStage"
+      :src="backgroundUrl"
+      :title="backgroundMember?.character.name || group?.title || '群聊故事'"
+      :subtitle="group?.title || ''"
+      :members="stageMembers"
+      :pinned-persona-id="focusedPersona"
+      can-expand
+      @unavailable="onBackgroundUnavailable"
+      @expand="isPortraitOnly = true"
+      @select-member="toggleStageFocus"
+      @reset-focus="focusedPersona = null"
     />
     <view v-if="isImmersive && isPortraitOnly" class="portrait-only-overlay" @tap="isPortraitOnly = false">
       <view class="portrait-exit-pill"><text class="portrait-exit-text">返回对话</text></view>
     </view>
-    <view class="chat-workspace">
+    <view class="chat-stage-right">
+      <ChatHeader
+        :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
+        :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '', 'sm') : ''"
+        :group-avatars="headerGroupAvatars"
+        :is-android="isAndroid" :show-portrait-toggle="isImmersive && !isSplitStage" @back="backToList" @open-status="openDetails"
+        @toggle-portrait-view="isPortraitOnly = true"
+      />
+      <view class="chat-workspace">
       <view class="chat-conversation">
-        <ChatScrollShell
-          ref="scrollShellRef"
+        <GroupRoundList
+          ref="roundListRef"
+          :group="group"
+          :error="error"
+          :needs-selection="needsSelection"
+          :chronological-rounds="chronologicalRounds"
+          :loading="loading"
+          :loading-rounds="loadingRounds"
+          :rounds-error="roundsError"
+          :has-more-rounds="hasMoreRounds"
+          :deleting="deleting"
+          :operation-busy="operationBusy"
+          :optimistic-user-content="optimisticUserContent"
+          :waiting-members="waitingMembers"
+          :immersive="isImmersive && !isSplitStage"
+          :pending-round-tab="pendingRoundTab"
+          :view-context="roundViewContext"
           :scroll-top="scrollTop"
           :scroll-into-view-id="scrollIntoViewId"
           :scroll-with-animation="scrollWithAnimation"
-          :show-jump-button="hasUnreadBelow || (!isPinnedToBottom && chronologicalRounds.length > 0)"
+          :show-jump-button="hasUnreadBelow || (!isPinnedToBottom && (chronologicalRounds.length > 0 || !!optimisticUserContent))"
           :has-unread="hasUnreadBelow"
-          :is-empty="!!group && !rounds.length && !roundsError && !hasGreetings && !loadingRounds"
+          :is-empty="!!group && !rounds.length && !optimisticUserContent && !roundsError && !hasGreetings && !loadingRounds"
           empty-title="故事从这里开始"
           empty-description="写下你的行动或台词，让角色回应你。"
           @reach-top="onReachTop"
           @scroll-metrics="updateScrollMetrics"
           @jump-to-bottom="onJumpToBottom"
-        >
-          <AppStatusState v-if="loading && !group" kind="loading" title="正在读取群聊" />
-          <AppStatusState v-else-if="!group" kind="error" title="暂时无法查看群聊" :description="error || '请返回故事列表重新选择群聊。'" :action-label="needsSelection ? '返回故事列表' : '重新加载'" @action="retry" />
-          <view v-else class="group-transcript">
-            <view v-if="hasMoreRounds" class="history-actions">
-              <button class="history-pill" :disabled="loading || loadingRounds || deleting || operationBusy" @tap="moreRounds">
-                <text class="history-pill-text">{{ loadingRounds ? '正在读取…' : '加载更早消息' }}</text>
-              </button>
-            </view>
-            <text v-if="roundsError" class="group-error" role="alert">{{ roundsError }}</text>
-            <button v-if="roundsError" class="group-action" :disabled="loading || loadingRounds || deleting" @tap="retryRounds">重新读取发言</button>
-            <template v-if="!hasMoreRounds">
-              <ChatBubble
-                v-for="member in group.members.filter(item => item.greeting_content)"
-                :key="'greeting-' + member.persona_id"
-                :message="{ id: -member.persona_id, role: 'assistant', status: 'done', content: member.greeting_content || '' }"
-                :character-name="`${member.character.name} · 开场`"
-                :avatar-url="getAvatarUrl(member.character.avatar_path || '')"
-                :user-nickname="group.user_nickname"
-                read-only
-              />
-            </template>
-            <AppStatusState v-if="loadingRounds && !rounds.length" kind="loading" title="正在读取发言" />
-            <view v-for="round in chronologicalRounds" :id="`group-round-${round.round_id}`" :key="round.round_id" class="saved-round">
-              <ChatBubble
-                :message="{ id: -round.round_id * 10 - 1, role: 'user', status: 'done', content: round.user_content }"
-                :user-nickname="group.user_nickname"
-                read-only
-              />
-              <GroupUtterances :utterances="round.utterances" :members="group.members" :portraits="round.portraits" :user-nickname="group.user_nickname" />
-              <template v-if="round.pending_candidate">
-                <text class="candidate-notice">{{ round.pending_candidate.error_code === 'resource_paused' ? '重新生成已暂停，已完成回复保留，可继续。' : round.pending_candidate.status === 'failed' ? '重新生成未完成，以下回复已保留，尚未采用。' : '正在重新生成，以下回复尚未采用。' }}</text>
-                <GroupUtterances :utterances="round.pending_candidate.utterances" :members="group.members" :user-nickname="group.user_nickname" />
-              </template>
-              <text v-if="groupRoundNotice(round)" :class="round.status === 'failed' && round.error_code !== 'resource_paused' ? 'group-error round-notice' : 'group-copy round-notice'">{{ groupRoundNotice(round) }}</text>
-              <view v-if="roundActionItems(round).length" class="round-actions">
-                <ChatActionBar :items="roundActionItems(round)" @select="onRoundAction($event, round)" />
-              </view>
-            </view>
-          </view>
-        </ChatScrollShell>
+          @retry="retry"
+          @load-more="moreRounds"
+          @retry-rounds="retryRounds"
+          @select-round-tab="setRoundTab"
+          @round-action="onRoundAction"
+        />
         <view v-if="group" class="group-composer">
           <view v-if="composerFeedback" class="composer-feedback" :class="{ 'is-error': !!operationError }" role="status">
             <text class="feedback-copy">{{ composerFeedback }}</text>
             <button v-if="historyStale && !operationBusy" class="feedback-action" :disabled="loading || loadingRounds" @tap="refreshRounds">刷新</button>
             <button v-else-if="operationError && (pending || current?.active_operation)" class="feedback-action" :disabled="recovering || submitting || loading" @tap="state.recover">{{ recovering ? '查询中' : '查询结果' }}</button>
           </view>
-          <ChatComposer v-model="draft" :use-reasoning="chatSettingsStore.useReasoning" :model-summary="chatSettingsStore.modelSummary"
-            :is-focused="isFocused" :is-android="isAndroid" :keyboard-height="keyboardHeight" :wrapper-style="inputWrapperStyle"
-            :is-generating="operationBusy" :send-disabled="!canSend" :maxlength="20000"
+          <ChatComposer
+            :model-value="optimisticUserContent ? '' : draft"
+            :use-reasoning="chatSettingsStore.useReasoning"
+            :model-summary="chatSettingsStore.modelSummary"
+            :is-focused="isFocused"
+            :is-android="isAndroid"
+            :keyboard-height="keyboardHeight"
+            :wrapper-style="inputWrapperStyle"
+            :is-generating="operationBusy"
+            :can-stop="canCancel"
+            :stopping="cancelling"
+            :disabled="composerDisabled"
+            :send-disabled="!canSend"
+            :character-name="group.title || '群聊成员'"
+            :maxlength="20000"
+            @update:model-value="draft = $event"
             @open-model-settings="openModelSettings"
-            @focus-change="onFocusChange" @line-change="followNewContent" @send="send" />
+            @focus-change="onFocusChange"
+            @line-change="followNewContent"
+            @send="send"
+            @stop="stopGeneration"
+          />
         </view>
       </view>
+    </view>
     </view>
     <PromptPreviewModal :is-open="promptPreview !== null" :messages="promptPreview?.messages || []" :token-estimate="promptPreview?.token_estimate" @close="promptPreview = null" />
     <GenerationSettingsSheet :is-open="isModelSettingsOpen" @close="isModelSettingsOpen = false" />
@@ -107,8 +120,13 @@
       :loading-group="loading"
       :deleting="deleting"
       :group-error="error"
+      :focused-persona-id="focusedPersona"
+      :prompt-error="promptError"
+      :renaming="renaming"
       @close="showDetails = false"
       @update:background-mode="setBackgroundMode"
+      @update:focused-persona-id="focusedPersona = $event"
+      @rename-group="openRenameModal"
       @delete-session="remove"
       @select-member="drawerPersonaId = $event"
       @open-prompt-preview="openMemberPrompt"
@@ -141,8 +159,17 @@
       @refresh="state.loadCandidates($event)"
       @load-more="state.loadCandidates($event, true)"
       @view="(roundId, candidateId) => state.viewCandidate(roundId, candidateId)"
-      @select="state.command('select', $event)"
-      @resume="state.command('resume', $event, confirmResume)"
+      @select="selectCandidate"
+      @resume="resumeCandidate"
+    />
+    <RenameSessionModal
+      :is-open="isRenameOpen"
+      :title="renameInput"
+      heading="重命名群聊"
+      placeholder="请输入新的群聊标题…"
+      :saving="renaming"
+      @close="cancelRename"
+      @save="submitRename"
     />
   </view>
 </template>
@@ -151,27 +178,38 @@
 import { computed, ref, watch } from "vue";
 import { onLoad, onShow, onHide, onUnload, onResize } from "@dcloudio/uni-app";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
-import ChatBubble from "@/components/chat/ChatBubble.vue";
-import ChatActionBar, { type ChatActionBarItem } from "@/components/chat/ChatActionBar.vue";
+import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
 import GroupChatDrawer from "@/components/chat/GroupChatDrawer.vue";
 import GroupCandidateModal from "@/components/chat/GroupCandidateModal.vue";
 import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 import PromptPreviewModal from "@/components/chat/PromptPreviewModal.vue";
+import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import { compileGroupMemberPrompt } from "@/api/groupSessions";
-import type { GroupPromptPreview } from "@/types/groupSessions";
+import type { GroupCandidateSummary, GroupPromptPreview } from "@/types/groupSessions";
 import GenerationSettingsSheet from "@/components/chat/GenerationSettingsSheet.vue";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { getBaseUrl } from "@/api/config";
 import { STORY_PALETTES } from "@/composables/useStoryKeepsakes";
 import ChatHeader from "@/components/chat/ChatHeader.vue";
 import ChatComposer from "@/components/chat/ChatComposer.vue";
-import ChatScrollShell from "@/components/chat/ChatScrollShell.vue";
 import { useChatScroll } from "@/composables/useChatScroll";
-import AppStatusState from "@/components/common/AppStatusState.vue";
-import GroupUtterances from "@/components/chat/GroupUtterances.vue";
+import GroupRoundList from "@/components/chat/GroupRoundList.vue";
 import { getAvatarUrl } from "@/api/characters";
 import { useGroupSessionDetail } from "@/composables/useGroupSessions";
-import { groupRoundNotice } from "@/utils/groupRounds";
+import {
+  buildGroupContinuationCopy,
+  buildGroupHeaderAvatars,
+  buildGroupStageMembers,
+  buildGroupWaitingSubtitle,
+  hasPausedOrFailedPending,
+  isGroupRoundGenerating,
+  isGroupRoundRegenerating,
+  resolveActiveRoundTab,
+  resolveDisplayedUtterances,
+  resolveGroupComposerFeedback,
+  type GroupRoundTab,
+  type GroupRoundViewContext,
+} from "@/utils/groupDetailView";
 import { loadChatDraft, saveChatDraft, clearChatDraft } from "@/utils/chatDrafts";
 
 const promptPreview = ref<GroupPromptPreview | null>(null);
@@ -185,7 +223,13 @@ async function openMemberPrompt(personaId: number) {
   try {
     const result = await compileGroupMemberPrompt(sessionId, personaId);
     if (valid()) { showDetails.value = false; promptPreview.value = result; }
-  } catch (cause) { if (valid()) promptError.value = cause instanceof Error ? cause.message : String(cause); }
+  } catch (cause) {
+    if (valid()) {
+      const msg = cause instanceof Error ? cause.message : String(cause);
+      promptError.value = msg;
+      uni.showToast({ title: msg || "暂无法预览提示词", icon: "none", duration: 2600 });
+    }
+  }
   finally { if (valid()) promptLoading.value = false; }
 }
 
@@ -204,8 +248,8 @@ const onGroupDeleted = () => {
 const chatSettingsStore = useChatSettingsStore();
 const state = useGroupSessionDetail(onGroupDeleted, id => chatSettingsStore.requestGeneration(id, { ...chatSettingsStore.selection }));
 const { group, loading, deleting, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
-  current, canGenerate, draft, submitting, recovering, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
-  canSend, canRegenerate, canDiscard, candidates, candidateRoundId, loadingCandidates, candidatesError,
+  current, canGenerate, draft, submitting, submittingKind, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
+  canSend, canRegenerate, canDiscard, canCancel, candidates, candidateRoundId, loadingCandidates, candidatesError,
   hasMoreCandidates, preview, loadingPreview, previewError, adoptedState, loadingAdoptedState, adoptedStateError,
   portraitData, loadingPortraits, portraitWriting, portraitError, portraitOptions, canChoosePortrait } = state;
 watch(
@@ -238,26 +282,18 @@ watch(
   },
   { flush: "sync" }
 );
-const composerFeedback = computed(() => {
-  if (operationError.value) return operationError.value;
-  if (!current.value) return '正在同步群聊，已有消息仍可阅读。';
-  if (!canGenerate.value) return '生成服务暂不可用，已有消息仍可阅读。';
-  const active = current.value.active_operation;
-  const kind = active?.kind ?? pending.value?.kind;
-  if (kind === 'send' || kind === 'regenerate' || kind === 'resume') {
-    const speakerId = active?.speaking_persona_id;
-    const speaker = group.value?.members.find(member => member.persona_id === speakerId);
-    return speaker ? `${speaker.character.name} 正在接话…` : '正在等角色回复…';
-  }
-  if (historyStale.value) return '剧情已有更新，刷新后继续。';
-  if (!operationBusy.value && notice.value && !notice.value.startsWith('操作已完成')
-      && !notice.value.startsWith('请求已接受')) return notice.value;
-  const latest = current.value.latest;
-  const round = latest && rounds.value.find(row => row.round_id === latest.round_id && row.candidate_id === latest.candidate_id);
-  if (!operationBusy.value && canSend.value && round?.status === 'awaiting_confirmation' && round.finish_reason === 'wait_user'
-      && !round.confirmed && !round.pending_candidate) return '轮到你了';
-  return '';
-});
+const composerFeedback = computed(() => resolveGroupComposerFeedback({
+  operationError: operationError.value,
+  current: current.value,
+  canGenerate: canGenerate.value,
+  pendingKind: pending.value?.kind ?? null,
+  members: group.value?.members || [],
+  historyStale: historyStale.value,
+  operationBusy: operationBusy.value,
+  notice: notice.value,
+  canSend: canSend.value,
+  rounds: rounds.value,
+}));
 const palette = STORY_PALETTES[0];
 const paletteStyle = { '--story-accent': palette.color, '--story-soft': palette.soft, '--story-mist': palette.mist };
 const hasGreetings = computed(() => !!group.value?.members.some(member => member.greeting_content?.trim()));
@@ -297,11 +333,18 @@ const backgroundPath = computed(() => {
 });
 const failedBackgrounds = ref<string[]>([]);
 const backgroundUrl = computed(() => [backgroundPath.value, backgroundMember.value?.character.avatar_path]
-  .filter((path): path is string => !!path).map(getAvatarUrl).find(url => !failedBackgrounds.value.includes(url)) || '');
+  .filter((path): path is string => !!path).map(path => getAvatarUrl(path)).find(url => !failedBackgrounds.value.includes(url)) || '');
 const isImmersive = computed(() => backgroundMode.value === 'character' && !!backgroundUrl.value);
+const isSplitStage = computed(() => isImmersive.value && isWideScreen.value && !isPortraitOnly.value);
 const onBackgroundUnavailable = (event: Event) => {
   const target = event.currentTarget as unknown as { dataset?: { source?: string } };
-  if (target?.dataset?.source === backgroundUrl.value) failedBackgrounds.value = [...failedBackgrounds.value, backgroundUrl.value];
+  const source = target?.dataset?.source;
+  if (!source || failedBackgrounds.value.includes(source)) return;
+  const knownUrls = new Set([backgroundUrl.value, ...stageMembers.value.map(item => item.imageUrl)].filter(Boolean));
+  if (knownUrls.has(source)) failedBackgrounds.value = [...failedBackgrounds.value, source];
+};
+const toggleStageFocus = (personaId: number) => {
+  focusedPersona.value = focusedPersona.value === personaId ? null : personaId;
 };
 const backgroundKey = () => `group_background_mode:${getBaseUrl()}:${group.value?.session_id}`;
 const setBackgroundMode = (mode: 'clean' | 'character') => {
@@ -314,10 +357,10 @@ watch([current, loading, loadingRounds, operationBusy], () => {
     if (showDetails.value) void state.loadAdoptedState();
   }
 });
-const scrollShellRef = ref<InstanceType<typeof ChatScrollShell> | null>(null);
+const roundListRef = ref<InstanceType<typeof GroupRoundList> | null>(null);
 onResize(({ size }) => {
   if (size) isWideScreen.value = size.windowWidth >= 900;
-  scrollShellRef.value?.measureViewport();
+  roundListRef.value?.measureViewport();
 });
 const openDetails = () => {
   showDetails.value = true;
@@ -343,48 +386,138 @@ const onFocusChange = (focused: boolean) => {
 };
 const chronologicalRounds = computed(() => [...rounds.value].sort((a, b) => a.round_index - b.round_index));
 type GroupRoundItem = (typeof chronologicalRounds.value)[number];
-const roundActionItems = (round: GroupRoundItem): ChatActionBarItem[] => {
-  const items: ChatActionBarItem[] = [];
-  if (current.value) {
-    items.push({
-      key: "candidates",
-      label: "整轮候选",
-      icon: "/static/icons/char_list.svg",
-      disabled: submitting.value || deleting.value || loading.value,
+const pendingRoundTab = ref<Record<number, GroupRoundTab>>({});
+const activeOperationKind = computed(() => submittingKind.value || pending.value?.kind || current.value?.active_operation?.kind || null);
+const activeSpeaker = computed(() => {
+  const id = current.value?.active_operation?.speaking_persona_id;
+  return id ? group.value?.members.find(member => member.persona_id === id) || null : null;
+});
+const stageMembers = computed(() => {
+  const latest = lastSpokenRound.value;
+  const lastSpeakerId = latest?.utterances[latest.utterances.length - 1]?.speaker_persona_id ?? null;
+  return buildGroupStageMembers({
+    members: group.value?.members || [],
+    portraitLayers: [portraitData.value?.members, rounds.value[0]?.portraits, latest?.portraits],
+    adoptedStates: adoptedState.value?.state_preview.members || null,
+    focusedPersonaId: focusedPersona.value,
+    activeSpeakerPersonaId: activeSpeaker.value?.persona_id ?? null,
+    lastSpeakerPersonaId: lastSpeakerId,
+    failedUrls: failedBackgrounds.value,
+    resolveUrl: (path) => getAvatarUrl(path),
+  });
+});
+const hasPersistedNewSendRound = computed(() => {
+  if (submittedBaseRoundId.value === null) return chronologicalRounds.value.length > 0;
+  return chronologicalRounds.value.some(round => round.round_id > submittedBaseRoundId.value!);
+});
+const optimisticUserContent = computed(() => (
+  !operationError.value && activeOperationKind.value === "send" && operationBusy.value && !hasPersistedNewSendRound.value
+    ? (submittedContent.value || "")
+    : ""
+));
+const composerDisabled = computed(() => !!optimisticUserContent.value);
+const waitingMembers = computed(() => (group.value?.members || []).slice(0, 3));
+const roundViewContext = computed<GroupRoundViewContext>(() => ({
+  current: current.value,
+  chronologicalRounds: chronologicalRounds.value,
+  operationBusy: !!operationBusy.value,
+  operationError: operationError.value || "",
+  activeOperationKind: activeOperationKind.value,
+  hasPersistedNewSendRound: hasPersistedNewSendRound.value,
+  activeSpeakerName: activeSpeaker.value?.character.name || null,
+  memberNames: memberNames.value,
+  callCount: current.value?.active_operation?.call_count ?? 0,
+  submitting: !!submitting.value,
+  deleting: !!deleting.value,
+  loading: !!loading.value,
+  locked: !!locked.value,
+  canGenerate: !!canGenerate.value,
+  loadingCandidates: !!loadingCandidates.value,
+  canRegenerate: !!canRegenerate.value,
+  canDiscard: !!canDiscard.value,
+}));
+const isRoundRegenerating = (round: GroupRoundItem) => isGroupRoundRegenerating(round, roundViewContext.value);
+const isRoundGenerating = (round: GroupRoundItem) => isGroupRoundGenerating(round, roundViewContext.value);
+const hasPausedOrFailedPendingCandidate = (round: GroupRoundItem) => hasPausedOrFailedPending(round, roundViewContext.value);
+const activeRoundTab = (round: GroupRoundItem): GroupRoundTab =>
+  resolveActiveRoundTab(round, pendingRoundTab.value, roundViewContext.value);
+const setRoundTab = (roundId: number, tab: GroupRoundTab) => {
+  pendingRoundTab.value = { ...pendingRoundTab.value, [roundId]: tab };
+};
+const displayedUtterances = (round: GroupRoundItem) => resolveDisplayedUtterances(round, activeRoundTab(round));
+const waitingSubtitle = (round?: GroupRoundItem) => buildGroupWaitingSubtitle(round, roundViewContext.value);
+const continuationCopy = (round: GroupRoundItem) =>
+  buildGroupContinuationCopy(displayedUtterances(round).length, activeSpeaker.value?.character.name || null);
+const pendingDiscardRestore = ref<{ roundId: number; content: string } | null>(null);
+watch(rounds, (list) => {
+  const restore = pendingDiscardRestore.value;
+  if (!restore) return;
+  if (!list.some((row) => row.round_id === restore.roundId)) {
+    pendingDiscardRestore.value = null;
+    if (!draft.value.trim() && restore.content) {
+      draft.value = restore.content;
+      uni.showToast({ title: "已撤回并回填到输入框", icon: "none" });
+    }
+  }
+});
+
+const stopGeneration = () => {
+  void state.cancelActiveOperation();
+};
+
+const isRenameOpen = ref(false);
+const renameInput = ref("");
+const renaming = ref(false);
+const openRenameModal = () => {
+  if (!group.value || operationBusy.value || deleting.value) return;
+  renameInput.value = group.value.title || "";
+  showDetails.value = false;
+  isRenameOpen.value = true;
+};
+const cancelRename = () => {
+  if (renaming.value) return;
+  isRenameOpen.value = false;
+  renameInput.value = "";
+};
+const submitRename = async (nextTitle?: string) => {
+  const trimmed = (typeof nextTitle === "string" ? nextTitle : renameInput.value).trim();
+  if (!trimmed || renaming.value) return;
+  renaming.value = true;
+  try {
+    const ok = await state.rename(trimmed);
+    if (ok) {
+      isRenameOpen.value = false;
+      renameInput.value = "";
+      uni.showToast({ title: "已重命名", icon: "success" });
+    } else if (error.value) {
+      uni.showToast({ title: error.value, icon: "none" });
+    }
+  } finally {
+    renaming.value = false;
+  }
+};
+
+const onRoundAction = (key: string, round: GroupRoundItem) => {
+  if (key === "candidates") void openCandidates(round.round_id);
+  else if (key === "resume") {
+    followNewContent();
+    void state.resumeRound(round, confirmResume);
+  }
+  else if (key === "regenerate") {
+    followNewContent();
+    void state.command("regenerate");
+  }
+  else if (key === "discard") {
+    const target = { roundId: round.round_id, content: round.user_content };
+    pendingDiscardRestore.value = target;
+    void state.command("discard", undefined, confirmDiscard).then(() => {
+      if (operationError.value || (!operationBusy.value && !pending.value)) {
+        if (pendingDiscardRestore.value?.roundId === target.roundId && rounds.value.some((row) => row.round_id === target.roundId)) {
+          pendingDiscardRestore.value = null;
+        }
+      }
     });
   }
-  if (round.round_id === current.value?.latest?.round_id && !operationBusy.value) {
-    if (round.error_code === "resource_paused" || round.pending_candidate?.error_code === "resource_paused") {
-      items.push({
-        key: "resume",
-        label: "继续对话",
-        icon: "/static/icons/chat_sparkle.svg",
-        disabled: locked.value || !canGenerate.value || loadingCandidates.value,
-      });
-    }
-    items.push(
-      {
-        key: "regenerate",
-        label: "重新生成",
-        icon: "/static/icons/drawer_sync.svg",
-        disabled: !canRegenerate.value,
-      },
-      {
-        key: "discard",
-        label: "撤回",
-        icon: "/static/icons/drawer_trash.svg",
-        danger: true,
-        disabled: !canDiscard.value,
-      }
-    );
-  }
-  return items;
-};
-const onRoundAction = (key: string, round: GroupRoundItem) => {
-  if (key === "candidates") openCandidates(round.round_id);
-  else if (key === "resume") void state.resumeRound(round, confirmResume);
-  else if (key === "regenerate") void state.command("regenerate");
-  else if (key === "discard") void state.command("discard", undefined, confirmDiscard);
 };
 const onJumpToBottom = () => {
   scrollWithAnimation.value = true;
@@ -397,11 +530,16 @@ const onReachTop = () => {
 };
 watch(() => {
   const latest = chronologicalRounds.value[chronologicalRounds.value.length - 1];
-  return latest ? JSON.stringify([latest.round_id, latest.utterances, latest.pending_candidate]) : "";
+  const base = latest
+    ? JSON.stringify([latest.round_id, latest.status, latest.utterances, latest.pending_candidate])
+    : "";
+  return `${base}:${optimisticUserContent.value}:${activeOperationKind.value}:${operationBusy.value}`;
 }, () => followNewContent());
 watch(() => group.value?.session_id, () => {
   drawerPersonaId.value = null; memoryPersonaId.value = null;
+  pendingRoundTab.value = {};
   promptVersion++; promptPreview.value = null; promptLoading.value = false; promptError.value = "";
+  pendingDiscardRestore.value = null; isRenameOpen.value = false; renameInput.value = ""; renaming.value = false;
   isModelSettingsOpen.value = false;
   if (group.value) chatSettingsStore.activateSession(group.value.session_id);
   showDetails.value = false;
@@ -418,11 +556,35 @@ const send = () => {
   pinToBottom();
   void state.command('send');
 };
-const openCandidates = (roundId: number) => {
+const openCandidates = async (roundId: number) => {
+  const version = pageViewVersion, sessionId = group.value?.session_id, server = getBaseUrl();
+  const valid = () => showCandidates.value && version === pageViewVersion && sessionId === group.value?.session_id
+    && server === getBaseUrl() && candidateRoundId.value === roundId;
   showCandidates.value = true;
-  void state.loadCandidates(roundId);
+  await state.loadCandidates(roundId);
+  if (!valid() || preview.value || loadingPreview.value) return;
+  const list = candidates.value || [];
+  if (!list.length) return;
+  const preferred = list.find(item => item.selected || item.candidate_id === current.value?.latest?.candidate_id) || list[0];
+  if (preferred) void state.viewCandidate(roundId, preferred.candidate_id);
+};
+const selectCandidate = async (candidate: GroupCandidateSummary) => {
+  const targetId = candidate.candidate_id;
+  await state.command('select', candidate);
+  if (!operationError.value && (operationBusy.value || current.value?.latest?.candidate_id === targetId)) {
+    showCandidates.value = false;
+  }
+};
+const resumeCandidate = async (candidate: GroupCandidateSummary) => {
+  await state.command('resume', candidate, confirmResume);
+  if (!operationError.value && operationBusy.value) {
+    showCandidates.value = false;
+  }
 };
 const memberNames = computed(() => group.value?.members.map(member => member.character.name).join(" · ") || "");
+const headerGroupAvatars = computed(() =>
+  buildGroupHeaderAvatars(group.value?.members || [], path => getAvatarUrl(path, "sm"))
+);
 onLoad(options => state.setSessionId(Number(options?.sessionId)));
 onShow(() => {
   if (group.value) chatSettingsStore.activateSession(group.value.session_id);
@@ -458,33 +620,5 @@ const remove = () => {
 <style scoped>
 @import "./group.css";
 @import "../../components/chat/chatTheme.css";
-.group-chat-page :deep(.status-text) { max-width: 250rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.group-transcript { flex: 1; display: flex; flex-direction: column; padding: 0 0 8rpx; }
-.history-actions, .round-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12rpx; }
-.history-actions { margin: 8rpx 0 18rpx; }
-.history-pill { margin: 0; padding: 8rpx 24rpx; min-height: 0; line-height: 1.4; border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); border-radius: var(--app-radius-pill, 999rpx); background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.78)); }
-.history-pill::after { border: 0; }
-.history-pill[disabled] { opacity: .55; }
-.history-pill-text { color: var(--app-color-text-secondary, #64716b); font-size: var(--app-font-size-caption, 22rpx); font-weight: 560; }
-.is-immersive .history-pill { background-color: rgba(19, 31, 27, 0.72); border-color: rgba(255, 255, 255, 0.16); }
-.is-immersive .history-pill-text { color: #d9e4df; }
-.round-actions { justify-content: flex-start; padding: 0 32rpx 16rpx 116rpx; }
-.round-notice, .candidate-notice { display: block; margin: 12rpx 28rpx; padding: 18rpx 24rpx; border-radius: 18rpx; background: var(--app-color-surface); font-size: 24rpx; line-height: 1.6; }
-.candidate-notice { color: var(--app-color-text-secondary); border: 1px dashed var(--app-color-border-strong); }
-.is-immersive .round-actions, .is-immersive .round-notice, .is-immersive .candidate-notice, .is-immersive .composer-feedback {
-  --app-color-surface: rgba(20,34,28,.92); --app-color-border: rgba(255,255,255,.18);
-  --app-color-border-strong: rgba(255,255,255,.35); --app-color-text-secondary: #e0eae4;
-  --app-color-primary-strong: #d2eddf; --app-color-danger: #ffb5ad;
-}
-.composer-feedback { display: flex; align-items: center; gap: 16rpx; margin: 8rpx 24rpx; padding: 18rpx 22rpx; border-radius: 20rpx; color: var(--app-color-text-secondary); background: var(--app-color-surface); border: 1px solid var(--app-color-border); }
-.composer-feedback.is-error { color: var(--app-color-danger); }
-.feedback-copy { flex: 1; min-width: 0; font-size: 24rpx; line-height: 1.6; overflow-wrap: anywhere; }
-.feedback-action { flex-shrink: 0; margin: 0; padding: 10rpx 16rpx; min-height: 72rpx; line-height: 1.5; font-size: 24rpx; background: transparent; color: var(--app-color-primary-strong); }
-.feedback-action::after { border: 0; }
-.group-composer { flex-shrink: 0; }
-.group-composer .group-card { margin: 0; padding: 0 32rpx; background: transparent; border: 0; }
-.group-composer .group-copy, .group-composer .group-error { margin: 8rpx 0; font-size: var(--app-font-size-caption); }
-button.group-action { margin: 4rpx 0; background: transparent; border-radius: var(--app-radius-sm); }
-button.group-action::after { border: none; }
-button.group-action[disabled] { opacity: .45; }
+@import "./detail.css";
 </style>

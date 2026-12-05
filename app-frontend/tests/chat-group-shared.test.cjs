@@ -10,7 +10,7 @@ function component(name, props, mocks, uni = {}) {
   const module = { exports: {} }, scope = vue.effectScope();
   const emitted = [];
   let exposed = {};
-  const state = scope.run(() => { vm.runInNewContext(code, { module, exports: module.exports, uni, console, setTimeout, clearTimeout,
+  const state = scope.run(() => { vm.runInNewContext(code, { module, exports: module.exports, uni, console, setTimeout, clearTimeout, setInterval, clearInterval,
     require(id) { if (id === 'vue') return vue; if (id.endsWith('.vue')) return {}; if (id in mocks) return mocks[id]; throw new Error('Unexpected: ' + id); } });
     return module.exports.default.setup(props, {
       expose(value) { exposed = value || {}; },
@@ -100,6 +100,7 @@ test('single chat and group detail share chatTheme.css, ChatScrollShell, ChatBub
   const singleCss = fs.readFileSync(path.join(sourceRoot, 'pages/chat/chat.css'), 'utf8');
   const singlePage = fs.readFileSync(path.join(sourceRoot, 'pages/chat/chat.vue'), 'utf8');
   const groupDetail = fs.readFileSync(path.join(sourceRoot, 'pages/group/detail.vue'), 'utf8');
+  const groupRoundList = fs.readFileSync(path.join(sourceRoot, 'components/chat/GroupRoundList.vue'), 'utf8');
   const messageList = fs.readFileSync(path.join(sourceRoot, 'components/chat/ChatMessageList.vue'), 'utf8');
   const utterances = fs.readFileSync(path.join(sourceRoot, 'components/chat/GroupUtterances.vue'), 'utf8');
   assert.match(singleCss, /@import\s+["']\.\.\/\.\.\/components\/chat\/chatTheme\.css["']/);
@@ -107,9 +108,20 @@ test('single chat and group detail share chatTheme.css, ChatScrollShell, ChatBub
   assert.doesNotMatch(groupDetail, /@import\s+["']\.\.\/chat\/chat\.css["']/);
   assert.doesNotMatch(groupDetail, /chatDrawer\.css/);
   assert.match(singlePage, /<SingleChatDrawer\b/);
-  assert.match(groupDetail, /<ChatScrollShell\b/);
-  assert.match(groupDetail, /<ChatBubble\b/);
-  assert.match(groupDetail, /<ChatActionBar\b/);
+  assert.match(singlePage, /<ChatPortraitStage\b/);
+  assert.match(singlePage, /app-theme-/);
+  assert.match(singlePage, /family-/);
+  assert.doesNotMatch(singlePage, /class="story-ribbon"/);
+  assert.match(groupDetail, /<GroupRoundList\b/);
+  assert.match(groupDetail, /:immersive="isImmersive && !isSplitStage"/);
+  assert.match(groupRoundList, /<ChatScrollShell\b/);
+  assert.match(groupRoundList, /<ChatBubble\b/);
+  assert.match(groupRoundList, /<ChatActionBar\b/);
+  assert.match(groupRoundList, /<GroupUtterances\b/);
+  assert.match(groupRoundList, /<GroupRoundWaiting\b/);
+  assert.match(groupDetail, /<ChatPortraitStage\b/);
+  assert.match(groupDetail, /app-theme-/);
+  assert.match(groupDetail, /family-/);
   assert.match(groupDetail, /<GroupChatDrawer\b/);
   assert.match(groupDetail, /<GroupCandidateModal\b/);
   assert.match(utterances, /<ChatBubble\b/);
@@ -153,6 +165,7 @@ test('group candidate modal resolves selected status, candidate labels and previ
 });
 
 test('group utterances fold avatar and name only for consecutive utterances from the same speaker', () => {
+  const groupDetailView = createLoader()('utils/groupDetailView.ts');
   const f = component('GroupUtterances', {
     utterances: [
       { item_id: 1, speaker_persona_id: 10, speaker_name: '甲', content: '一' },
@@ -166,11 +179,13 @@ test('group utterances fold avatar and name only for consecutive utterances from
     ],
   }, {
     '@/api/characters': { getAvatarUrl: path => path },
+    '@/utils/groupDetailView': groupDetailView,
   });
   assert.equal(f.state.shouldShowSpeaker(0), true);
   assert.equal(f.state.shouldShowSpeaker(1), false);
   assert.equal(f.state.shouldShowSpeaker(2), true);
   assert.equal(f.state.shouldShowSpeaker(3), true);
+  assert.notEqual(f.state.speakerAccent(10).light, f.state.speakerAccent(20).light);
   f.scope.stop();
 });
 
@@ -198,4 +213,171 @@ test('memory item card formats labels, source ranges, and propagates inline edit
     { event: 'update:editing-content', args: ['修改后的记忆'] },
   ]);
   f.scope.stop();
+});
+
+test('chat thought block tracks thinking state, previews last line, and clears interval on unmount', async () => {
+  const realChatDisplay = createLoader()('utils/chatDisplay.ts');
+  const props = vue.reactive({
+    thought: '# 思路\n第一行\n- 最后一行推理',
+    renderedThought: '<p>rendered</p>',
+    isStreaming: true,
+    hasReply: false,
+  });
+  const f = component('ChatThoughtBlock', props, {
+    '@/utils/chatDisplay': realChatDisplay,
+  });
+  assert.equal(f.state.isThinking.value, true);
+  assert.equal(f.state.thoughtPreview.value, '最后一行推理');
+  assert.match(f.state.thoughtTitle.value, /^思考中/);
+  assert.equal(f.state.isThoughtExpanded.value, false);
+  f.state.isThoughtExpanded.value = true;
+  assert.equal(f.state.isThoughtExpanded.value, true);
+  props.hasReply = true;
+  props.isStreaming = false;
+  await flush();
+  assert.equal(f.state.isThinking.value, false);
+  assert.match(f.state.thoughtTitle.value, /^已思考/);
+  f.scope.stop();
+});
+
+test('group detail view helpers compute waiting text, round actions, and tab switching consistently', () => {
+  const view = createLoader()('utils/groupDetailView.ts');
+  const round = {
+    round_id: 7,
+    round_index: 1,
+    candidate_id: 11,
+    status: 'failed',
+    confirmed: false,
+    error_code: 'resource_paused',
+    user_content: 'hi',
+    created_at: '',
+    utterances: [{ item_id: 1, sequence: 1, speaker_persona_id: 2, speaker_name: '乙', content: 'old' }],
+    pending_candidate: {
+      candidate_id: 12,
+      status: 'failed',
+      error_code: 'resource_paused',
+      utterances: [{ item_id: 2, sequence: 1, speaker_persona_id: 2, speaker_name: '乙', content: 'draft' }],
+    },
+  };
+  const ctx = {
+    current: { group_revision: 1, latest: { round_id: 7, candidate_id: 11, candidate_revision: 1, confirmed: false }, active_operation: null, capabilities: { can_send: true, can_regenerate: true, can_select: true, can_discard: true } },
+    chronologicalRounds: [round],
+    operationBusy: false,
+    operationError: '',
+    activeOperationKind: null,
+    hasPersistedNewSendRound: false,
+    activeSpeakerName: '乙',
+    memberNames: '甲 · 乙',
+    callCount: 2,
+    submitting: false,
+    deleting: false,
+    loading: false,
+    locked: false,
+    canGenerate: true,
+    loadingCandidates: false,
+    canRegenerate: true,
+    canDiscard: true,
+  };
+  assert.equal(view.resolveActiveRoundTab(round, {}, ctx), 'pending');
+  assert.equal(view.resolveDisplayedUtterances(round, 'pending')[0].content, 'draft');
+  assert.equal(view.resolveDisplayedUtterances(round, 'adopted')[0].content, 'old');
+  assert.equal(view.buildGroupWaitingSubtitle(round, ctx), '乙 正在接话…');
+  assert.equal(view.buildGroupContinuationCopy(1, null), '已有 1 条角色发言，下一位角色正在回应…');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(view.buildGroupRoundActions(round, ctx).map(item => item.key))),
+    ['candidates', 'resume', 'regenerate', 'discard']
+  );
+
+  const members = [
+    { persona_id: 1, slot: 1, character: { name: '甲', avatar_path: 'a.png' } },
+    { persona_id: 2, slot: 2, character: { name: '乙', avatar_path: null } },
+    { persona_id: 3, slot: 3, character: { name: '丙', avatar_path: 'c.png' } },
+    { persona_id: 4, slot: 4, character: { name: '丁', avatar_path: 'd.png' } },
+  ];
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(view.buildGroupHeaderAvatars(members, p => `/thumb/${p}`))),
+    [
+      { name: '甲', avatarUrl: '/thumb/a.png' },
+      { name: '乙', avatarUrl: '' },
+      { name: '丙', avatarUrl: '/thumb/c.png' },
+    ]
+  );
+  assert.notEqual(view.resolveGroupSpeakerAccent(1, members).light, view.resolveGroupSpeakerAccent(2, members).light);
+});
+
+test('buildGroupStageMembers resolves focus priority, portrait fallback, mood, and speaker flags', () => {
+  const view = createLoader()('utils/groupDetailView.ts');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+      members: [],
+      portraitLayers: [],
+      adoptedStates: null,
+      focusedPersonaId: null,
+      activeSpeakerPersonaId: null,
+      lastSpeakerPersonaId: null,
+      failedUrls: [],
+      resolveUrl: p => `/img/${p}`,
+    }))),
+    []
+  );
+
+  const members = [
+    { persona_id: 1, slot: 1, character: { name: '甲', avatar_path: 'a.png' }, state: { current_mood: '平静' } },
+    { persona_id: 2, slot: 2, character: { name: '乙', avatar_path: 'b.png' }, state: { current_mood: '微醺' } },
+    { persona_id: 3, slot: 3, character: { name: '丙', avatar_path: 'c.png' }, state: { current_mood: '警惕' } },
+    { persona_id: 4, slot: 4, character: { name: '丁', avatar_path: 'd.png' }, state: { current_mood: '微笑' } },
+  ];
+
+  // Focus priority: focusedPersonaId > activeSpeakerPersonaId > lastSpeakerPersonaId > members[0]
+  // When > 3 members and active is outside first 3, includes [0, 1, active]
+  const pinnedStage = JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+    members,
+    portraitLayers: [
+      [{ persona_id: 4, image_path: 'd-portrait.png' }],
+      [{ persona_id: 1, image_path: 'a-portrait.png' }],
+    ],
+    adoptedStates: [{ persona_id: 4, current_mood: '惊喜' }],
+    focusedPersonaId: 4,
+    activeSpeakerPersonaId: 2,
+    lastSpeakerPersonaId: 1,
+    failedUrls: ['/img/d-portrait.png'],
+    resolveUrl: p => `/img/${p}`,
+  })));
+  assert.deepEqual(pinnedStage.map(item => item.personaId), [1, 2, 4]);
+  assert.equal(pinnedStage[0].imageUrl, '/img/a-portrait.png');
+  assert.equal(pinnedStage[1].isSpeaking, true);
+  assert.equal(pinnedStage[1].isActive, false);
+  // Failed portrait falls back to avatar
+  assert.equal(pinnedStage[2].imageUrl, '/img/d.png');
+  assert.equal(pinnedStage[2].mood, '惊喜');
+  assert.equal(pinnedStage[2].isActive, true);
+  assert.equal(pinnedStage[2].isPinned, true);
+
+  // Without manual focus, activeSpeakerPersonaId takes active spotlight; falls back to lastSpeakerPersonaId when idle
+  const speakingStage = JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+    members: members.slice(0, 3),
+    portraitLayers: [],
+    adoptedStates: null,
+    focusedPersonaId: null,
+    activeSpeakerPersonaId: 2,
+    lastSpeakerPersonaId: 3,
+    failedUrls: [],
+    resolveUrl: p => `/img/${p}`,
+  })));
+  assert.equal(speakingStage[1].isActive, true);
+  assert.equal(speakingStage[1].isSpeaking, true);
+  assert.equal(speakingStage[1].isPinned, false);
+
+  const idleLastSpeakerStage = JSON.parse(JSON.stringify(view.buildGroupStageMembers({
+    members: members.slice(0, 3),
+    portraitLayers: [],
+    adoptedStates: null,
+    focusedPersonaId: null,
+    activeSpeakerPersonaId: null,
+    lastSpeakerPersonaId: 3,
+    failedUrls: [],
+    resolveUrl: p => `/img/${p}`,
+  })));
+  assert.equal(idleLastSpeakerStage[2].isActive, true);
+  assert.equal(idleLastSpeakerStage[2].isSpeaking, false);
 });

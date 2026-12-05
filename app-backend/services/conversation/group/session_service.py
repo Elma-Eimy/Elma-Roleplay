@@ -372,6 +372,36 @@ def list_group_sessions(db, *, limit=20, offset=0):
 
 
 @group_session_operation
+async def rename_group_session(session_id: int, title: str, db):
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 50:
+        raise GroupSessionValidationError("标题需要 1–50 字")
+    return await _locked_write([session_id], _rename, session_id, title.strip(), db)
+
+
+def _rename(session_id, clean_title, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能修改标题")
+        now = datetime.utcnow()
+        group.title = clean_title
+        group.updated_at = now
+        result = {"session_id": group.id, "title": group.title, "updated_at": _iso(now)}
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
 async def delete_group_session(session_id, db):
     # 在取得锁前先拒绝错误类型，避免错误请求竞争其他故事的锁。
     group = get_group_session(session_id, db)

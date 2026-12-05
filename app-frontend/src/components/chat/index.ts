@@ -4,6 +4,7 @@
  */
 
 export { default as ChatBubble } from './ChatBubble.vue';
+export { default as ChatThoughtBlock } from './ChatThoughtBlock.vue';
 export { default as ChatActionBar } from './ChatActionBar.vue';
 export { default as SessionList } from './SessionList.vue';
 export { default as ChatDrawer } from './ChatDrawer.vue';
@@ -11,6 +12,8 @@ export { default as SingleChatDrawer } from './SingleChatDrawer.vue';
 export { default as GroupChatDrawer } from './GroupChatDrawer.vue';
 export { default as GroupPortraitPicker } from './GroupPortraitPicker.vue';
 export { default as GroupCandidateModal } from './GroupCandidateModal.vue';
+export { default as GroupRoundList } from './GroupRoundList.vue';
+export { default as GroupRoundWaiting } from './GroupRoundWaiting.vue';
 export { default as SamplingParamsPanel } from './SamplingParamsPanel.vue';
 export { default as MemoryManagerModal } from './MemoryManagerModal.vue';
 export { default as MemoryItemCard } from './MemoryItemCard.vue';

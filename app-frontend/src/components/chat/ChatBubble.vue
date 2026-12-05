@@ -6,7 +6,9 @@
       'is-user': isUser,
       'is-ai-continuation': !isUser && !showAvatar,
       'is-entering': animateEntry,
+      'has-speaker-accent': !isUser && !!speakerAccent,
     }"
+    :style="speakerAccentStyle"
   >
     <AvatarImage
       v-if="!isUser && showAvatar"
@@ -17,7 +19,10 @@
 
     <view class="bubble-content-area">
       <!-- AI 姓名标签 -->
-      <text v-if="!isUser && showName" class="name-tag">{{ characterName }}</text>
+      <view v-if="!isUser && showName" class="name-row">
+        <view v-if="speakerAccent" class="name-dot"></view>
+        <text class="name-tag">{{ characterName }}</text>
+      </view>
 
       <!-- 消息气泡 -->
       <view
@@ -31,19 +36,13 @@
       >
 
         <!-- AI 的深度思考过程容器 -->
-        <view v-if="!isUser && hasThought" class="thought-container" :class="{ 'is-expanded': isThoughtExpanded }">
-          <view class="thought-header" @tap.stop="isThoughtExpanded = !isThoughtExpanded">
-            <view class="thought-header-left">
-              <view class="brain-spark" :class="{ 'is-thinking': isThinking }"></view>
-              <text class="thought-title">{{ thoughtTitle }}</text>
-            </view>
-            <view class="thought-arrow" :class="{ 'is-up': isThoughtExpanded }">▾</view>
-          </view>
-          <text v-if="!isThoughtExpanded && isThinking && thoughtPreview" class="thought-preview">{{ thoughtPreview }}</text>
-          <view v-if="isThoughtExpanded" class="thought-body">
-            <rich-text class="thought-markdown-content" :nodes="renderedThought" />
-          </view>
-        </view>
+        <ChatThoughtBlock
+          v-if="!isUser && hasThought"
+          :thought="parsedContent.thought"
+          :rendered-thought="renderedThought"
+          :is-streaming="message.status === 'streaming'"
+          :has-reply="!!parsedContent.reply"
+        />
 
         <!-- 渲染为 Markdown 的 AI 回复内容 -->
         <rich-text
@@ -143,12 +142,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import ChatActionBar, { type ChatActionBarItem } from "./ChatActionBar.vue";
+import ChatThoughtBlock from "./ChatThoughtBlock.vue";
 import { renderChatMarkdown as renderMarkdown } from "@/utils/markdown";
-import {
-  createBoundedCache,
-  formatThoughtTitle,
-  lastNonEmptyLine,
-} from "@/utils/chatDisplay";
+import { createBoundedCache } from "@/utils/chatDisplay";
 import {
   parseBubbleContent,
   replaceBubblePlaceholders,
@@ -156,6 +152,12 @@ import {
   stripThoughtTags,
 } from "@/utils/chatBubbleContent";
 import AvatarImage from "@/components/common/AvatarImage.vue";
+
+export interface ChatSpeakerAccent {
+  light: string;
+  dark: string;
+  soft: string;
+}
 
 export interface ChatBubbleMessage {
   id?: number;
@@ -187,6 +189,7 @@ const props = withDefaults(
     isBusy?: boolean;
     isPlayingAudio?: boolean;
     userNickname?: string;
+    speakerAccent?: ChatSpeakerAccent | null;
   }>(),
   {
     avatarUrl: "",
@@ -199,8 +202,18 @@ const props = withDefaults(
     isBusy: false,
     isPlayingAudio: false,
     userNickname: "",
+    speakerAccent: null,
   }
 );
+
+const speakerAccentStyle = computed(() => {
+  if (!props.speakerAccent || props.message?.role === "user") return undefined;
+  return {
+    "--speaker-accent": props.speakerAccent.light,
+    "--speaker-accent-dark": props.speakerAccent.dark,
+    "--speaker-accent-soft": props.speakerAccent.soft,
+  };
+});
 
 const emit = defineEmits<{
   (e: "longpress-message", message: ChatBubbleMessage): void;
@@ -362,9 +375,6 @@ const hasMeta = computed(() => {
   }
 });
 
-// 推理思维链内容解析
-const isThoughtExpanded = ref(false);
-
 // 替换 {{char}} / {{user}} 占位符
 const replacePlaceholders = (text: string) => {
   try {
@@ -460,58 +470,6 @@ watch(
   { immediate: true }
 );
 
-// 思考区默认折叠，仅显示计时与最后一行预览；时长只对本次实时生成的消息可知。
-const isThinking = computed(() =>
-  props.message?.status === "streaming" && !parsedContent.value.reply
-);
-const thoughtStartedAt = ref<number | null>(null);
-const thoughtEndedAt = ref<number | null>(null);
-const thoughtNow = ref(Date.now());
-let thoughtTicker: ReturnType<typeof setInterval> | null = null;
-
-const stopThoughtTicker = () => {
-  if (thoughtTicker === null) return;
-  clearInterval(thoughtTicker);
-  thoughtTicker = null;
-};
-
-watch(
-  [
-    () => parsedContent.value.thought,
-    () => parsedContent.value.reply,
-    () => props.message?.status,
-  ],
-  ([thought, reply, status]) => {
-    if (status === "streaming" && thought && thoughtStartedAt.value === null) {
-      thoughtStartedAt.value = Date.now();
-    }
-    if (thoughtStartedAt.value !== null && thoughtEndedAt.value === null && (reply || status !== "streaming")) {
-      thoughtEndedAt.value = Date.now();
-    }
-    if (isThinking.value && thoughtStartedAt.value !== null) {
-      thoughtNow.value = Date.now();
-      if (thoughtTicker === null) {
-        thoughtTicker = setInterval(() => { thoughtNow.value = Date.now(); }, 1000);
-      }
-    } else {
-      stopThoughtTicker();
-    }
-  },
-  { immediate: true }
-);
-
-const thoughtTitle = computed(() => {
-  const startedAt = thoughtStartedAt.value;
-  const elapsedMs = startedAt === null
-    ? null
-    : (thoughtEndedAt.value ?? thoughtNow.value) - startedAt;
-  return formatThoughtTitle({ isThinking: isThinking.value, elapsedMs });
-});
-
-const thoughtPreview = computed(() =>
-  lastNonEmptyLine(parsedContent.value.thought).replace(/^[#>*\-\s]+/, "")
-);
-
 onUnmounted(() => {
   if (markdownRenderTimer !== null) {
     clearTimeout(markdownRenderTimer);
@@ -521,421 +479,10 @@ onUnmounted(() => {
     clearTimeout(affectionPopTimer);
     affectionPopTimer = null;
   }
-  stopThoughtTicker();
 });
 </script>
 
 <style scoped>
 @import "./chatMessage.css";
-
-/* ===== 元数据区域 ===== */
-.meta-area {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 8rpx;
-  margin-left: 8rpx;
-}
-
-.meta-tag {
-  font-size: 20rpx;
-  padding: 3rpx 12rpx;
-  border-radius: 40rpx;
-  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.5));
-  color: var(--app-color-text-secondary, #7c8983);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-}
-
-.meta-tag.emotion {
-  font-weight: 500;
-}
-
-.meta-tag.affection {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6rpx;
-}
-
-.affection-pop {
-  position: absolute;
-  left: 50%;
-  bottom: 100%;
-  color: var(--app-color-primary-strong, #4f8e7c);
-  font-size: 24rpx;
-  font-weight: 700;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: affection-float 1.8s ease-out both;
-}
-
-.affection-pop.negative {
-  color: var(--app-color-danger, #d9655d);
-}
-
-@keyframes affection-float {
-  0% { opacity: 0; transform: translate(-50%, 8rpx); }
-  15% { opacity: 1; transform: translate(-50%, 0); }
-  70% { opacity: 1; transform: translate(-50%, -16rpx); }
-  100% { opacity: 0; transform: translate(-50%, -28rpx); }
-}
-
-.meta-tag.affection.positive {
-  color: var(--app-color-primary-strong, #4f8e7c);
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  border-color: rgba(112, 174, 155, 0.18);
-  font-weight: 600;
-}
-
-.meta-tag.affection.negative {
-  color: var(--app-color-danger, #d9655d);
-  background-color: rgba(217, 101, 93, 0.07);
-  border-color: rgba(217, 101, 93, 0.16);
-  font-weight: 600;
-}
-
-.affection-heart-icon-bubble {
-  width: 20rpx;
-  height: 20rpx;
-  flex-shrink: 0;
-}
-
-.meta-tag.model-used {
-  color: var(--app-color-text-muted, #a4aea9);
-  background-color: transparent;
-  border-color: transparent;
-}
-
-/* ===== TTS Button & Waveform Styles ===== */
-.tts-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.tts-btn.is-playing {
-  color: var(--app-color-primary-strong, #4f8e7c);
-  border-color: rgba(112, 174, 155, 0.2);
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-}
-
-.tts-icon {
-  width: 20rpx;
-  height: 20rpx;
-  flex-shrink: 0;
-}
-
-.tts-text {
-  font-size: 19rpx;
-  font-weight: 500;
-}
-
-.waveform {
-  display: flex;
-  align-items: flex-end;
-  gap: 3rpx;
-  width: 20rpx;
-  height: 20rpx;
-}
-
-.wave-bar {
-  width: 3rpx;
-  height: 6rpx;
-  background-color: var(--app-color-primary, #70ae9b);
-  border-radius: 2rpx;
-  animation: bounce 0.8s ease-in-out infinite alternate;
-}
-
-.bar-1 {
-  animation-delay: 0.1s;
-}
-
-.bar-2 {
-  animation-delay: 0.3s;
-  height: 12rpx;
-}
-
-.bar-3 {
-  animation-delay: 0.5s;
-}
-
-@keyframes bounce {
-  from {
-    height: 6rpx;
-  }
-  to {
-    height: 18rpx;
-  }
-}
-
-/* ===== 状态指示器 ===== */
-.status-indicator {
-  height: 24rpx;
-  display: flex;
-  align-items: center;
-}
-
-.dot-typing {
-  width: 8rpx;
-  height: 8rpx;
-  border-radius: 50%;
-  background-color: rgba(79, 142, 124, 0.7);
-  box-shadow:
-    16rpx 0 0 0 rgba(79, 142, 124, 0.48),
-    32rpx 0 0 0 rgba(79, 142, 124, 0.28);
-  animation: typing 1s infinite linear;
-  margin-left: 4rpx;
-}
-
-@keyframes typing {
-  0% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.48), 32rpx 0 0 0 rgba(79, 142, 124, 0.28); }
-  33% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.7), 32rpx 0 0 0 rgba(79, 142, 124, 0.48); }
-  66% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.28), 32rpx 0 0 0 rgba(79, 142, 124, 0.7); }
-  100% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.48), 32rpx 0 0 0 rgba(79, 142, 124, 0.28); }
-}
-
-.cursor-blink {
-  display: inline-block;
-  width: 4rpx;
-  height: 26rpx;
-  background-color: var(--app-color-primary-strong, #4f8e7c);
-  vertical-align: middle;
-  margin-left: 4rpx;
-  animation: blink 1s step-end infinite;
-}
-
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-/* ===== AI 思考动态点（流式输出中且尚无内容） ===== */
-.streaming-indicator {
-  display: inline-flex;
-  align-items: center;
-}
-
-.ai-thinking {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 6rpx 4rpx;
-}
-
-.ai-dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  background-color: var(--app-color-primary, #70ae9b);
-  animation: ai-bounce 1.4s ease-in-out infinite;
-}
-
-.ai-dot.delay-1 {
-  animation-delay: 0.2s;
-}
-
-.ai-dot.delay-2 {
-  animation-delay: 0.4s;
-}
-
-@keyframes ai-bounce {
-  0%, 60%, 100% {
-    transform: translateY(0);
-    opacity: 0.35;
-  }
-  30% {
-    transform: translateY(-8rpx);
-    opacity: 1;
-  }
-}
-
-.error-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16rpx;
-  margin-top: 8rpx;
-}
-
-.error-text {
-  font-size: 22rpx;
-  color: var(--app-color-danger, #d9655d);
-}
-
-.retry-link {
-  padding: 4rpx 16rpx;
-  border: 1px solid rgba(217, 101, 93, 0.24);
-  border-radius: var(--app-radius-pill, 999rpx);
-  color: var(--app-color-danger, #d9655d);
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.retry-link:active {
-  background-color: rgba(217, 101, 93, 0.08);
-}
-
-/* ===== 推理思考容器 ===== */
-.thought-container {
-  background-color: var(--app-color-thought-bg, rgba(247, 249, 247, 0.72));
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-  border-left: 4rpx solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-  border-radius: 16rpx;
-  margin-bottom: 20rpx;
-  overflow: hidden;
-  transition: all 0.2s linear;
-}
-
-.thought-container.is-expanded {
-  background-color: var(--app-color-thought-expanded-bg, rgba(238, 246, 241, 0.82));
-  border-left-color: var(--app-color-primary, #70ae9b);
-}
-
-.thought-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16rpx 20rpx;
-  cursor: pointer;
-}
-
-.thought-header-left {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-
-.brain-spark {
-  width: 10rpx;
-  height: 10rpx;
-  background-color: var(--app-color-text-muted, #a4aea9);
-  border-radius: 50%;
-}
-
-.is-expanded .brain-spark,
-.brain-spark.is-thinking {
-  background-color: var(--app-color-primary, #70ae9b);
-}
-
-.brain-spark.is-thinking {
-  animation: thought-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes thought-pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-
-.thought-preview {
-  display: block;
-  padding: 0 20rpx 14rpx 42rpx;
-  overflow: hidden;
-  color: var(--app-color-text-muted, #89958f);
-  font-size: 22rpx;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thought-title {
-  font-size: 22rpx;
-  color: var(--app-color-text-secondary, #7c8983);
-  font-weight: 500;
-}
-
-.is-expanded .thought-title {
-  color: var(--app-color-primary-strong, #4f8e7c);
-  font-weight: 600;
-}
-
-.thought-arrow {
-  font-size: 22rpx;
-  color: var(--app-color-text-secondary, #7c8983);
-  transition: transform 0.25s ease;
-}
-
-.thought-arrow.is-up {
-  transform: rotate(180deg);
-  color: var(--app-color-primary-strong, #4f8e7c);
-}
-
-.thought-body {
-  padding: 0 20rpx 20rpx 20rpx;
-  border-top: 1px solid rgba(0, 0, 0, 0.02);
-}
-
-.thought-markdown-content {
-  font-size: 24rpx;
-  line-height: 1.5;
-  color: var(--app-color-text-secondary, #7c8983);
-}
-
-.thought-markdown-content :deep(.md-p) {
-  margin: 6rpx 0;
-  line-height: 1.5;
-}
-
-.thought-markdown-content :deep(.md-strong) {
-  font-weight: 600;
-  color: var(--app-color-text-primary, #26332e);
-}
-
-.thought-markdown-content :deep(.md-em) {
-  font-style: italic;
-}
-
-/* ===== AI 候选版本切换器 (Swipe Multi-Replies) ===== */
-.candidate-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  align-self: flex-start;
-  gap: 8rpx;
-  margin-top: 8rpx;
-  margin-left: 8rpx;
-  padding: 2rpx 4rpx;
-  background-color: transparent;
-  border: 0;
-  transition: all 0.2s;
-  z-index: 10;
-}
-
-.candidate-pager:active {
-  background-color: transparent;
-}
-
-.pager-btn {
-  width: 44rpx;
-  height: 44rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.1s ease;
-}
-
-.pager-btn:active {
-  transform: scale(0.85);
-}
-
-.pager-arrow {
-  font-size: 34rpx;
-  color: var(--app-color-text-muted, #a4aea9);
-  font-weight: 300;
-}
-
-.candidate-pager.is-disabled {
-  opacity: 0.45;
-}
-
-.pager-text {
-  font-size: 22rpx;
-  color: var(--app-color-text-secondary, #64716b);
-  font-weight: 600;
-  min-width: 64rpx;
-  text-align: center;
-  letter-spacing: 0.5px;
-}
+@import "./chatBubble.css";
 </style>

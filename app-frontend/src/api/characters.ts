@@ -29,6 +29,8 @@ export type {
 
 export const DEFAULT_AVATAR_URL = "/static/logo.png";
 
+export type AvatarVariant = "original" | "card" | "sm";
+
 // ===================== API 接口函数 =====================
 
 /**
@@ -318,14 +320,26 @@ export async function deleteCharacter(
 }
 
 /**
- * 辅助函数：从数据库中存储的相对路径获取头像的完整 URL。
+ * 辅助函数：从数据库中存储的相对路径获取头像或缩略图的完整 URL。
  */
-export function getAvatarUrl(avatarPath: string): string {
+export function getAvatarUrl(avatarPath: string, variant: AvatarVariant = "original"): string {
   if (!avatarPath) return DEFAULT_AVATAR_URL;
-  if (avatarPath.startsWith("blob:") || avatarPath.startsWith("http://") || avatarPath.startsWith("https://") || avatarPath.startsWith("file://") || avatarPath.startsWith("wxfile://")) {
+  if (
+    avatarPath.startsWith("blob:") ||
+    avatarPath.startsWith("http://") ||
+    avatarPath.startsWith("https://") ||
+    avatarPath.startsWith("file://") ||
+    avatarPath.startsWith("wxfile://") ||
+    avatarPath.startsWith("data:")
+  ) {
     return avatarPath;
   }
   const filename = avatarPath.replace(/^.*[\\/]/, "");
-  // 头像是公开静态资源，URL 中不携带 API Key。
-  return `${getBaseUrl()}/assets/avatars/${filename}`;
+  if (!filename) return DEFAULT_AVATAR_URL;
+  const encoded = encodeURIComponent(filename);
+  // 头像及缩略图均是公开静态资源，URL 中不携带 API Key。
+  if (variant === "sm" || variant === "card") {
+    return `${getBaseUrl()}/assets/avatar-thumbs/${variant}/${encoded}`;
+  }
+  return `${getBaseUrl()}/assets/avatars/${encoded}`;
 }

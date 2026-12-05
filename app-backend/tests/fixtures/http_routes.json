@@ -45,6 +45,10 @@
   ],
   [
     "GET",
+    "/assets/avatar-thumbs/{preset}/{filename}"
+  ],
+  [
+    "GET",
     "/audio/{filename}"
   ],
   [
@@ -235,6 +239,8 @@
   ["POST", "/group-sessions/{session_id}/rounds/{round_id}/select-candidate"],
   ["POST", "/group-sessions/{session_id}/rounds/{round_id}/discard"],
   ["GET", "/group-sessions/{session_id}/requests/{client_request_id}"],
+  ["POST", "/group-sessions/{session_id}/operations/{operation_id}/cancel"],
+  ["PUT", "/group-sessions/{session_id}/title"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}"]
 ]

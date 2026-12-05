@@ -3,7 +3,15 @@
     class="custom-header"
     :class="{ 'is-android': isAndroid, 'is-faded': isFaded }"
   >
-    <view class="header-btn left-btn" @tap="emit('back')">
+    <view
+      class="header-btn left-btn"
+      role="button"
+      aria-label="返回"
+      tabindex="0"
+      @tap="emit('back')"
+      @keydown.enter.prevent="emit('back')"
+      @keydown.space.prevent="emit('back')"
+    >
       <image
         class="back-icon"
         src="/static/icons/header_back.svg"
@@ -11,9 +19,34 @@
       />
     </view>
 
-    <view class="header-center" @tap="emit('open-status')">
+    <view
+      class="header-center"
+      role="button"
+      aria-label="查看角色状态"
+      tabindex="0"
+      @tap="emit('open-status')"
+      @keydown.enter.prevent="emit('open-status')"
+      @keydown.space.prevent="emit('open-status')"
+    >
+      <view
+        v-if="groupAvatars && groupAvatars.length"
+        class="header-group-avatars"
+      >
+        <view
+          v-for="(item, idx) in groupAvatars.slice(0, 3)"
+          :key="idx"
+          class="header-group-avatar-item"
+        >
+          <AvatarImage
+            v-if="item.avatarUrl"
+            class="header-group-avatar-img"
+            :src="item.avatarUrl"
+          />
+          <text v-else class="header-group-avatar-initial">{{ item.name.slice(0, 1) }}</text>
+        </view>
+      </view>
       <AvatarImage
-        v-if="avatarUrl"
+        v-else-if="avatarUrl"
         class="header-avatar"
         :src="avatarUrl"
       />
@@ -26,6 +59,7 @@
             <text class="status-sep">·</text>
             <image
               class="header-heart-icon"
+              :class="{ 'is-pulsing': isHeartPulsing }"
               src="/static/icons/meta_heart.svg"
               mode="aspectFit"
             />
@@ -37,10 +71,27 @@
 
     <view class="header-right-actions">
       <view
+        v-if="showKeepsake"
+        class="header-keepsake-pill"
+        role="button"
+        aria-label="打开回忆册"
+        tabindex="0"
+        @tap="emit('open-keepsake')"
+        @keydown.enter.prevent="emit('open-keepsake')"
+        @keydown.space.prevent="emit('open-keepsake')"
+      >
+        <text class="header-keepsake-text">回忆册</text>
+        <text class="header-keepsake-count">{{ keepsakeCount ? String(keepsakeCount).padStart(2, '0') : '＋' }}</text>
+      </view>
+      <view
         v-if="showPortraitToggle"
         class="header-btn"
+        role="button"
         aria-label="查看立绘"
+        tabindex="0"
         @tap="emit('toggle-portrait-view')"
+        @keydown.enter.prevent="emit('toggle-portrait-view')"
+        @keydown.space.prevent="emit('toggle-portrait-view')"
       >
         <image
           class="camera-icon"
@@ -48,7 +99,15 @@
           mode="aspectFit"
         />
       </view>
-      <view class="header-btn right-btn" @tap="emit('open-status')">
+      <view
+        class="header-btn right-btn"
+        role="button"
+        aria-label="打开聊天设置"
+        tabindex="0"
+        @tap="emit('open-status')"
+        @keydown.enter.prevent="emit('open-status')"
+        @keydown.space.prevent="emit('open-status')"
+      >
         <image
           class="info-icon"
           src="/static/icons/header_info.svg"
@@ -60,22 +119,57 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from "vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 
-defineProps<{
+const props = defineProps<{
   characterName?: string;
   currentMood?: string;
   affectionScore?: number;
   avatarUrl?: string;
+  groupAvatars?: Array<{ name: string; avatarUrl: string }>;
   isAndroid: boolean;
   isFaded?: boolean;
   showPortraitToggle?: boolean;
+  showKeepsake?: boolean;
+  keepsakeCount?: number;
 }>();
+
+const isHeartPulsing = ref(false);
+let heartPulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(
+  [() => props.affectionScore, () => props.characterName],
+  ([nextScore, nextName], [prevScore, prevName]) => {
+    if (
+      typeof nextScore === "number" &&
+      typeof prevScore === "number" &&
+      nextScore !== prevScore &&
+      nextName === prevName
+    ) {
+      isHeartPulsing.value = false;
+      if (heartPulseTimer) clearTimeout(heartPulseTimer);
+      isHeartPulsing.value = true;
+      heartPulseTimer = setTimeout(() => {
+        isHeartPulsing.value = false;
+        heartPulseTimer = null;
+      }, 650);
+    }
+  }
+);
+
+onBeforeUnmount(() => {
+  if (heartPulseTimer) {
+    clearTimeout(heartPulseTimer);
+    heartPulseTimer = null;
+  }
+});
 
 const emit = defineEmits<{
   (event: "back"): void;
   (event: "open-status"): void;
   (event: "toggle-portrait-view"): void;
+  (event: "open-keepsake"): void;
 }>();
 </script>
 
@@ -105,12 +199,13 @@ const emit = defineEmits<{
 
 .custom-header.is-android {
   backdrop-filter: none;
-  background-color: #f9fbf9;
+  background-color: var(--app-color-surface-elevated, #f9fbf9);
   border-bottom-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
   box-shadow: 0 4rpx 18rpx rgba(45, 72, 62, 0.035);
 }
 
 .header-btn {
+  position: relative;
   width: 72rpx;
   height: 72rpx;
   display: flex;
@@ -124,9 +219,23 @@ const emit = defineEmits<{
     background-color var(--app-motion-fast, 160ms) ease;
 }
 
+.header-btn::after {
+  content: "";
+  position: absolute;
+  inset: -8rpx;
+}
+
 .header-btn:active {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   transform: scale(0.94);
+}
+
+.header-btn:focus-visible,
+.header-center:focus-visible,
+.header-keepsake-pill:focus-visible {
+  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline-offset: 3rpx;
+  border-radius: 24rpx;
 }
 
 .left-btn {
@@ -139,6 +248,38 @@ const emit = defineEmits<{
   gap: 12rpx;
 }
 
+.header-keepsake-pill {
+  position: relative;
+  min-height: 58rpx;
+  padding: 0 18rpx;
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  border-radius: 999rpx;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.68));
+  transition:
+    transform var(--app-motion-fast, 160ms) ease,
+    background-color var(--app-motion-fast, 160ms) ease;
+}
+
+.header-keepsake-pill:active {
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  transform: scale(0.95);
+}
+
+.header-keepsake-text {
+  color: var(--app-color-primary-strong, #4f8e7c);
+  font-size: 22rpx;
+  font-weight: 600;
+}
+
+.header-keepsake-count {
+  color: var(--app-color-text-secondary, #64716b);
+  font-size: 20rpx;
+  font-weight: 650;
+}
+
 .right-btn {
   margin-right: -10rpx;
 }
@@ -146,6 +287,7 @@ const emit = defineEmits<{
 .camera-icon {
   width: 36rpx;
   height: 36rpx;
+  filter: var(--app-icon-filter, none);
 }
 
 .header-center {
@@ -161,6 +303,40 @@ const emit = defineEmits<{
   border-radius: 22rpx;
   border: 1px solid rgba(255, 255, 255, 0.72);
   flex-shrink: 0;
+}
+
+.header-group-avatars {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.header-group-avatar-item {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  border: 2rpx solid var(--app-color-surface, #ffffff);
+  box-shadow: 0 4rpx 10rpx rgba(25, 37, 32, 0.12);
+}
+
+.header-group-avatar-item + .header-group-avatar-item {
+  margin-left: -14rpx;
+}
+
+.header-group-avatar-img {
+  width: 100%;
+  height: 100%;
+}
+
+.header-group-avatar-initial {
+  color: var(--app-color-primary-strong, #427a6a);
+  font-size: 20rpx;
+  font-weight: 650;
 }
 
 .header-titles {
@@ -216,6 +392,26 @@ const emit = defineEmits<{
   width: 20rpx;
   height: 20rpx;
   flex-shrink: 0;
+  transform-origin: center;
+}
+
+.header-heart-icon.is-pulsing {
+  animation: header-heart-bounce 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes header-heart-bounce {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.38);
+  }
+  68% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .back-icon {
@@ -226,5 +422,11 @@ const emit = defineEmits<{
 .info-icon {
   width: 40rpx;
   height: 40rpx;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-heart-icon.is-pulsing {
+    animation: none !important;
+  }
 }
 </style>

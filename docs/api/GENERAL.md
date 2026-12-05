@@ -23,9 +23,18 @@
   }
   ```
 
+## GET `/assets/avatar-thumbs/{preset}/{filename}`
+* Public static thumbnail endpoint (exempt from `X-API-Key` authentication, matching `/assets/avatars/{filename}`).
+* Generates and caches a WebP thumbnail on first request without modifying the original file under `assets/avatars/`.
+* **Path Parameters**:
+  - `preset`: `sm` (max `160x160`, WebP quality `80`) or `card` (max `512x640`, WebP quality `82`). Other presets return `404`.
+  - `filename`: Single-segment filename inside the managed avatar directory (rejects path traversal with `404`).
+* **Response (200 OK)**: Binary `image/webp` stream. Immutable managed filenames (`card_*`, `portrait_*`, `charx_*`, `<8-hex>_*`) return `Cache-Control: public, max-age=31536000, immutable`; plain filenames return `Cache-Control: public, max-age=3600`.
+* **Error Responses**: `404` when preset or file does not exist; `422` when the source file cannot be decoded as a bounded image.
+
 ## GET `/utils/settings`
 * Also returns `translation_model`, `translation_thinking_mode` and `translation_reasoning_effort`, independently selectable for character reading translations. Existing translations remain unchanged; use `force: true` to refresh them. Missing task models initialize once during configuration migration, retaining the previous effective model.
-* Also returns `default_chat_model`, `chat_thinking_mode`, `model_profiles` (editable `{id,label,adapter,thinking?,efforts?}` entries), `model_catalog` (read-only capabilities), `memory_model`, `memory_thinking_mode`, `memory_reasoning_effort`, `tts_preprocess_model`, `tts_thinking_mode`, and `tts_reasoning_effort`. Null or omitted profile capability fields use adapter defaults; explicit effort lists override them. Supported effort names: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; duplicates are rejected.
+* Also returns `default_chat_model`, `chat_thinking_mode`, `model_profiles` (editable `{id,label,adapter,thinking?,efforts?}` entries), `model_catalog` (read-only capabilities), `memory_model`, `memory_thinking_mode`, `memory_reasoning_effort`, `tts_preprocess_model`, `tts_thinking_mode`, `tts_reasoning_effort`, `group_director_model` (empty string inherits the group chat model), `group_director_thinking_mode` (`inherit`/`enabled`/`disabled`), and `group_director_reasoning_effort`. Null or omitted profile capability fields use adapter defaults; explicit effort lists override them. Supported effort names: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; duplicates are rejected.
 * `thinking` is `toggle`, `always`, or `unsupported`. Adapters: `compatible`, `deepseek`, `reasoning`. The catalog is configured locally; it does not query providers.
 * **Response (200 OK)**:
   ```json

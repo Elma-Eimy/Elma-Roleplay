@@ -96,3 +96,47 @@ test("failed storage writes preserve the previous collection and report failure"
   session.value = 1;
   assert.equal(book.cards.value.length, 1);
 });
+
+test("useCharacterPalette reads saved palettes, shares state with keepsakes, and clears on server change", t => {
+  const storage = new Map();
+  let endpoint = "https://one.test";
+  let listener = null;
+  const character = ref(7);
+  const load = createLoader({
+    mocks: {
+      "@/api/config": { getBaseUrl: () => endpoint },
+      "@/utils/connectionEvents": { onServerChange: callback => { listener = callback; return () => { listener = null; }; } },
+    },
+    globals: { uni: {
+      getStorageSync: key => storage.get(key),
+      setStorageSync: (key, value) => storage.set(key, value),
+      showToast() {},
+    } },
+  });
+  const mod = load("composables/useStoryKeepsakes.ts");
+  assert.equal(mod.readSavedCharacterPaletteId(7, endpoint), null);
+
+  const scope = effectScope();
+  const palette = scope.run(() => mod.useCharacterPalette(() => character.value));
+  t.after(() => scope.stop());
+
+  assert.equal(palette.hasCustomPalette.value, false);
+  assert.equal(palette.paletteId.value, "sage");
+  palette.selectPalette("blue");
+  assert.equal(palette.hasCustomPalette.value, true);
+  assert.equal(palette.paletteId.value, "blue");
+  assert.equal(mod.readSavedCharacterPaletteId(7, endpoint), "blue");
+  assert.equal(palette.paletteStyle.value["--story-accent"], "#496f9d");
+
+  character.value = 8;
+  assert.equal(palette.hasCustomPalette.value, false);
+  assert.equal(palette.paletteId.value, "sage");
+  character.value = 7;
+  assert.equal(palette.hasCustomPalette.value, true);
+  assert.equal(palette.paletteId.value, "blue");
+
+  endpoint = "https://two.test";
+  listener();
+  assert.equal(palette.hasCustomPalette.value, false);
+  assert.equal(palette.paletteId.value, "sage");
+});

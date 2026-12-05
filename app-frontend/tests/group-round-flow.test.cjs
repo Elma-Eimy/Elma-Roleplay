@@ -455,3 +455,131 @@ test('direct continue reports a failed candidate lookup without submitting', asy
   await f.flow.resumeRound({round_id:1,candidate_id:12});
   assert.equal(f.posts.length,0); assert.match(f.flow.operationError.value,/lookup unavailable/); f.stop();
 });
+
+test('background recovery polling does not flicker loadingRounds once rounds are loaded', async () => {
+  const delayedRounds = deferred();
+  let roundReads = 0;
+  const f = fixture({
+    getGroupRounds: () => ++roundReads === 1 ? Promise.resolve(page(state(1, latest()))) : delayedRounds.promise,
+    getGroupRequest: async () => ({ ...operation('running'), current: state(1, latest(), operation('running')), can_generate: true }),
+  });
+  f.model.current = state(1, latest());
+  await f.start();
+  assert.equal(f.flow.rounds.value.length, 1);
+  assert.equal(f.flow.loadingRounds.value, false);
+
+  const recovering = f.flow.command('regenerate');
+  await flush();
+  assert.equal(f.flow.recovering.value, true);
+  assert.equal(f.flow.operationBusy.value, true);
+  assert.equal(f.flow.loadingRounds.value, false);
+  assert.equal(f.flow.locked.value, true);
+
+  delayedRounds.resolve(page(state(1, latest(), operation('running'))));
+  await recovering;
+  await flush();
+  assert.equal(f.flow.loadingRounds.value, false);
+  f.stop();
+});
+
+test('submittingKind and submittedContent track active send and reset on rejection or completion', async () => {
+  const post = deferred();
+  const f = fixture({
+    sendGroupRound: () => post.promise,
+    getGroupRequest: async () => ({ ...operation('succeeded'), current: state(2, latest()), can_generate: true }),
+  });
+  await f.start();
+  f.flow.draft.value = 'optimistic line';
+  const sending = f.flow.command('send');
+  assert.equal(f.flow.submittingKind.value, 'send');
+  assert.equal(f.flow.submittedContent.value, 'optimistic line');
+
+  f.model.current = state(2, latest());
+  post.resolve({ status: 'queued', accepted: { group_revision: 1 } });
+  await sending;
+  await flush();
+  assert.equal(f.flow.submittingKind.value, null);
+  assert.equal(f.flow.submittedContent.value, null);
+  assert.equal(f.flow.submittedBaseRoundId.value, null);
+
+  const rejectedPost = deferred();
+  f.api.sendGroupRound = () => rejectedPost.promise;
+  f.flow.draft.value = 'bad line';
+  const rejecting = f.flow.command('send');
+  assert.equal(f.flow.submittingKind.value, 'send');
+  assert.equal(f.flow.submittedContent.value, 'bad line');
+  rejectedPost.reject(new Error('[API Error 422] /rounds: {"detail":"rejected"}'));
+  await rejecting;
+  await flush();
+  assert.equal(f.flow.submittingKind.value, null);
+  assert.equal(f.flow.submittedContent.value, null);
+  assert.equal(f.flow.draft.value, 'bad line');
+  f.stop();
+});
+
+test('on-demand polling skips getGroupRounds when roundSyncStamp is unchanged and refreshes on change or terminal', async () => {
+  let roundFetches = 0;
+  let phase = 'same';
+  const baseActive = (speaker = 1) => ({ ...operation('running'), speaking_persona_id: speaker });
+  const f = fixture({
+    getGroupRounds: async () => {
+      roundFetches++;
+      if (phase === 'terminal') return page(state(3, latest(11, 6)));
+      if (phase === 'changed') return page(state(2, latest(11, 5), baseActive(2)));
+      return page(state(1, latest(), baseActive(1)));
+    },
+    getGroupRequest: async () => {
+      if (phase === 'same') return { ...operation('running'), current: state(1, latest(), baseActive(2)), can_generate: true };
+      if (phase === 'changed') return { ...operation('running'), current: state(2, latest(11, 5), baseActive(2)), can_generate: true };
+      return { ...operation('succeeded'), current: state(3, latest(11, 6)), can_generate: true };
+    },
+  });
+  f.model.current = state(1, latest(), baseActive(1));
+  await f.start();
+  assert.equal(roundFetches, 1);
+
+  await f.tick();
+  assert.equal(roundFetches, 1);
+  assert.equal(f.flow.current.value.active_operation.speaking_persona_id, 2);
+
+  phase = 'changed';
+  await f.tick();
+  assert.equal(roundFetches, 2);
+
+  phase = 'terminal';
+  await f.tick();
+  assert.equal(roundFetches, 3);
+  f.stop();
+});
+
+test('cancelActiveOperation calls cancelGroupOperation, handles error, and sets cancelled notice', async () => {
+  const active = { ...operation('running'), operation_id: 77 };
+  let cancelCalls = [];
+  let failCancel = false;
+  let statusAfter = 'running';
+  const f = fixture({
+    cancelGroupOperation: async (sid, opId) => {
+      cancelCalls.push([sid, opId]);
+      if (failCancel) throw new Error('network failed');
+      statusAfter = 'cancelled';
+      return { ...operation('failed'), operation_id: opId, error_code: 'cancelled', current: state(1, latest()), can_generate: true };
+    },
+    getGroupRequest: async () => statusAfter === 'cancelled'
+      ? { ...operation('failed'), operation_id: 77, error_code: 'cancelled', current: state(1, latest()), can_generate: true }
+      : { ...operation('running'), operation_id: 77, current: state(1, latest(), active), can_generate: true },
+  });
+  f.model.current = state(1, latest(), active);
+  await f.start();
+  assert.equal(f.flow.canCancel.value, true);
+
+  failCancel = true;
+  await f.flow.cancelActiveOperation();
+  assert.equal(cancelCalls.length, 1);
+  assert.match(f.flow.operationError.value, /停止生成失败/);
+
+  failCancel = false;
+  await f.flow.cancelActiveOperation();
+  assert.deepEqual(cancelCalls, [[1, 77], [1, 77]]);
+  assert.match(f.flow.notice.value, /已停止生成/);
+  f.stop();
+});

@@ -83,36 +83,41 @@ watch(() => [effectiveId.value, capability.value?.thinking, props.effort, props.
 .generation-picker {
   display: flex;
   flex-direction: column;
-  gap: 24rpx;
+  gap: 20rpx;
 }
 .generation-field {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
+  gap: 8rpx;
   min-width: 0;
 }
 .generation-label {
-  font-size: 25rpx;
+  font-size: 22rpx;
   font-weight: 600;
-  color: var(--app-color-text-primary, #26332e);
+  color: var(--app-color-text-secondary, #64716b);
 }
 .generation-value {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16rpx;
-  min-height: 80rpx;
+  min-height: 76rpx;
   padding: 10rpx 22rpx;
   box-sizing: border-box;
-  border: 1px solid var(--app-color-border, #e1e8e2);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 16rpx;
-  background: #f5f8f5;
+  background: var(--app-color-surface-muted, #eff3f0);
   font-size: 26rpx;
-  color: #3d6550;
+  font-weight: 560;
+  color: var(--app-color-text-primary, #26332e);
 }
 .generation-value text:first-child {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.generation-value text:last-child {
+  flex-shrink: 0;
+  color: var(--app-color-text-secondary, #64716b);
 }
 .generation-hint {
   font-size: 22rpx;

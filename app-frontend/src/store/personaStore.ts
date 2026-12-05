@@ -7,6 +7,8 @@ import type { CharacterDetail, CharacterSummary } from "@/api/characters";
 import { getSession } from "@/api/sessions";
 import type { PersonaDetail, SessionDetail } from "@/api/sessions";
 
+export const CHARACTER_PAGE_SIZE = 24;
+
 export const usePersonaStore = defineStore("persona", () => {
   let detailVersion = 0;
   let characterVersion = 0;
@@ -22,6 +24,11 @@ export const usePersonaStore = defineStore("persona", () => {
 
   /** 所有可用的角色简要列表 */
   const characterList = ref<CharacterSummary[]>([]);
+
+  /** 角色列表是否还有下一页、是否已完成首屏加载、是否被修改待刷新 */
+  const characterListHasMore = ref(true);
+  const characterListLoaded = ref(false);
+  const characterListDirty = ref(false);
 
   /** 当前会话的角色人格状态数据（情绪、好感度、微观认知） */
   const currentPersona = ref<PersonaDetail | null>(null);
@@ -100,9 +107,15 @@ export const usePersonaStore = defineStore("persona", () => {
       const res = await getCharacters(limit, offset);
       if (!current()) return 0;
       if (append) {
-        characterList.value = [...characterList.value, ...res.characters];
+        const seen = new Set(characterList.value.map((item) => item.id));
+        const incoming = res.characters.filter((item) => !seen.has(item.id));
+        characterList.value = [...characterList.value, ...incoming];
+        characterListHasMore.value = limit !== undefined ? res.characters.length >= limit : false;
       } else {
         characterList.value = res.characters;
+        characterListLoaded.value = true;
+        characterListDirty.value = false;
+        characterListHasMore.value = limit !== undefined ? res.characters.length >= limit : false;
       }
       return res.characters.length;
     } catch (e) {
@@ -111,6 +124,38 @@ export const usePersonaStore = defineStore("persona", () => {
     } finally {
       if (current()) isLoadingCharacters.value = false;
     }
+  }
+
+  /** 标记角色列表需在下次进入时刷新（用于新建或复杂导入后） */
+  function markCharacterListDirty() {
+    characterListDirty.value = true;
+  }
+
+  /** 原地更新列表中指定角色的摘要字段，避免重拉打断分页与滚动位置 */
+  function patchCharacterInList(characterId: number, patch: Partial<CharacterSummary>) {
+    const idx = characterList.value.findIndex((c) => c.id === characterId);
+    if (idx === -1) {
+      characterListDirty.value = true;
+      return;
+    }
+    const next = [...characterList.value];
+    next[idx] = { ...next[idx], ...patch };
+    characterList.value = next;
+  }
+
+  /** 按需保证角色列表已加载；未标脏且已有数据时跳过重拉，保留已翻页内容 */
+  async function ensureCharactersLoaded(pageSize = CHARACTER_PAGE_SIZE) {
+    if (isLoadingCharacters.value) return characterList.value.length;
+    if (characterListLoaded.value && !characterListDirty.value && characterList.value.length > 0) {
+      return characterList.value.length;
+    }
+    return loadCharacters(pageSize, 0, false);
+  }
+
+  /** 加载下一页角色列表 */
+  async function loadMoreCharacters(pageSize = CHARACTER_PAGE_SIZE) {
+    if (isLoadingCharacters.value || !characterListHasMore.value) return 0;
+    return loadCharacters(pageSize, characterList.value.length, true);
   }
 
   /** 根据会话 ID 异步加载会话详情与关联的角色设定信息 */
@@ -226,6 +271,9 @@ export const usePersonaStore = defineStore("persona", () => {
     cancelSessionLoad();
     activeCharacter.value = null;
     characterList.value = [];
+    characterListHasMore.value = true;
+    characterListLoaded.value = false;
+    characterListDirty.value = false;
     currentPersona.value = null;
     isLoadingCharacters.value = false;
     isLoadingPersona.value = false;
@@ -237,6 +285,9 @@ export const usePersonaStore = defineStore("persona", () => {
     // State
     activeCharacter,
     characterList,
+    characterListHasMore,
+    characterListLoaded,
+    characterListDirty,
     currentPersona,
     isLoadingCharacters,
     isLoadingPersona,
@@ -253,6 +304,10 @@ export const usePersonaStore = defineStore("persona", () => {
     getCharacterById,
     // Actions
     loadCharacters,
+    markCharacterListDirty,
+    patchCharacterInList,
+    ensureCharactersLoaded,
+    loadMoreCharacters,
     loadSessionDetail,
     cancelSessionLoad,
     setActiveCharacter,
