@@ -22,7 +22,7 @@ def classify_user_sources(sources, correction=None):
         'request（要求他人做事或回答）、private（未说出口的心理）、uncertain。'
         '“你没看过纸条，我没给你看过。请别猜”应把前句作为 correction，后句作为 request。'
         '“我刚才说错了，我没见过”也是 correction；普通否定不一定是在更正旧说法。'
-        '角色台词只能是 statement、correction、plan、request 或 uncertain，不能视为用户叙事或可见动作。'
+        '角色台词（speaker_id 非空，含括号动作或第三人称场景描写）只能是 statement、correction、plan、request 或 uncertain，绝不能标注为 narration 或 private。'
         '“请明天把表交给甲”是 request，不能变成已经交付的 narration。'
         '“如果得到同意才维修”保留完整条件，不把条件与结论拆散。'
         '带有引号的台词及无引号的直接断言都可为 statement；不补充事实或修改原文。')},
@@ -48,7 +48,7 @@ def classified_records(sources, value, persona_id):
                 or not isinstance(unit['segments'], list) or not 1 <= len(unit['segments']) <= 16):
             raise ValueError('用户断言来源或分段无效')
         seen.add(unit['ref'])
-        original, cursor = originals[unit['ref']], 0
+        original, cursor, prev_kind = originals[unit['ref']], 0, None
         for index, part in enumerate(unit['segments']):
             if isinstance(part, dict) and set(part)=={'text','kind'} and isinstance(part['text'],str):
                 if not original['text'].startswith(part['text'],cursor) or not part['text']:
@@ -62,20 +62,23 @@ def classified_records(sources, value, persona_id):
             text = original['text'][cursor:part['end']]
             cursor = part['end']
             if part['kind'] in ('request', 'private', 'uncertain') or not text.strip():
+                prev_kind = None
                 continue
-            if original['speaker_id'] is not None and part['kind'] not in ('statement','correction','plan'):
+            effective_kind = 'statement' if original['speaker_id'] is not None and part['kind'] == 'narration' else part['kind']
+            if original['speaker_id'] is not None and effective_kind not in ('statement', 'correction', 'plan'):
                 raise ValueError('角色台词不能变成用户叙事')
             record = {**original, 'ref': f"{unit['ref']}:{index}", 'text': text,
-                      'kind': KINDS[part['kind']], 'assertion_kind': 'statement' if part['kind']=='correction' else part['kind'],
-                      'correction':part['kind']=='correction'}
+                      'kind': KINDS[effective_kind], 'assertion_kind': 'statement' if effective_kind == 'correction' else effective_kind,
+                      'correction': effective_kind == 'correction'}
             record['allowed_targets'] = allowed_targets(record, persona_id)
             if (records and records[-1]['ref'].rsplit(':',1)[0] == unit['ref']
                     and records[-1].get('assertion_kind') == record['assertion_kind']
                     and records[-1].get('correction') == record['correction']
-                    and index > 0 and unit['segments'][index-1]['kind'] == part['kind']):
+                    and prev_kind == effective_kind):
                 records[-1]['text'] += text
             else:
                 records.append(record)
+            prev_kind = effective_kind
         if cursor != len(original['text']):
             raise ValueError('用户断言没有完整覆盖原文')
     return records
