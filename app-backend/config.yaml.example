@@ -4,7 +4,7 @@
 # 若已有 config.yaml，请先备份后合并配置，不要直接覆盖。
 # 此文件不含个人配置；所有密钥仅填写在 .env 中：
 # CHAT_API_KEY / EMBEDDING_API_KEY / MIMO_API_KEY / ACCESS_API_KEY。
-# 只列出常用配置，其余字段在启动时按 core/config.py 的 CONFIG_SCHEMA 自动补齐。
+# 只列出常用配置，其余字段在启动时按 core/config_schema.py 的 CONFIG_SCHEMA 自动补齐。
 
 logging:
   # 默认不记录 Prompt、正文或思考摘录；修改本节后重启后端生效。
@@ -44,6 +44,10 @@ llm:
   tts_reasoning_effort: high
   translation_thinking_mode: disabled
   translation_reasoning_effort: high
+  # 群聊导演默认跟随当前群聊对话模型；需要独立指定时取消注释并填写模型 ID：
+  # group_director_model: ""
+  # group_director_thinking_mode: inherit
+  # group_director_reasoning_effort: null
 
   temperature: 0.7
   memory_temperature: 0.3
