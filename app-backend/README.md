@@ -62,7 +62,7 @@
 
 ### 4. 语音合成（TTS）与本地缓存
 
-- **情感与声音事件**：接入云端 MIMO-v2.5-tts，支持常见情感与声音事件标记；默认关闭，需在 `.env` 与 `config.yaml` 配置启用。
+- **情感与声音事件**：接入云端 MIMO-v2.5-tts，支持常见情感与声音事件标记；在示例配置中默认关闭，启用时需在 `.env` 配置 `MIMO_API_KEY` 并确认 `tts.enabled: true`。
 - **台词前处理**：由 `services/media/tts_text.py` 与 `services/tts_service.py` 协同使用快速辅助模型过滤动作、心理与旁白（800 字内保留原台词，超长文本保真压缩至 500 字内），校验 JSON 结构与声音标签白名单，连续失败时保守退避提取引号内台词。
 - **缓存与托管**：`services/media/tts_cache.py` 使用独立 `.tmp` 文件与 `os.replace()` 原子发布音频到 `data/audio_cache/`（缓存键含预处理版本 `p2`），超限时按 `mtime` 后台淘汰旧 MP3；通过 `/audio/{filename}` 携带 `X-API-Key` 下载。缺失 `p2` 文件目前不可直接从下载接口恢复，需重新调用 `POST /utils/tts` 重建。
 

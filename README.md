@@ -133,7 +133,7 @@ graph TD
         end
 
         MEDIA["services/media (立绘 / CHARX / WebP 缩略图 / TTS 预处理)"]
-        OUTBOX["services/infrastructure (LLM 适配器 & Outbox Worker)"]
+        INFRA["services/infrastructure (LLM 适配器 & Outbox Worker)"]
     end
 
     subgraph Storage ["持久化存储"]
@@ -157,18 +157,19 @@ graph TD
     COMPILER --> LORE
     COMPILER --> MEM
     MEM --> GRAPH
-    ENGINE --> OUTBOX
-    GROUP_ENG --> OUTBOX
-    MEDIA --> OUTBOX
+    ENGINE --> INFRA
+    GROUP_ENG --> INFRA
+    MEDIA --> INFRA
     ENGINE --> DB
     GROUP_ENG --> DB
     MEM --> DB
-    OUTBOX -->|推理 / 提纯 / 压缩| LLM
-    OUTBOX -->|幂等同步 & 文件回收| VDB
-    OUTBOX -->|清理无用媒体| FILES
+    INFRA -->|推理 / 提纯 / 压缩| LLM
+    INFRA -->|幂等同步向量| VDB
+    INFRA -->|清理无用媒体| FILES
     MEDIA -->|语音合成| MIMO
     MEDIA -->|读写资源| FILES
-    FILES -->|受保护下载 / 公开缩略图| AUDIO
+    FILES -->|受保护下载| AUDIO
+    FILES -->|公开头像 / 缩略图| UI
 ```
 
 ---
@@ -239,7 +240,7 @@ graph TD
   - ChromaDB 向量索引：`app-backend/chroma_data/`（由 `app.chroma_db_path` 配置）
   - 语音合成音频缓存：`app-backend/data/audio_cache/`（由 `tts.cache_dir` 配置）
   - 受管头像与立绘：`app-backend/assets/avatars/`（`assets/avatar_thumbs/` 为按需生成的缩略图缓存，可随时清理重建）
-  - 运行前迁移或整库备份时，请先停止后端进程，再一并备份上述数据库、向量目录、音频与头像目录（以及个人 `.env` 与 `config.yaml`）。
+  - 迁移环境或整库备份时，请先停止后端进程，再一并备份上述数据库、向量目录、音频与头像目录（以及个人 `.env` 与 `config.yaml`）。
 
 ---
 
