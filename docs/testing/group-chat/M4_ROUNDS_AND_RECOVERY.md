@@ -1,6 +1,6 @@
 # 群聊 M4 联通验收与交接
 
-> 阶段报告：以下结果按各节记录的日期、版本和配置理解。最新验证汇总见 [验收索引](README.md)，当前开发任务见 [实施入口](../../plans/group-chat/README.md)。
+> 阶段报告：以下结果按各节记录的日期、版本和配置理解（文中旧角色 JSON 输出、知情裁决与格式重试机制已于 2026-11-11 废除，仅保留作历史记录）。最新验证汇总见 [验收索引](README.md)，当前开发任务见 [实施入口](../../plans/group-chat/README.md)。
 
 [文档导航](../../README.md) · [M4 设计与接续](../../plans/group-chat/M4_ROUNDS_AND_RECOVERY.md) · [群聊接口](../../api/GROUP_SESSIONS.md)
 

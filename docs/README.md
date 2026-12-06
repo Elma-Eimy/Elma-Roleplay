@@ -59,11 +59,11 @@ Prompt、世界书和 TTS 的部分机制仍在 [后端说明](../app-backend/RE
 | --- | --- |
 | [群聊实施进度](plans/group-chat/README.md)、[群聊返工问题清单](plans/group-chat/REWORK_ISSUES.md) | 最新状态、用户实测未解决问题与下一步；导航到需求基线、阶段设计和交接历史 |
 | [多立绘与 CHARX 待办](plans/CHARACTER_PORTRAITS_PLAN.md) | 当前基线、样本研究与未完成事项 |
-| [聊天 Store 生命周期评估](plans/CHAT_LIFECYCLE_REVIEW.md) | 初评证据、已完成修复与待评估的 Store 拆分 |
-| [Outbox 向量同步空 ID 排查记录](plans/OUTBOX_VECTOR_SELF_HEALING.md) | 历史重试现象、原因与修复入口 |
+| [聊天 Store 生命周期评估](plans/CHAT_LIFECYCLE_REVIEW.md) | 历史评估归档（前两批修复与拆分已完成，仅余真机交互验收） |
+| [Outbox 向量同步空 ID 排查记录](plans/OUTBOX_VECTOR_SELF_HEALING.md) | 历史故障排查归档（2026-11-18 已修复闭环） |
 | [更新日志](../CHANGELOG.md) | 最多 10 条近期摘要与月度历史索引 |
 
-群聊模块设计和阶段报告由各自索引维护，总导航不逐项重复进度。近期新增[亲历审查与混合更正回归](testing/group-chat/SOURCE_AND_CORRECTION_CHECKS.md)，区分隔离自动检查与待执行的真实验证。规划记录目标与取舍，报告保存当时的验证证据；当前行为查功能说明与接口契约，不能由旧记录中的“下一步”推断。
+群聊模块设计和阶段报告由各自索引维护，总导航不逐项重复进度。规划记录目标与取舍，阶段报告保存当时的验证证据；当前行为查功能说明与接口契约，不能由旧记录中的“下一步”推断。
 
 ## 目录与正文归属
 
@@ -92,4 +92,4 @@ docs/
 
 `docs/local/` 保存个人草稿、第三方参考、原型与本地验收材料，不作为当前功能或接口的权威正文。真实群聊测试的本机入口是 `docs/local/group-chat-tests/README.md` 和同目录的 `index.json`，按日期、版本、场景保留原始报告、完整对话与测试库；它们不随 Git 分发。正式验证结论由 [群聊验收索引](testing/group-chat/README.md) 组织。
 
-本轮于 2026-11-07 整理文档分类、入口和过期描述，没有重新验收全部业务功能。
+本轮于 2026-12-06 对齐前后端文档、API 契约与规划/验收归档状态，未重新执行全部真实模型或真机业务验收。

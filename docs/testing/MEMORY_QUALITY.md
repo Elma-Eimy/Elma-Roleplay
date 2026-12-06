@@ -42,7 +42,7 @@
 | `--adapter` | `auto` | `auto/compatible/deepseek/reasoning`，沿用现有能力适配 |
 | `--thinking-mode` | `disabled` | `enabled/disabled`；固定思考模型按现有规则启用思考 |
 | `--reasoning-effort` | `high` | `low/medium/high/max`，须与模型能力相容 |
-| `--repeat` | `1` | `1–5`；每个场景每次预览至多一次模型调用，SDK 连接失败可能重试 |
+| `--repeat` | `1` | `1–5`；每个场景每次预览按记忆类型分组调用（含必要纠正重试），SDK 连接失败可能重试 |
 | `--cases` | 仓库虚构样本 | 自定义版本化 JSON 文件 |
 
 失败场景记录阶段与异常类型，不保存可能含服务凭据的原始异常。原始模型正文只保存 `content`，不保存思考链。
