@@ -256,3 +256,90 @@ export interface GroupPromptPreview {
   candidate_id: number;
   revision: number;
 }
+
+export type GroupLiveStage = "queued" | "director" | "speaking" | "finishing" | "done";
+
+export interface GroupLiveUtterance {
+  round_id: number;
+  candidate_id: number;
+  sequence: number;
+  speaker_persona_id: number;
+  speaker_name: string;
+  content: string;
+  reasoning: string;
+}
+
+export type GroupStreamEvent =
+  | {
+      event: "snapshot";
+      operation_id: number;
+      round_id: number;
+      candidate_id: number;
+      kind: GroupOperationKind;
+      stage: GroupLiveStage;
+      call_count: number;
+      live_utterance: GroupLiveUtterance | null;
+      saved_utterances: GroupUtterance[];
+    }
+  | {
+      event: "stage";
+      round_id: number;
+      candidate_id: number;
+      stage: GroupLiveStage;
+      call_count?: number;
+    }
+  | {
+      event: "speaker_start";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      speaker_name: string;
+    }
+  | {
+      event: "chunk";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      chunk: string;
+    }
+  | {
+      event: "reasoning_chunk";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      reasoning_chunk: string;
+    }
+  | {
+      event: "utterance_saved";
+      round_id: number;
+      candidate_id: number;
+      revision: number;
+      utterance: GroupUtterance;
+      emotion_tag?: string | null;
+      affection_change?: number | null;
+    }
+  | {
+      event: "utterance_aborted";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      reason: string;
+    }
+  | {
+      event: "done";
+      operation_id: number;
+      round_id: number;
+      candidate_id: number;
+      status: GroupOperationStatus;
+      finish_reason?: GroupRound["finish_reason"] | null;
+      error_code?: string | null;
+      revision?: number | null;
+    }
+  | {
+      event: "fallback";
+      reason?: string;
+    };

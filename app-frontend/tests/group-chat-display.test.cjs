@@ -387,3 +387,27 @@ test('groupDetailView pacing & observe helpers plus detail.vue toolbar actions b
   assert.equal(observeCalls.length, 1);
   f.scope.stop();
 });
+
+test('liveUtterance and liveSpeakerEmotions dynamically drive activeSpeaker, backgroundMember, and stageMembers during relay', () => {
+  const f = fixture();
+  f.state.group.value = {
+    session_id: 1,
+    members: [
+      { persona_id: 1, slot: 1, character: { id: 11, name: '甲', avatar_path: 'a.png' }, state: { current_mood: '平静' } },
+      { persona_id: 2, slot: 2, character: { id: 12, name: '乙', avatar_path: 'b.png' }, state: { current_mood: '微醺' } },
+    ],
+  };
+  f.state.liveUtterance.value = {
+    round_id: 3, candidate_id: 10, sequence: 1,
+    speaker_persona_id: 2, speaker_name: '乙', content: '接话中…', reasoning: '思考',
+  };
+  f.state.liveSpeakerEmotions.value = { 2: '开心' };
+
+  assert.equal(f.view.activeSpeaker.value.persona_id, 2);
+  assert.equal(f.view.backgroundMember.value.persona_id, 2);
+  const stage = f.view.stageMembers.value;
+  assert.equal(stage.find(item => item.personaId === 2).isSpeaking, true);
+  assert.equal(stage.find(item => item.personaId === 2).isActive, true);
+  assert.equal(stage.find(item => item.personaId === 2).mood, '开心');
+  f.scope.stop();
+});

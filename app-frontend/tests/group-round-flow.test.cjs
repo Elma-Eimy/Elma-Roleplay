@@ -18,7 +18,7 @@ const operation = (status = 'running') => ({ request_id: uuid, operation_id: 1, 
 const page = current => ({ can_generate: true, current, rounds: current.latest ? [round(current.latest.candidate_id)] : [],
   offset: 0, limit: 20, total: current.latest ? 1 : 0, has_more: false });
 
-function fixture(overrides = {}, { platform = 'H5', storage = new Map(), mock = false, generation: resolveGeneration } = {}) {
+function fixture(overrides = {}, { platform = 'H5', storage = new Map(), mock = false, generation: resolveGeneration, appStreamBridge = false } = {}) {
   let server = 'https://a.invalid', id = 1, active = true, generation = 0, nextTimer = 0;
   const timers = new Map(), posts = [], queries = [];
   const model = { current: state(), rows: [candidate(11), candidate(12, 'failed', false)] };
@@ -38,12 +38,13 @@ function fixture(overrides = {}, { platform = 'H5', storage = new Map(), mock = 
     selectGroupCandidate: submit('select'), discardGroupRound: submit('discard'), ...overrides,
   };
   const load = createLoader({ platform, mocks: {
-    '@/api/config': { getBaseUrl: () => server, USE_MOCK: mock }, '@/api/groupSessions': api,
+    '@/api/config': { getBaseUrl: () => server, getSavedApiKey: () => 'test-key', USE_MOCK: mock }, '@/api/groupSessions': api,
   }, globals: { uni: { getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, plain(value)),
     removeStorageSync: key => storage.delete(key) },
     setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; }, clearTimeout: key => timers.delete(key),
   } });
   const flow = load('composables/useGroupRoundFlow.ts').useGroupRoundFlow({ id: () => id, active: () => active, generation: resolveGeneration,
+    appStreamBridge,
     capture: () => { const version = generation, oldId = id, oldServer = server;
       return () => active && generation === version && id === oldId && server === oldServer; }, blocked: () => false });
   return { flow, model, posts, queries, storage, timers, api,
@@ -596,5 +597,241 @@ test('observeRound sends mode=observe with empty user_content and preserves exis
   assert.equal(f.posts[0].body.user_content, '');
   assert.equal(f.flow.draft.value, '还没写完的话');
   assert.equal(f.flow.submittedMode.value, null);
+  f.stop();
+});
+
+test('group live SSE drives relay utterance streaming, 48ms buffering, and transitions cleanly into persisted history', async () => {
+  let reqStatus = 'running';
+  let streamCallbacks = null;
+  let streamCancelled = false;
+  let roundFetches = 0;
+  const activeOp = (speaker = null) => ({ ...operation(reqStatus), speaking_persona_id: speaker });
+  const runningState = (rev = 1, speaker = null) => state(rev, latest(11, 4), activeOp(speaker));
+  const finalRound = {
+    ...round(11),
+    utterances: [
+      { item_id: 101, sequence: 1, speaker_persona_id: 1, speaker_name: '甲', content: '你好呀', created_at: '' },
+      { item_id: 102, sequence: 2, speaker_persona_id: 2, speaker_name: '乙', content: '接话啦', created_at: '' },
+    ],
+  };
+
+  const f = fixture({
+    getGroupRounds: async () => {
+      roundFetches++;
+      return reqStatus === 'succeeded'
+        ? { can_generate: true, current: state(2, latest(11, 6)), rounds: [finalRound], offset: 0, limit: 20, total: 1, has_more: false }
+        : page(runningState(1));
+    },
+    getGroupRequest: async () => reqStatus === 'succeeded'
+      ? { ...operation('succeeded'), current: state(2, latest(11, 6)), can_generate: true }
+      : { ...operation('running'), current: runningState(1), can_generate: true },
+    buildGroupRequestStreamPath: (sid, rid) => `/group-sessions/${sid}/requests/${rid}/stream`,
+    subscribeGroupRequestStream: async (_sid, _rid, callbacks, cancellation) => {
+      streamCallbacks = callbacks;
+      cancellation.onCancel(() => { streamCancelled = true; });
+    },
+  });
+
+  await f.start();
+  f.flow.draft.value = '开聊';
+  await f.flow.command('send');
+  await flush();
+
+  assert.ok(streamCallbacks);
+  assert.equal(f.timers.size, 0);
+
+  streamCallbacks.event({
+    event: 'snapshot', operation_id: 1, round_id: 1, candidate_id: 11, kind: 'send',
+    stage: 'director', call_count: 1, live_utterance: null, saved_utterances: [],
+  });
+  assert.equal(f.flow.liveStage.value, 'director');
+  assert.equal(f.flow.streamConnected.value, true);
+
+  streamCallbacks.event({ event: 'speaker_start', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, speaker_name: '甲' });
+  assert.equal(f.flow.liveUtterance.value.speaker_persona_id, 1);
+  assert.equal(f.flow.current.value.active_operation.speaking_persona_id, 1);
+
+  streamCallbacks.event({ event: 'reasoning_chunk', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, reasoning_chunk: '思路' });
+  streamCallbacks.event({ event: 'chunk', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, chunk: '你好' });
+  streamCallbacks.event({ event: 'chunk', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, chunk: '呀' });
+  assert.equal(f.flow.liveUtterance.value.content, '');
+  assert.equal(f.timers.size, 1);
+
+  await f.tick();
+  assert.equal(f.flow.liveUtterance.value.content, '你好呀');
+  assert.equal(f.flow.liveUtterance.value.reasoning, '思路');
+
+  streamCallbacks.event({
+    event: 'utterance_saved', round_id: 1, candidate_id: 11, revision: 5, emotion_tag: '开心',
+    utterance: finalRound.utterances[0],
+  });
+  assert.equal(f.flow.liveUtterance.value, null);
+  assert.equal(f.flow.liveStage.value, 'director');
+  assert.equal(f.flow.liveSavedUtterances.value['1:11'].length, 1);
+  assert.equal(f.flow.liveSpeakerEmotions.value[1], '开心');
+
+  streamCallbacks.event({ event: 'speaker_start', round_id: 1, candidate_id: 11, sequence: 2, speaker_persona_id: 2, speaker_name: '乙' });
+  assert.equal(f.flow.current.value.active_operation.speaking_persona_id, 2);
+  streamCallbacks.event({
+    event: 'utterance_saved', round_id: 1, candidate_id: 11, revision: 6,
+    utterance: finalRound.utterances[1],
+  });
+
+  reqStatus = 'succeeded';
+  streamCallbacks.event({ event: 'done', operation_id: 1, round_id: 1, candidate_id: 11, status: 'succeeded', finish_reason: 'wait_user' });
+  await flush();
+
+  assert.equal(f.flow.pending.value, null);
+  assert.equal(f.flow.liveUtterance.value, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.flow.liveSavedUtterances.value)), {});
+  assert.equal(f.flow.rounds.value[0].utterances.length, 2);
+  assert.equal(streamCancelled, true);
+  assert.ok(roundFetches >= 2);
+  f.stop();
+});
+
+test('group live SSE fallback or error degrades seamlessly to 1.5s polling and leaving cancels stream', async () => {
+  let streamCallbacks = null;
+  let cancelledCount = 0;
+  let queries = 0;
+  const f = fixture({
+    getGroupRounds: async () => page(state(1, latest(), operation('running'))),
+    getGroupRequest: async () => {
+      queries++;
+      return { ...operation('running'), current: state(1, latest(), operation('running')), can_generate: true };
+    },
+    buildGroupRequestStreamPath: (sid, rid) => `/group-sessions/${sid}/requests/${rid}/stream`,
+    subscribeGroupRequestStream: async (_sid, _rid, callbacks, cancellation) => {
+      streamCallbacks = callbacks;
+      cancellation.onCancel(() => { cancelledCount++; });
+    },
+  });
+
+  await f.start();
+  f.flow.draft.value = 'hi';
+  await f.flow.command('send');
+  await flush();
+  assert.equal(queries, 1);
+  assert.equal(f.timers.size, 0);
+
+  streamCallbacks.event({ event: 'speaker_start', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, speaker_name: '甲' });
+  streamCallbacks.error(new Error('network drop'));
+  assert.equal(f.flow.liveUtterance.value, null);
+  assert.equal(f.flow.operationError.value, '');
+  assert.equal(f.timers.size, 1);
+
+  await f.tick();
+  assert.equal(queries, 2);
+  assert.equal(cancelledCount, 1);
+
+  const staleCallbacks = streamCallbacks;
+  f.target(2, 'https://b.invalid');
+  staleCallbacks.event({ event: 'speaker_start', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, speaker_name: '甲' });
+  assert.equal(f.flow.liveUtterance.value, null);
+  f.stop();
+});
+
+test('fallback stream_unavailable locks request to polling without reconnecting stream every 1.5s until re-entry', async () => {
+  let streamAttempts = 0;
+  let streamCallbacks = null;
+  const f = fixture({
+    getGroupRounds: async () => page(state(1, latest(), operation('running'))),
+    getGroupRequest: async () => ({ ...operation('running'), current: state(1, latest(), operation('running')), can_generate: true }),
+    buildGroupRequestStreamPath: (sid, rid) => `/group-sessions/${sid}/requests/${rid}/stream`,
+    subscribeGroupRequestStream: async (_sid, _rid, callbacks) => {
+      streamAttempts++;
+      streamCallbacks = callbacks;
+    },
+  });
+  f.model.current = state(1, latest(), operation('running'));
+  await f.start();
+  assert.equal(streamAttempts, 1);
+
+  streamCallbacks.event({ event: 'fallback', reason: 'stream_unavailable' });
+  assert.equal(f.timers.size, 1);
+
+  await f.tick();
+  assert.equal(streamAttempts, 1);
+  assert.equal(f.timers.size, 1);
+
+  await f.tick();
+  assert.equal(streamAttempts, 1);
+
+  f.hide();
+  await f.show();
+  assert.equal(streamAttempts, 2);
+  f.stop();
+});
+
+test('late cancelGroupOperation resolution cannot overwrite terminal SSE cancelled notice', async () => {
+  const cancelGate = deferred();
+  let status = 'running';
+  let streamCallbacks = null;
+  const active = { ...operation('running'), operation_id: 77 };
+  const f = fixture({
+    getGroupRounds: async () => page(status === 'cancelled' ? state(2, latest()) : state(1, latest(), active)),
+    getGroupRequest: async () => status === 'cancelled'
+      ? { ...operation('failed'), operation_id: 77, error_code: 'cancelled', current: state(2, latest()), can_generate: true }
+      : { ...operation('running'), operation_id: 77, current: state(1, latest(), active), can_generate: true },
+    cancelGroupOperation: () => cancelGate.promise,
+    buildGroupRequestStreamPath: (sid, rid) => `/group-sessions/${sid}/requests/${rid}/stream`,
+    subscribeGroupRequestStream: async (_sid, _rid, callbacks) => { streamCallbacks = callbacks; },
+  });
+  f.model.current = state(1, latest(), active);
+  await f.start();
+
+  const cancelling = f.flow.cancelActiveOperation();
+  status = 'cancelled';
+  streamCallbacks.event({ event: 'done', operation_id: 77, round_id: 1, candidate_id: 11, status: 'failed', error_code: 'cancelled' });
+  await flush();
+  assert.match(f.flow.notice.value, /已停止生成/);
+
+  cancelGate.resolve({ ...operation('failed'), operation_id: 77, error_code: 'cancelled', current: state(2, latest()), can_generate: true });
+  await cancelling;
+  await flush();
+  assert.match(f.flow.notice.value, /已停止生成/);
+  f.stop();
+});
+
+test('APP-PLUS appStreamBridge routes GET stream request and onAppStreamMessage events through useGroupRoundFlow', async () => {
+  let reqStatus = 'running';
+  const finalRound = {
+    ...round(11),
+    utterances: [{ item_id: 101, sequence: 1, speaker_persona_id: 1, speaker_name: '甲', content: 'App端流式', created_at: '' }],
+  };
+  const f = fixture({
+    getGroupRounds: async () => reqStatus === 'succeeded'
+      ? { can_generate: true, current: state(2, latest(11, 5)), rounds: [finalRound], offset: 0, limit: 20, total: 1, has_more: false }
+      : page(state(1, latest(11, 4), operation('running'))),
+    getGroupRequest: async () => reqStatus === 'succeeded'
+      ? { ...operation('succeeded'), current: state(2, latest(11, 5)), can_generate: true }
+      : { ...operation('running'), current: state(1, latest(11, 4), operation('running')), can_generate: true },
+    buildGroupRequestStreamPath: (sid, rid) => `/group-sessions/${sid}/requests/${rid}/stream`,
+  }, { platform: 'APP-PLUS', appStreamBridge: true });
+
+  f.model.current = state(1, latest(11, 4), operation('running'));
+  await f.start();
+  assert.equal(f.flow.appStreamRequest.value.mode, 'group');
+  assert.equal(f.flow.appStreamRequest.value.method, 'GET');
+  assert.equal(f.flow.appStreamRequest.value.apiKey, 'test-key');
+  assert.equal(f.flow.appStreamRequest.value.path, `/group-sessions/1/requests/${uuid}/stream`);
+
+  f.flow.onAppStreamMessage({
+    detail: { type: 'group_event', requestId: uuid, event: { event: 'speaker_start', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, speaker_name: '甲' } },
+  });
+  f.flow.onAppStreamMessage({
+    detail: { type: 'group_event', requestId: uuid, event: { event: 'chunk', round_id: 1, candidate_id: 11, sequence: 1, speaker_persona_id: 1, chunk: 'App端流式' } },
+  });
+  await f.tick();
+  assert.equal(f.flow.liveUtterance.value.content, 'App端流式');
+
+  reqStatus = 'succeeded';
+  f.flow.onAppStreamMessage({
+    detail: { type: 'group_event', requestId: uuid, event: { event: 'done', operation_id: 1, round_id: 1, candidate_id: 11, status: 'succeeded', finish_reason: 'wait_user' } },
+  });
+  await flush();
+  assert.equal(f.flow.appStreamRequest.value, null);
+  assert.equal(f.flow.pending.value, null);
+  assert.equal(f.flow.rounds.value[0].utterances[0].content, 'App端流式');
   f.stop();
 });

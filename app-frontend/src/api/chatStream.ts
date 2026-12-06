@@ -1,19 +1,28 @@
 import { createCancellation } from "../utils/cancellation";
 import type { Cancellation } from "../utils/cancellation";
 import { createUtf8Decoder } from "../utils/sse";
-import { createChatStreamProtocol } from "../utils/chatStreamProtocol";
-import type { StreamCallbacks } from "../utils/chatStreamProtocol";
+import { createChatStreamProtocol, createGroupStreamProtocol } from "../utils/chatStreamProtocol";
+import type { GroupStreamCallbacks, StreamCallbacks } from "../utils/chatStreamProtocol";
 import type { ChatRequest } from "./chat";
 
-export async function receiveChatStream(
-  url: string,
-  headers: Record<string, string>,
-  params: ChatRequest,
-  callbacks: StreamCallbacks,
-  cancellation: Cancellation = createCancellation()
+interface StreamProtocolController {
+  readonly finished: boolean;
+  fail: (error: unknown) => void;
+  push: (text: string) => void;
+  finish: () => void;
+}
+
+async function receiveSSEStream(
+  options: {
+    url: string;
+    method: "GET" | "POST";
+    headers: Record<string, string>;
+    body?: unknown;
+  },
+  protocol: StreamProtocolController,
+  cancellation: Cancellation
 ): Promise<void> {
   if (cancellation.cancelled) return;
-  const protocol = createChatStreamProtocol(callbacks, () => cancellation.cancelled);
   const fail = protocol.fail;
   const decoder = createUtf8Decoder();
   const feed = (data: string | ArrayBuffer | Uint8Array) => {
@@ -34,9 +43,15 @@ export async function receiveChatStream(
     reader?.cancel().catch(() => {});
   });
   try {
-    const response = await fetch(url, {
-      method: "POST", headers, body: JSON.stringify(params), signal: controller?.signal,
-    });
+    const fetchInit: RequestInit = {
+      method: options.method,
+      headers: options.headers,
+      signal: controller?.signal,
+    };
+    if (options.method === "POST" && options.body !== undefined) {
+      fetchInit.body = JSON.stringify(options.body);
+    }
+    const response = await fetch(options.url, fetchInit);
     if (cancellation.cancelled) return;
     if (!response.ok) throw new Error(`SSE connection failed: ${response.status}`);
     if (!response.body || typeof response.body.getReader !== "function") {
@@ -72,9 +87,18 @@ export async function receiveChatStream(
     });
     const close = () => { unsubscribe(); resolve(); };
     try {
-      task = uni.request({
-        url, method: "POST", header: headers, data: params,
-        dataType: "text", enableChunkTransfer: true,
+      const requestFn = uni.request as (
+        options: UniApp.RequestOptions & { enableChunkTransfer?: boolean }
+      ) => UniApp.RequestTask;
+      task = requestFn({
+        url: options.url,
+        method: options.method,
+        header: options.headers,
+        ...(options.method === "POST" && options.body !== undefined
+          ? { data: options.body as string | AnyObject | ArrayBuffer }
+          : {}),
+        dataType: "text",
+        enableChunkTransfer: true,
         success: (response) => {
           try {
             if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -100,4 +124,27 @@ export async function receiveChatStream(
     } catch (error) { fail(error); close(); }
   });
   // #endif
+}
+
+export async function receiveChatStream(
+  url: string,
+  headers: Record<string, string>,
+  params: ChatRequest,
+  callbacks: StreamCallbacks,
+  cancellation: Cancellation = createCancellation()
+): Promise<void> {
+  if (cancellation.cancelled) return;
+  const protocol = createChatStreamProtocol(callbacks, () => cancellation.cancelled);
+  await receiveSSEStream({ url, method: "POST", headers, body: params }, protocol, cancellation);
+}
+
+export async function receiveGroupStream(
+  url: string,
+  headers: Record<string, string>,
+  callbacks: GroupStreamCallbacks,
+  cancellation: Cancellation = createCancellation()
+): Promise<void> {
+  if (cancellation.cancelled) return;
+  const protocol = createGroupStreamProtocol(callbacks, () => cancellation.cancelled);
+  await receiveSSEStream({ url, method: "GET", headers }, protocol, cancellation);
 }

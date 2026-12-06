@@ -5,6 +5,9 @@
       `style-${chatSettingsStore.readingPrefs.bubbleStyle}`, `theme-${chatSettingsStore.readingPrefs.colorTheme}`, `app-theme-${chatSettingsStore.readingPrefs.colorTheme}`,
       { 'is-immersive': isImmersive && !isSplitStage, 'is-split-stage': isSplitStage, 'is-android': isAndroid, 'is-portrait-only': isImmersive && isPortraitOnly }]">
     <ChatSceneBackground :src="backgroundUrl" :immersive="isImmersive && !isSplitStage" :wide="isWideScreen" @unavailable="onBackgroundUnavailable" />
+    <!-- #ifdef APP-PLUS -->
+    <ChatStreamBridge :request="appStreamRequest" @message="onAppStreamMessage" />
+    <!-- #endif -->
     <ChatPortraitStage
       v-if="isSplitStage"
       :src="backgroundUrl"
@@ -49,6 +52,10 @@
           :immersive="isImmersive && !isSplitStage"
           :pending-round-tab="pendingRoundTab"
           :view-context="roundViewContext"
+          :live-utterance="liveUtterance"
+          :live-saved-utterances="liveSavedUtterances || {}"
+          :live-stage="liveStage"
+          :active-candidate-id="current?.active_operation?.candidate_id ?? null"
           :scroll-top="scrollTop"
           :scroll-into-view-id="scrollIntoViewId"
           :scroll-with-animation="scrollWithAnimation"
@@ -206,6 +213,7 @@ import { computed, ref, watch } from "vue";
 import { onLoad, onShow, onHide, onUnload, onResize } from "@dcloudio/uni-app";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
 import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
+import ChatStreamBridge from "@/components/chat/ChatStreamBridge.vue";
 import GroupChatDrawer from "@/components/chat/GroupChatDrawer.vue";
 import GroupCandidateModal from "@/components/chat/GroupCandidateModal.vue";
 import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
@@ -278,12 +286,21 @@ const onGroupDeleted = () => {
   backToList();
 };
 const chatSettingsStore = useChatSettingsStore();
-const state = useGroupSessionDetail(onGroupDeleted, id => chatSettingsStore.requestGeneration(id, { ...chatSettingsStore.selection }));
+let useAppStreamBridge = false;
+// #ifdef APP-PLUS
+useAppStreamBridge = true;
+// #endif
+const state = useGroupSessionDetail(
+  onGroupDeleted,
+  id => chatSettingsStore.requestGeneration(id, { ...chatSettingsStore.selection }),
+  { appStreamBridge: useAppStreamBridge }
+);
 const { group, loading, deleting, pacingSaving, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
   current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
   canSend, canRegenerate, canDiscard, canCancel, candidates, candidateRoundId, loadingCandidates, candidatesError,
   hasMoreCandidates, preview, loadingPreview, previewError, adoptedState, loadingAdoptedState, adoptedStateError,
-  portraitData, loadingPortraits, portraitWriting, portraitError, portraitOptions, canChoosePortrait } = state;
+  portraitData, loadingPortraits, portraitWriting, portraitError, portraitOptions, canChoosePortrait,
+  liveStage, liveUtterance, liveSavedUtterances, liveSpeakerEmotions, appStreamRequest, onAppStreamMessage } = state;
 watch(
   () => group.value?.session_id,
   (nextId) => {
@@ -351,10 +368,21 @@ const openMemberMemories = (personaId?: number) => {
 };
 
 const lastSpokenRound = computed(() => rounds.value.find(round => round.utterances.length > 0));
+const lastStreamedSavedSpeakerId = computed(() => {
+  const active = current.value?.active_operation;
+  if (!active) return null;
+  const rows = (liveSavedUtterances.value || {})[`${active.round_id}:${active.candidate_id}`];
+  return rows && rows.length ? rows[rows.length - 1].speaker_persona_id : null;
+});
+const activeSpeaker = computed(() => {
+  const id = liveUtterance.value?.speaker_persona_id ?? current.value?.active_operation?.speaking_persona_id;
+  return id ? group.value?.members.find(member => member.persona_id === id) || null : null;
+});
 const backgroundMember = computed(() => {
   const latest = lastSpokenRound.value;
   const lastSpeaker = latest?.utterances[latest.utterances.length - 1]?.speaker_persona_id;
-  return group.value?.members.find(member => member.persona_id === (focusedPersona.value ?? lastSpeaker)) || group.value?.members[0];
+  const preferredId = focusedPersona.value ?? activeSpeaker.value?.persona_id ?? lastStreamedSavedSpeakerId.value ?? lastSpeaker;
+  return group.value?.members.find(member => member.persona_id === preferredId) || group.value?.members[0];
 });
 const backgroundPath = computed(() => {
   const member = backgroundMember.value;
@@ -420,17 +448,26 @@ const chronologicalRounds = computed(() => [...rounds.value].sort((a, b) => a.ro
 type GroupRoundItem = (typeof chronologicalRounds.value)[number];
 const pendingRoundTab = ref<Record<number, GroupRoundTab>>({});
 const activeOperationKind = computed(() => submittingKind.value || pending.value?.kind || current.value?.active_operation?.kind || null);
-const activeSpeaker = computed(() => {
-  const id = current.value?.active_operation?.speaking_persona_id;
-  return id ? group.value?.members.find(member => member.persona_id === id) || null : null;
+const stageAdoptedStates = computed(() => {
+  const base = adoptedState.value?.state_preview.members || [];
+  const liveEmotions = liveSpeakerEmotions.value || {};
+  const emotionKeys = Object.keys(liveEmotions);
+  if (!emotionKeys.length) return base.length ? base : null;
+  const map = new Map<number, { persona_id: number; current_mood?: string | null }>();
+  for (const row of base) map.set(row.persona_id, { ...row });
+  for (const [pidText, mood] of Object.entries(liveEmotions)) {
+    const pid = Number(pidText);
+    if (Number.isFinite(pid)) map.set(pid, { persona_id: pid, current_mood: mood });
+  }
+  return Array.from(map.values());
 });
 const stageMembers = computed(() => {
   const latest = lastSpokenRound.value;
-  const lastSpeakerId = latest?.utterances[latest.utterances.length - 1]?.speaker_persona_id ?? null;
+  const lastSpeakerId = lastStreamedSavedSpeakerId.value ?? latest?.utterances[latest.utterances.length - 1]?.speaker_persona_id ?? null;
   return buildGroupStageMembers({
     members: group.value?.members || [],
     portraitLayers: [portraitData.value?.members, rounds.value[0]?.portraits, latest?.portraits],
-    adoptedStates: adoptedState.value?.state_preview.members || null,
+    adoptedStates: stageAdoptedStates.value,
     focusedPersonaId: focusedPersona.value,
     activeSpeakerPersonaId: activeSpeaker.value?.persona_id ?? null,
     lastSpeakerPersonaId: lastSpeakerId,
@@ -599,7 +636,12 @@ watch(() => {
   const base = latest
     ? JSON.stringify([latest.round_id, latest.status, latest.utterances, latest.pending_candidate])
     : "";
-  return `${base}:${optimisticUserContent.value}:${optimisticObserve.value}:${activeOperationKind.value}:${operationBusy.value}`;
+  const live = liveUtterance.value;
+  const savedCount = Object.values(liveSavedUtterances.value || {}).reduce((sum, rows) => sum + rows.length, 0);
+  const liveStamp = live
+    ? `${live.round_id}:${live.candidate_id}:${live.sequence}:${live.speaker_persona_id}:${live.content.length}:${live.reasoning.length}`
+    : "";
+  return `${base}:${optimisticUserContent.value}:${optimisticObserve.value}:${activeOperationKind.value}:${operationBusy.value}:${savedCount}:${liveStamp}`;
 }, () => followNewContent());
 watch(() => group.value?.session_id, () => {
   drawerPersonaId.value = null; memoryPersonaId.value = null;

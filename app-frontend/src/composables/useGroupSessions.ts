@@ -284,7 +284,11 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
     }, hide: scope.deactivate };
 }
 
-export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: number) => Promise<GroupGenerationOptions>) {
+export function useGroupSessionDetail(
+  onDeleted: () => void,
+  generation?: (id: number) => Promise<GroupGenerationOptions>,
+  options?: { appStreamBridge?: boolean }
+) {
   const group = ref<GroupSessionDetail | null>(null);
   const loading = ref(false);
   const deleting = ref(false);
@@ -307,6 +311,7 @@ export function useGroupSessionDetail(onDeleted: () => void, generation?: (id: n
     }
   });
   const flow = useGroupRoundFlow({ id: () => sessionId, active: scope.active, capture: scope.capture, generation,
+    appStreamBridge: options?.appStreamBridge,
     blocked: () => loading.value || deleting.value || !group.value || portraits.portraitWriting.value });
   const portraits = useGroupPortraits({ id: () => sessionId, active: scope.active, capture: scope.capture,
     current: () => flow.current.value, members: () => group.value?.members || [],

@@ -1,4 +1,8 @@
-import { request, USE_MOCK } from "./config";
+import { getBaseUrl, getHeaders, request, USE_MOCK } from "./config";
+import { receiveGroupStream } from "./chatStream";
+import { createCancellation } from "../utils/cancellation";
+import type { Cancellation } from "../utils/cancellation";
+import type { GroupStreamCallbacks } from "../utils/chatStreamProtocol";
 import * as mock from "./mock/groupSessions";
 import type {
   CreateGroupSessionParams,
@@ -84,6 +88,33 @@ export async function discardGroupRound(sessionId: number, roundId: number, para
 export async function getGroupRequest(sessionId: number, requestId: string): Promise<GetGroupRequestResponse> {
   if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
   return request(`/group-sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`);
+}
+
+export function buildGroupRequestStreamPath(sessionId: number, requestId: string): string {
+  return `/group-sessions/${sessionId}/requests/${encodeURIComponent(requestId)}/stream`;
+}
+
+export async function subscribeGroupRequestStream(
+  sessionId: number,
+  requestId: string,
+  callbacks: GroupStreamCallbacks,
+  cancellation: Cancellation = createCancellation()
+): Promise<void> {
+  if (cancellation.cancelled) return;
+  if (USE_MOCK) {
+    callbacks.event({ event: "fallback", reason: "mock" });
+    return;
+  }
+  const baseUrl = typeof getBaseUrl === "function" ? getBaseUrl().replace(/\/$/, "") : "";
+  const headers = typeof getHeaders === "function"
+    ? getHeaders({ Accept: "text/event-stream" })
+    : { Accept: "text/event-stream" };
+  await receiveGroupStream(
+    `${baseUrl}${buildGroupRequestStreamPath(sessionId, requestId)}`,
+    headers,
+    callbacks,
+    cancellation
+  );
 }
 
 export async function cancelGroupOperation(sessionId: number, operationId: number): Promise<GetGroupRequestResponse> {

@@ -1,10 +1,16 @@
 import { computed, ref, watch } from "vue";
-import { getBaseUrl, USE_MOCK } from "@/api/config";
+import { getBaseUrl, getSavedApiKey, USE_MOCK } from "@/api/config";
 import { getGroupRounds, getGroupRequest, cancelGroupOperation, getGroupCandidates, getGroupCandidate,
-  sendGroupRound, regenerateGroupRound, resumeGroupRound, selectGroupCandidate, discardGroupRound } from "@/api/groupSessions";
+  sendGroupRound, regenerateGroupRound, resumeGroupRound, selectGroupCandidate, discardGroupRound,
+  buildGroupRequestStreamPath, subscribeGroupRequestStream } from "@/api/groupSessions";
+import { createCancellation } from "@/utils/cancellation";
+import type { Cancellation } from "@/utils/cancellation";
+import { createChatStreamBuffer } from "@/utils/chatStreamBuffer";
+import type { ActiveStreamRequest, StreamBridgeEvent } from "@/types/chatStream";
 import type { GroupRound, GroupCurrentState, GroupCandidateSummary, GetGroupCandidateResponse,
   GroupOperationKind, GroupObservedCommand, GroupRoundCommand, GroupAcceptedOperation, GetGroupRoundsResponse,
-  GroupGenerationOptions, GroupRoundUserMode } from "@/types/groupSessions";
+  GroupGenerationOptions, GroupRoundUserMode, GroupLiveStage, GroupLiveUtterance, GroupStreamEvent,
+  GroupUtterance } from "@/types/groupSessions";
 
 interface Context {
   id: () => number | null;
@@ -12,6 +18,7 @@ interface Context {
   capture: () => () => boolean;
   blocked: () => boolean;
   generation?: (id: number) => Promise<GroupGenerationOptions>;
+  appStreamBridge?: boolean;
 }
 interface PendingRequest { request_id: string; kind: GroupOperationKind; rejected?: boolean }
 
@@ -80,7 +87,34 @@ export function useGroupRoundFlow(context: Context) {
   const submittedMode = ref<GroupRoundUserMode | null>(null);
   const submittedContent = ref<string | null>(null);
   const submittedBaseRoundId = ref<number | null>(null);
+  const liveStage = ref<GroupLiveStage | null>(null);
+  const liveUtterance = ref<GroupLiveUtterance | null>(null);
+  const liveSavedUtterances = ref<Record<string, GroupUtterance[]>>({});
+  const liveSpeakerEmotions = ref<Record<number, string>>({});
+  const streamConnected = ref(false);
+  const appStreamRequest = ref<ActiveStreamRequest | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let streamCancellation: Cancellation | null = null;
+  let streamRequestId: string | null = null;
+  let pendingRecoverAfterDone = false;
+  let streamFallbackRequestId: string | null = null;
+  let streamFailureState: { requestId: string; count: number } | null = null;
+  const streamBuffer = createChatStreamBuffer(
+    (streamKey, chunk) => {
+      const target = liveUtterance.value;
+      if (!target) return;
+      if (`${target.round_id}:${target.candidate_id}:${target.sequence}` === streamKey) {
+        target.content += chunk;
+      }
+    },
+    (streamKey, chunk) => {
+      const target = liveUtterance.value;
+      if (!target) return;
+      if (`${target.round_id}:${target.candidate_id}:${target.sequence}` === streamKey) {
+        target.reasoning += chunk;
+      }
+    }
+  );
   const operationBusy = computed(() => submitting.value || recovering.value || !!pending.value || !!current.value?.active_operation);
   const historyStale = computed(() => !!current.value && visibleHistoryStamp.value !== historyStamp(current.value));
   const canDelete = computed(() => !operationBusy.value && !context.blocked() && !loadingRounds.value && !roundsError.value
@@ -124,6 +158,58 @@ export function useGroupRoundFlow(context: Context) {
   }
 
   function clearTimer() { if (timer !== null) clearTimeout(timer); timer = null; }
+  function stopLiveStream() {
+    streamBuffer.clear();
+    streamCancellation?.cancel();
+    streamCancellation = null;
+    appStreamRequest.value = null;
+    streamConnected.value = false;
+    streamRequestId = null;
+  }
+  function clearLivePreviewState() {
+    streamBuffer.clear();
+    pendingRecoverAfterDone = false;
+    streamFallbackRequestId = null;
+    streamFailureState = null;
+    liveStage.value = null;
+    liveUtterance.value = null;
+    liveSavedUtterances.value = {};
+    liveSpeakerEmotions.value = {};
+  }
+  function recordStreamFailure(reqId: string, immediate: boolean) {
+    if (immediate) {
+      streamFallbackRequestId = reqId;
+      streamFailureState = null;
+      return;
+    }
+    const nextCount = streamFailureState?.requestId === reqId ? streamFailureState.count + 1 : 1;
+    streamFailureState = { requestId: reqId, count: nextCount };
+    if (nextCount >= 2) {
+      streamFallbackRequestId = reqId;
+    }
+  }
+  function candidateStreamKey(roundId: number, candidateId: number): string {
+    return `${roundId}:${candidateId}`;
+  }
+  function appendSavedUtterance(roundId: number, candidateId: number, utterance: GroupUtterance) {
+    const key = candidateStreamKey(roundId, candidateId);
+    const existing = liveSavedUtterances.value[key] || [];
+    const filtered = existing.filter(
+      item => item.item_id !== utterance.item_id && item.sequence !== utterance.sequence
+    );
+    const next = [...filtered, utterance].sort((a, b) => a.sequence - b.sequence);
+    liveSavedUtterances.value = { ...liveSavedUtterances.value, [key]: next };
+  }
+  function updateActiveOperationView(patch: { speaking_persona_id?: number | null; call_count?: number }) {
+    if (!current.value?.active_operation) return;
+    current.value = {
+      ...current.value,
+      active_operation: {
+        ...current.value.active_operation,
+        ...patch,
+      },
+    };
+  }
   function ticket() {
     const generation = epoch, id = context.id(), valid = context.capture();
     return () => context.active() && generation === epoch && id === context.id() && valid();
@@ -159,6 +245,8 @@ export function useGroupRoundFlow(context: Context) {
   function pause() {
     invalidateAdoptedState();
     epoch++; historyVersion++; candidateVersion++; previewVersion++; clearTimer();
+    stopLiveStream();
+    clearLivePreviewState();
     readingRounds = false;
     loadingRounds.value = loadingCandidates.value = loadingPreview.value = false;
     submitting.value = recovering.value = cancelling.value = false;
@@ -185,6 +273,182 @@ export function useGroupRoundFlow(context: Context) {
     clearTimer();
     if (context.active() && pending.value) timer = setTimeout(() => { void recover(); }, 1500);
   }
+  function handleGroupStreamEvent(expectedRequestId: string, event: GroupStreamEvent, valid: () => boolean) {
+    if (!valid() || pending.value?.request_id !== expectedRequestId) return;
+    if (event.event !== "fallback") {
+      streamFailureState = null;
+    }
+    if (event.event === "snapshot") {
+      streamConnected.value = true;
+      liveStage.value = event.stage;
+      const key = candidateStreamKey(event.round_id, event.candidate_id);
+      const nextSaved = [...event.saved_utterances].sort((a, b) => a.sequence - b.sequence);
+      liveSavedUtterances.value = { ...liveSavedUtterances.value, [key]: nextSaved };
+      if (event.live_utterance) {
+        liveUtterance.value = { ...event.live_utterance };
+        updateActiveOperationView({
+          speaking_persona_id: event.live_utterance.speaker_persona_id,
+          call_count: event.call_count,
+        });
+      } else {
+        liveUtterance.value = null;
+        updateActiveOperationView({ speaking_persona_id: null, call_count: event.call_count });
+      }
+      if (!rounds.value.some(row => row.round_id === event.round_id)) {
+        void loadRounds(false, true);
+      }
+      return;
+    }
+    if (event.event === "stage") {
+      streamConnected.value = true;
+      liveStage.value = event.stage;
+      const patch: { speaking_persona_id?: number | null; call_count?: number } = {};
+      if (event.stage !== "speaking") patch.speaking_persona_id = null;
+      if (event.call_count !== undefined) patch.call_count = event.call_count;
+      updateActiveOperationView(patch);
+      return;
+    }
+    if (event.event === "speaker_start") {
+      streamConnected.value = true;
+      streamBuffer.flush();
+      liveStage.value = "speaking";
+      liveUtterance.value = {
+        round_id: event.round_id,
+        candidate_id: event.candidate_id,
+        sequence: event.sequence,
+        speaker_persona_id: event.speaker_persona_id,
+        speaker_name: event.speaker_name,
+        content: "",
+        reasoning: "",
+      };
+      updateActiveOperationView({ speaking_persona_id: event.speaker_persona_id });
+      if (!rounds.value.some(row => row.round_id === event.round_id)) {
+        void loadRounds(false, true);
+      }
+      return;
+    }
+    if (event.event === "chunk") {
+      const target = liveUtterance.value;
+      if (!target || target.round_id !== event.round_id || target.candidate_id !== event.candidate_id
+        || target.sequence !== event.sequence) return;
+      streamBuffer.appendText(`${event.round_id}:${event.candidate_id}:${event.sequence}`, event.chunk);
+      return;
+    }
+    if (event.event === "reasoning_chunk") {
+      const target = liveUtterance.value;
+      if (!target || target.round_id !== event.round_id || target.candidate_id !== event.candidate_id
+        || target.sequence !== event.sequence) return;
+      streamBuffer.appendReasoning(`${event.round_id}:${event.candidate_id}:${event.sequence}`, event.reasoning_chunk);
+      return;
+    }
+    if (event.event === "utterance_saved") {
+      streamBuffer.flush();
+      const target = liveUtterance.value;
+      if (target && target.round_id === event.round_id && target.candidate_id === event.candidate_id
+        && target.sequence === event.utterance.sequence) {
+        liveUtterance.value = null;
+      }
+      liveStage.value = "director";
+      updateActiveOperationView({ speaking_persona_id: null });
+      appendSavedUtterance(event.round_id, event.candidate_id, event.utterance);
+      if (event.emotion_tag) {
+        liveSpeakerEmotions.value = {
+          ...liveSpeakerEmotions.value,
+          [event.utterance.speaker_persona_id]: event.emotion_tag,
+        };
+      }
+      if (!rounds.value.some(row => row.round_id === event.round_id)) {
+        void loadRounds(false, true);
+      }
+      return;
+    }
+    if (event.event === "utterance_aborted") {
+      streamBuffer.clear();
+      const target = liveUtterance.value;
+      if (target && target.round_id === event.round_id && target.candidate_id === event.candidate_id
+        && target.sequence === event.sequence) {
+        liveUtterance.value = null;
+      }
+      updateActiveOperationView({ speaking_persona_id: null });
+      return;
+    }
+    if (event.event === "done") {
+      streamBuffer.flush();
+      stopLiveStream();
+      liveUtterance.value = null;
+      liveStage.value = "done";
+      updateActiveOperationView({ speaking_persona_id: null });
+      if (recovering.value) {
+        pendingRecoverAfterDone = true;
+      } else {
+        void recover();
+      }
+      return;
+    }
+    if (event.event === "fallback") {
+      const immediate = ["stream_unavailable", "mock", "shutdown", "slow_consumer"].includes(event.reason || "")
+        || /SSE connection failed: (404|405|501)\b/.test(event.reason || "");
+      recordStreamFailure(expectedRequestId, immediate);
+      stopLiveStream();
+      liveUtterance.value = null;
+      liveStage.value = null;
+      schedule();
+    }
+  }
+  function startLiveStream(request: PendingRequest): boolean {
+    if (!context.active() || !context.id() || USE_MOCK) return false;
+    if (request.kind !== "send" && request.kind !== "regenerate" && request.kind !== "resume") return false;
+    if (streamFallbackRequestId === request.request_id) return false;
+    const useBridge = !!context.appStreamBridge;
+    if (useBridge && typeof buildGroupRequestStreamPath !== "function") return false;
+    if (!useBridge && typeof subscribeGroupRequestStream !== "function") return false;
+    if (streamRequestId === request.request_id) return true;
+    stopLiveStream();
+    clearTimer();
+    const valid = ticket();
+    const sessionId = context.id()!;
+    streamRequestId = request.request_id;
+    if (useBridge) {
+      const baseUrl = typeof getBaseUrl === "function" ? getBaseUrl() : "";
+      const apiKey = typeof getSavedApiKey === "function" ? getSavedApiKey() : "";
+      appStreamRequest.value = {
+        requestId: request.request_id,
+        mode: "group",
+        method: "GET",
+        path: buildGroupRequestStreamPath(sessionId, request.request_id),
+        baseUrl,
+        apiKey,
+        timestamp: Date.now(),
+      };
+      return true;
+    }
+    const cancellation = createCancellation();
+    streamCancellation = cancellation;
+    void subscribeGroupRequestStream(
+      sessionId,
+      request.request_id,
+      {
+        event: ev => handleGroupStreamEvent(request.request_id, ev, valid),
+        error: (err) => {
+          if (!valid() || streamRequestId !== request.request_id || cancellation.cancelled) return;
+          const immediate = /SSE connection failed: (404|405|501)\b/.test(err?.message || "");
+          recordStreamFailure(request.request_id, immediate);
+          stopLiveStream();
+          liveUtterance.value = null;
+          liveStage.value = null;
+          schedule();
+        },
+      },
+      cancellation
+    );
+    return true;
+  }
+  function onAppStreamMessage(event: StreamBridgeEvent) {
+    const payload = event.detail;
+    if (!payload || payload.type !== "group_event") return;
+    if (!streamRequestId || payload.requestId !== streamRequestId) return;
+    handleGroupStreamEvent(payload.requestId, payload.event, ticket());
+  }
   async function loadRounds(more = false, fromRecovery = false): Promise<boolean> {
     if (!context.active() || !context.id() || context.blocked() || readingRounds || loadingRounds.value || submitting.value
       || (recovering.value && !fromRecovery) || (more && !hasMoreRounds.value)) return false;
@@ -202,6 +466,9 @@ export function useGroupRoundFlow(context: Context) {
       if (!more) {
         visibleHistoryStamp.value = historyStamp(page.current);
         lastSyncedRoundStamp.value = roundSyncStamp(page.current);
+        if (!page.current?.active_operation && !pending.value) {
+          clearLivePreviewState();
+        }
       }
       roundOffset = page.offset + page.rounds.length; hasMoreRounds.value = page.has_more && page.rounds.length > 0;
       if (!fromRecovery) {
@@ -293,10 +560,14 @@ export function useGroupRoundFlow(context: Context) {
         draft.value = "";
       }
       const terminal = result.status === "succeeded" || result.status === "failed";
+      if (terminal) {
+        stopLiveStream();
+      }
       const nextStamp = roundSyncStamp(result.current);
       const needsRefresh = terminal || visibleHistoryStamp.value === null || lastSyncedRoundStamp.value !== nextStamp;
       if (needsRefresh && !await refreshViews(valid)) return;
       if (terminal) {
+        clearLivePreviewState();
         remember(null);
         submittedMode.value = null;
         submittedContent.value = null;
@@ -308,24 +579,36 @@ export function useGroupRoundFlow(context: Context) {
         const active = current.value?.active_operation;
         if (active) pending.value = { request_id: active.request_id, kind: active.kind };
       }
-      if (pending.value) schedule();
+      if (pending.value) {
+        if (!startLiveStream(pending.value)) schedule();
+      }
     } catch (cause) {
       if (valid()) operationError.value = request.rejected
         ? "上次请求未被接受，但本机存储清理失败，请恢复存储后重新查询。"
         : `结果待确认，请重新查询，勿重复发送。${errorMessage(cause)}`;
-    } finally { if (valid()) recovering.value = false; }
+    } finally {
+      if (valid()) {
+        recovering.value = false;
+        if (pendingRecoverAfterDone && pending.value) {
+          pendingRecoverAfterDone = false;
+          void recover();
+        }
+      }
+    }
   }
   async function cancelActiveOperation() {
     if (!context.active() || !context.id() || USE_MOCK || cancelling.value || !canCancel.value) return;
     const active = current.value?.active_operation;
     if (!active) return;
-    const valid = ticket(), id = context.id()!;
+    const valid = ticket(), id = context.id()!, targetRequestId = active.request_id;
     cancelling.value = true; operationError.value = ""; notice.value = "";
     try {
       await cancelGroupOperation(id, active.operation_id);
       if (!valid()) return;
-      notice.value = "已请求停止，正在结束当前生成步骤…";
-      if (pending.value) await recover();
+      if (pending.value?.request_id === targetRequestId) {
+        notice.value = "已请求停止，正在结束当前生成步骤…";
+        await recover();
+      }
     } catch (cause) {
       if (valid()) operationError.value = `停止生成失败：${errorMessage(cause)}`;
     } finally {
@@ -445,5 +728,7 @@ export function useGroupRoundFlow(context: Context) {
     current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
     canSend, canRegenerate, canDiscard, canCancel, recover, cancelActiveOperation, command, observeRound, resumeRound, candidates, candidateRoundId, loadingCandidates, candidatesError,
     hasMoreCandidates, loadCandidates, preview, loadingPreview, previewError, viewCandidate,
-    adoptedState, loadingAdoptedState, adoptedStateError, loadAdoptedState, pause, reset };
+    adoptedState, loadingAdoptedState, adoptedStateError, loadAdoptedState,
+    liveStage, liveUtterance, liveSavedUtterances, liveSpeakerEmotions, streamConnected, appStreamRequest, onAppStreamMessage,
+    pause, reset };
 }

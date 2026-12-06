@@ -448,4 +448,57 @@ test('buildGroupStageMembers resolves focus priority, portrait fallback, mood, a
   })));
   assert.equal(idleLastSpeakerStage[2].isActive, true);
   assert.equal(idleLastSpeakerStage[2].isSpeaking, false);
+
+  // Relay helpers: mergeGroupRoundUtterances, resolveRoundLiveUtterance, buildGroupRelayCopy
+  assert.equal(view.buildGroupRelayCopy(1, null, 'director'), '正在倾听下文，准备下一位回应…');
+  assert.equal(view.buildGroupRelayCopy(1, null, 'finishing'), '本轮对话即将收尾…');
+  assert.equal(view.buildGroupRelayCopy(1, '乙', 'speaking'), '乙 正在接话…');
+
+  const merged = view.mergeGroupRoundUtterances(
+    [{ item_id: 1, sequence: 1, speaker_persona_id: 10, speaker_name: '甲', content: 'A', created_at: '' }],
+    [
+      { item_id: 1, sequence: 1, speaker_persona_id: 10, speaker_name: '甲', content: 'A', created_at: '' },
+      { item_id: 2, sequence: 2, speaker_persona_id: 20, speaker_name: '乙', content: 'B', created_at: '' },
+    ]
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.map(u => u.sequence))), [1, 2]);
+  assert.equal(
+    view.resolveRoundLiveUtterance(
+      { round_id: 7, candidate_id: 11 },
+      'adopted',
+      { round_id: 7, candidate_id: 11, sequence: 2, speaker_persona_id: 20, speaker_name: '乙', content: '已保存', reasoning: '' },
+      merged
+    ),
+    null
+  );
+  const activeLive = { round_id: 7, candidate_id: 11, sequence: 3, speaker_persona_id: 10, speaker_name: '甲', content: '新发言', reasoning: '' };
+  assert.equal(view.resolveRoundLiveUtterance({ round_id: 7, candidate_id: 11 }, 'adopted', activeLive, merged), activeLive);
+
+  // During regenerate on pending tab, activeCandidateId takes precedence even when pending_candidate is null or stale
+  const regenLive = { round_id: 7, candidate_id: 15, sequence: 1, speaker_persona_id: 20, speaker_name: '乙', content: '重生成中', reasoning: '' };
+  assert.equal(
+    view.resolveTargetRoundCandidateId({ candidate_id: 11, pending_candidate: { candidate_id: 12 } }, 'pending', 15),
+    15
+  );
+  assert.equal(
+    view.resolveRoundLiveUtterance({ round_id: 7, candidate_id: 11, pending_candidate: { candidate_id: 12 } }, 'pending', regenLive, [], 15),
+    regenLive
+  );
+
+  // GroupUtterances folding check with liveUtterance
+  const liveFold = component('GroupUtterances', {
+    utterances: [
+      { item_id: 1, sequence: 1, speaker_persona_id: 10, speaker_name: '甲', content: '一', created_at: '' },
+    ],
+    members: [
+      { persona_id: 10, slot: 1, character: { avatar_path: 'a.png' } },
+      { persona_id: 20, slot: 2, character: { avatar_path: 'b.png' } },
+    ],
+    liveUtterance: { round_id: 1, candidate_id: 2, sequence: 2, speaker_persona_id: 20, speaker_name: '乙', content: '接话', reasoning: '' },
+  }, {
+    '@/api/characters': { getAvatarUrl: path => path },
+    '@/utils/groupDetailView': view,
+  });
+  assert.equal(liveFold.state.shouldShowLiveSpeaker.value, true);
+  liveFold.scope.stop();
 });

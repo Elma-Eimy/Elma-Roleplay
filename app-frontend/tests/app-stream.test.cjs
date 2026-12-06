@@ -118,3 +118,52 @@ test("logic bridge invalidates synchronously on session changes and accepts a te
   assert.equal(calls.length, 1);
   scope.stop();
 });
+
+test("App transport supports authenticated GET group SSE and emits fallback on disconnect", () => {
+  const events = [], connections = [];
+  const { createAppStreamTransport } = createLoader()("api/transports/appStream.ts");
+  const transport = createAppStreamTransport(() => {
+    const xhr = new FakeXHR(); connections.push(xhr); return xhr;
+  }, event => events.push(event));
+
+  transport.start({
+    requestId: "req-1",
+    mode: "group",
+    method: "GET",
+    path: "/group-sessions/1/requests/req-1/stream",
+    baseUrl: "https://example.test/api/",
+    apiKey: "secret",
+    timestamp: 1,
+  });
+
+  const xhr = connections[0];
+  assert.equal(xhr.method, "GET");
+  assert.equal(xhr.url, "https://example.test/api/group-sessions/1/requests/req-1/stream");
+  assert.equal(xhr.headers["X-API-Key"], "secret");
+  assert.equal(xhr.headers.Accept, "text/event-stream");
+  assert.equal(xhr.headers["Content-Type"], undefined);
+  assert.equal(xhr.body, undefined);
+
+  xhr.progress('data:{"event":"speaker_start","round_id":2,"candidate_id":3,"sequence":1,"speaker_persona_id":10,"speaker_name":"甲"}\n\n');
+  xhr.progress('data:{"event":"chunk","round_id":2,"candidate_id":3,"sequence":1,"speaker_persona_id":10,"chunk":"你好"}\n\n');
+  xhr.end('data:{"event":"done","operation_id":1,"round_id":2,"candidate_id":3,"status":"succeeded","finish_reason":"wait_user"}\n\n');
+
+  assert.deepEqual(events.map(e => [e.type, e.event.event]), [
+    ["group_event", "speaker_start"],
+    ["group_event", "chunk"],
+    ["group_event", "done"],
+  ]);
+
+  transport.start({
+    requestId: "req-2",
+    mode: "group",
+    method: "GET",
+    path: "/group-sessions/1/requests/req-2/stream",
+    baseUrl: "https://example.test/api/",
+    apiKey: "",
+    timestamp: 2,
+  });
+  connections[1].onerror();
+  assert.equal(events.at(-1).type, "group_event");
+  assert.equal(events.at(-1).event.event, "fallback");
+});

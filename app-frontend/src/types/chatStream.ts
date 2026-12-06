@@ -1,11 +1,15 @@
 import type { ChatRequest, ChatResponse } from "./chat";
+import type { GroupStreamEvent } from "./groupSessions";
 import type { MessageCandidate } from "./messages";
 
 export interface ActiveStreamRequest {
   requestId: string;
-  placeholderId: string;
+  mode?: "chat" | "group";
+  method?: "POST" | "GET";
+  path?: string;
+  placeholderId?: string;
   userMessageTempId?: string;
-  params: ChatRequest;
+  params?: ChatRequest;
   baseUrl: string;
   apiKey: string;
   timestamp: number;
@@ -41,6 +45,11 @@ export type StreamPayload =
       placeholderId: string;
       userMessageTempId?: string;
       error?: string;
+    }
+  | {
+      type: "group_event";
+      requestId: string;
+      event: GroupStreamEvent;
     }
   | {
       type: "log";

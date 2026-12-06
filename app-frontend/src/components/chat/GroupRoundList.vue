@@ -78,14 +78,15 @@
           </view>
         </view>
         <GroupUtterances
-          v-if="displayed(round).length"
+          v-if="displayed(round).length || roundLiveUtterance(round)"
           :utterances="displayed(round)"
           :members="group.members"
           :portraits="round.portraits"
           :user-nickname="group.user_nickname"
+          :live-utterance="roundLiveUtterance(round)"
         />
         <GroupRoundWaiting
-          v-if="isGenerating(round) && !displayed(round).length"
+          v-if="isGenerating(round) && !roundLiveUtterance(round) && !displayed(round).length"
           mode="card"
           :members="waitingMembers"
           :title="waitingTitle(round)"
@@ -93,7 +94,7 @@
           :immersive="immersive"
         />
         <GroupRoundWaiting
-          v-else-if="isGenerating(round)"
+          v-else-if="isGenerating(round) && !roundLiveUtterance(round)"
           mode="continuation"
           :members="waitingMembers"
           :copy="continuationCopy(round)"
@@ -118,11 +119,26 @@
           animate-entry
           read-only
         />
+        <GroupUtterances
+          v-if="optimisticLiveUtterance || optimisticSavedUtterances.length"
+          :utterances="optimisticSavedUtterances"
+          :members="group.members"
+          :user-nickname="group.user_nickname"
+          :live-utterance="optimisticLiveUtterance"
+        />
         <GroupRoundWaiting
+          v-if="!optimisticLiveUtterance && !optimisticSavedUtterances.length"
           mode="card"
           :members="waitingMembers"
           :title="waitingTitle()"
           :subtitle="waitingSubtitle()"
+          :immersive="immersive"
+        />
+        <GroupRoundWaiting
+          v-else-if="!optimisticLiveUtterance"
+          mode="continuation"
+          :members="waitingMembers"
+          :copy="optimisticContinuationCopy"
           :immersive="immersive"
         />
       </view>
@@ -131,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import ChatBubble from "@/components/chat/ChatBubble.vue";
 import ChatActionBar from "@/components/chat/ChatActionBar.vue";
 import ChatScrollShell from "@/components/chat/ChatScrollShell.vue";
@@ -142,20 +158,30 @@ import { getAvatarUrl } from "@/api/characters";
 import { groupRoundNotice } from "@/utils/groupRounds";
 import type { ScrollMetrics } from "@/utils/chatDisplay";
 import {
-  buildGroupContinuationCopy,
+  buildGroupRelayCopy,
   buildGroupRoundActions,
   buildGroupWaitingSubtitle,
   buildGroupWaitingTitle,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
   isObserveGroupRound,
+  mergeGroupRoundUtterances,
   resolveActiveRoundTab,
   resolveDisplayedUtterances,
   resolveGroupSpeakerAccent,
+  resolveRoundLiveUtterance,
+  resolveTargetRoundCandidateId,
   type GroupRoundTab,
   type GroupRoundViewContext,
 } from "@/utils/groupDetailView";
-import type { GroupRound, GroupSessionDetail, GroupSessionMember } from "@/types/groupSessions";
+import type {
+  GroupLiveStage,
+  GroupLiveUtterance,
+  GroupRound,
+  GroupSessionDetail,
+  GroupSessionMember,
+  GroupUtterance,
+} from "@/types/groupSessions";
 
 const props = withDefaults(defineProps<{
   group: GroupSessionDetail | null;
@@ -174,6 +200,10 @@ const props = withDefaults(defineProps<{
   immersive: boolean;
   pendingRoundTab: Record<number, GroupRoundTab>;
   viewContext: GroupRoundViewContext;
+  liveUtterance?: GroupLiveUtterance | null;
+  liveSavedUtterances?: Record<string, GroupUtterance[]>;
+  liveStage?: GroupLiveStage | null;
+  activeCandidateId?: number | null;
   scrollTop: number;
   scrollIntoViewId: string;
   scrollWithAnimation: boolean;
@@ -183,6 +213,10 @@ const props = withDefaults(defineProps<{
   emptyTitle?: string;
   emptyDescription?: string;
 }>(), {
+  liveUtterance: null,
+  liveSavedUtterances: () => ({}),
+  liveStage: null,
+  activeCandidateId: null,
   showJumpButton: false,
   hasUnread: false,
   isEmpty: false,
@@ -209,11 +243,56 @@ const isGenerating = (round: GroupRound) => isGroupRoundGenerating(round, props.
 const isObserve = (round: GroupRound) => isObserveGroupRound(round);
 const hasPausedOrFailed = (round: GroupRound) => hasPausedOrFailedPending(round, props.viewContext);
 const activeTab = (round: GroupRound) => resolveActiveRoundTab(round, props.pendingRoundTab, props.viewContext);
-const displayed = (round: GroupRound) => resolveDisplayedUtterances(round, activeTab(round));
+const targetCandidateId = (round: GroupRound, tab: GroupRoundTab) =>
+  resolveTargetRoundCandidateId(round, tab, isGenerating(round) ? props.activeCandidateId : null);
+const displayed = (round: GroupRound) => {
+  const tab = activeTab(round);
+  const cid = targetCandidateId(round, tab);
+  const stalePendingDraft =
+    tab === "pending"
+    && isGenerating(round)
+    && !!cid
+    && round.pending_candidate?.candidate_id !== cid;
+  const base = stalePendingDraft ? [] : resolveDisplayedUtterances(round, tab);
+  const streamed = cid ? props.liveSavedUtterances?.[`${round.round_id}:${cid}`] : undefined;
+  return mergeGroupRoundUtterances(base, streamed);
+};
+const roundLiveUtterance = (round: GroupRound) =>
+  resolveRoundLiveUtterance(
+    round,
+    activeTab(round),
+    props.liveUtterance,
+    displayed(round),
+    props.activeCandidateId
+  );
+const optimisticRoundId = computed(() => {
+  const opRoundId = props.viewContext.current?.active_operation?.round_id ?? props.liveUtterance?.round_id ?? null;
+  if (!opRoundId || props.chronologicalRounds.some(row => row.round_id === opRoundId)) return null;
+  return opRoundId;
+});
+const optimisticSavedUtterances = computed(() => {
+  const rid = optimisticRoundId.value;
+  const cid = props.activeCandidateId ?? props.liveUtterance?.candidate_id ?? null;
+  if (!rid || !cid) return [];
+  return props.liveSavedUtterances?.[`${rid}:${cid}`] ?? [];
+});
+const optimisticLiveUtterance = computed(() => {
+  const live = props.liveUtterance;
+  if (!live || props.chronologicalRounds.some(row => row.round_id === live.round_id)) return null;
+  if (optimisticSavedUtterances.value.some(item => item.sequence === live.sequence)) return null;
+  return live;
+});
+const optimisticContinuationCopy = computed(() =>
+  buildGroupRelayCopy(
+    optimisticSavedUtterances.value.length,
+    props.viewContext.activeSpeakerName,
+    props.liveStage
+  )
+);
 const waitingTitle = (round?: GroupRound) => buildGroupWaitingTitle(round, props.viewContext);
 const waitingSubtitle = (round?: GroupRound) => buildGroupWaitingSubtitle(round, props.viewContext);
 const continuationCopy = (round: GroupRound) =>
-  buildGroupContinuationCopy(displayed(round).length, props.viewContext.activeSpeakerName);
+  buildGroupRelayCopy(displayed(round).length, props.viewContext.activeSpeakerName, props.liveStage);
 const actionItems = (round: GroupRound) => buildGroupRoundActions(round, props.viewContext);
 </script>
 

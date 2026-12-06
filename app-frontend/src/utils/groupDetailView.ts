@@ -5,6 +5,8 @@
 
 import type {
   GroupCurrentState,
+  GroupLiveStage,
+  GroupLiveUtterance,
   GroupOperationKind,
   GroupPacing,
   GroupRound,
@@ -315,6 +317,65 @@ export function resolveActiveRoundTab(
 
 export function resolveDisplayedUtterances(round: GroupRound, tab: GroupRoundTab): GroupUtterance[] {
   return tab === "pending" ? (round.pending_candidate?.utterances ?? []) : round.utterances;
+}
+
+export function mergeGroupRoundUtterances(
+  persisted: ReadonlyArray<GroupUtterance>,
+  streamed?: ReadonlyArray<GroupUtterance> | null
+): GroupUtterance[] {
+  if (!streamed || !streamed.length) return [...persisted];
+  const bySequence = new Map<number, GroupUtterance>();
+  for (const item of persisted) {
+    bySequence.set(item.sequence, item);
+  }
+  for (const item of streamed) {
+    const existing = bySequence.get(item.sequence);
+    if (!existing) {
+      bySequence.set(item.sequence, item);
+    }
+  }
+  return Array.from(bySequence.values()).sort((a, b) => a.sequence - b.sequence);
+}
+
+export function resolveTargetRoundCandidateId(
+  round: Pick<GroupRound, "candidate_id" | "pending_candidate">,
+  tab: GroupRoundTab,
+  activeCandidateId?: number | null
+): number | null {
+  if (tab === "pending") {
+    if (activeCandidateId && activeCandidateId !== round.candidate_id) {
+      return activeCandidateId;
+    }
+    return round.pending_candidate?.candidate_id ?? null;
+  }
+  return round.candidate_id ?? activeCandidateId ?? null;
+}
+
+export function resolveRoundLiveUtterance(
+  round: GroupRound,
+  tab: GroupRoundTab,
+  live: GroupLiveUtterance | null | undefined,
+  mergedUtterances: ReadonlyArray<GroupUtterance>,
+  activeCandidateId?: number | null
+): GroupLiveUtterance | null {
+  if (!live || live.round_id !== round.round_id) return null;
+  const targetCandidateId = resolveTargetRoundCandidateId(round, tab, activeCandidateId);
+  if (!targetCandidateId || live.candidate_id !== targetCandidateId) return null;
+  if (mergedUtterances.some(item => item.sequence === live.sequence)) return null;
+  return live;
+}
+
+export function buildGroupRelayCopy(
+  displayedCount: number,
+  activeSpeakerName: string | null,
+  liveStage?: GroupLiveStage | null
+): string {
+  if (activeSpeakerName) return `${activeSpeakerName} 正在接话…`;
+  if (liveStage === "finishing") return "本轮对话即将收尾…";
+  if (liveStage === "director") {
+    return displayedCount > 0 ? "正在倾听下文，准备下一位回应…" : "导演正在调度角色登场…";
+  }
+  return buildGroupContinuationCopy(displayedCount, activeSpeakerName);
 }
 
 export function buildGroupWaitingTitle(
