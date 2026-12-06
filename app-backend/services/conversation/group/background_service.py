@@ -9,6 +9,7 @@ from . import generation_service as generation, checkpoint_service as checkpoint
 from .call_snapshot import capture_group_calls, restore_group_calls
 from .round_service import _execute_round, GroupRoundBudget
 from .execution_scope import bind_target
+from .stream_hub import get_group_stream_hub
 from services.conversation.session_access import group_session_operation, SessionKindConflict
 from services.infrastructure.llm_provider import group_model_session
 
@@ -53,6 +54,8 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
             scope = None
             target = None
             op_key = None
+            hub = None
+            stream_channel = None
             try:
                 snapshot = None
                 if request["kind"] != "resume":
@@ -75,6 +78,15 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                 scope = bind_target(execution, receipt, db)
                 target = dict(round_id=scope.round_id, candidate_id=scope.candidate_id,
                               revision=receipt["accepted"]["candidate_revision"])
+                hub = get_group_stream_hub(runtime)
+                stream_channel = hub.open(
+                    session_id,
+                    request_id,
+                    operation_id=receipt["operation_id"],
+                    round_id=scope.round_id,
+                    candidate_id=scope.candidate_id,
+                    kind=request["kind"],
+                )
                 accepted.set_result((True, receipt))
                 if cancelled:
                     raise asyncio.CancelledError
@@ -86,13 +98,32 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                 async def execute(invoke, *, compress_context=False):
                     return await _execute_round(session_id, progress["user_content"], db, execution, snapshot, budget,
                         invoke, False, 2, target=target, scope=scope, progress=progress,
-                        compress_context=compress_context, user_mode=progress.get("user_mode", "message"))
+                        compress_context=compress_context, user_mode=progress.get("user_mode", "message"),
+                        stream_hub=hub, stream_channel=stream_channel)
                 if progress["remaining"] == 0 or call_model is not None:
-                    return await execute(call_model)
-                async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
-                    async def invoke(stage, parameters):
-                        return await client.chat.completions.create(**parameters)
-                    return await execute(invoke, compress_context=True)
+                    result = await execute(call_model)
+                else:
+                    async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
+                        async def invoke(stage, parameters):
+                            if stage == "role_generation":
+                                return await client.chat.completions.create(**{**parameters, "stream": True})
+                            return await client.chat.completions.create(**parameters)
+                        result = await execute(invoke, compress_context=True)
+                if isinstance(result, dict) and result.get("error_code"):
+                    hub.finish(
+                        stream_channel,
+                        status="failed",
+                        error_code=result["error_code"],
+                        revision=result.get("revision"),
+                    )
+                else:
+                    hub.finish(
+                        stream_channel,
+                        status="succeeded",
+                        finish_reason=result.get("finish_reason") if isinstance(result, dict) else None,
+                        revision=result.get("revision") if isinstance(result, dict) else None,
+                    )
+                return result
             except BaseException as exc:
                 if scope is not None:
                     try:
@@ -100,12 +131,26 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                             "cancelled" if isinstance(exc, asyncio.CancelledError) else "execution_failed", db)
                     except BaseException as marker_error:
                         logger.warning("后台群聊收敛未完成 error_type=%s", type(marker_error).__name__)
+                if hub is not None and stream_channel is not None:
+                    hub.finish(
+                        stream_channel,
+                        status="failed",
+                        error_code="cancelled" if isinstance(exc, asyncio.CancelledError) else "execution_failed",
+                        revision=target.get("revision") if target else None,
+                    )
                 if not accepted.done():
                     accepted.set_result((False, exc))
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 logger.warning("后台群聊未完成 error_type=%s", type(exc).__name__)
             finally:
+                if hub is not None and stream_channel is not None:
+                    hub.finish(
+                        stream_channel,
+                        status="failed",
+                        error_code="execution_failed",
+                        revision=target.get("revision") if target else None,
+                    )
                 if op_key is not None:
                     runtime.operation_tasks.pop(op_key, None)
 

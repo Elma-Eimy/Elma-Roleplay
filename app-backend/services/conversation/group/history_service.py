@@ -123,7 +123,8 @@ def _append(session_id, candidate_id, speaker, content, visible_to, revision, db
             dispatches.complete(candidate, sequence, speaker, db)
         candidate_state.utterance_saved(candidate, completed_steps=count)
         _require_group(session_id, db).updated_at = datetime.utcnow()
-        result = {"item_id": item.id, "sequence": sequence, "revision": candidate.revision}
+        result = {"item_id": item.id, "sequence": sequence, "revision": candidate.revision,
+                  "created_at": item.created_at.isoformat()}
         db.commit()
         return result
     except BaseException:

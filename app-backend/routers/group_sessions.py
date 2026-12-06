@@ -1,5 +1,8 @@
 """群聊创建与读取的 HTTP 契约；来源快照由服务端冻结。"""
+import asyncio
+import json
 from fastapi import Depends, HTTPException, Query, Request, Path
+from fastapi.responses import StreamingResponse
 from uuid import UUID
 from typing import Annotated, Literal
 from sqlalchemy.orm import Session
@@ -15,6 +18,7 @@ from services.conversation.group.history_service import list_group_rounds
 from services.conversation.group.background_service import cancel_group_operation, submit_group_operation
 from services.conversation.group.operation_service import accept_group_operation
 from services.conversation.group import query_service as queries
+from services.conversation.group.stream_hub import get_group_stream_hub
 from services.conversation.group.role_state_service import update_group_member_role_state
 from services.media.group_portraits import update_group_portrait
 from services.memory.group_memory_view import update_member_memory, delete_member_memory
@@ -240,6 +244,75 @@ def get_group_request(session_id: GroupResourceId, client_request_id: UUID, http
         return _available(queries.get_group_request(session_id, str(client_request_id), db), http)
     except service.GroupSessionNotFound as exc:
         raise _http_error(exc) from exc
+
+
+@router.get("/{session_id}/requests/{client_request_id}/stream")
+async def stream_group_request(session_id: GroupResourceId, client_request_id: UUID, http: Request,
+                               db: Session = Depends(get_db)):
+    request_id = str(client_request_id)
+    try:
+        detail = queries.get_group_request(session_id, request_id, db)
+    except service.GroupSessionNotFound as exc:
+        raise _http_error(exc) from exc
+
+    sse_headers = {
+        "X-Accel-Buffering": "no",
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+    }
+
+    if detail["status"] in ("succeeded", "failed"):
+        terminal = {
+            "event": "done",
+            "operation_id": detail["operation_id"],
+            "round_id": detail["round_id"],
+            "candidate_id": detail["candidate_id"],
+            "status": detail["status"],
+            "finish_reason": detail["candidate"].get("finish_reason"),
+            "error_code": detail.get("error_code"),
+            "revision": detail["candidate"].get("revision"),
+        }
+
+        async def completed_stream():
+            yield f"data: {json.dumps(terminal, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(completed_stream(), media_type="text/event-stream", headers=sse_headers)
+
+    owner = getattr(http.app.state, "group_runtime_owner", None)
+    subscription = None
+    if isinstance(owner, GroupRuntimeOwner) and owner.active:
+        subscription = get_group_stream_hub(owner).subscribe(session_id, request_id)
+
+    if subscription is None:
+        async def fallback_stream():
+            yield f"data: {json.dumps({'event': 'fallback', 'reason': 'stream_unavailable'}, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(fallback_stream(), media_type="text/event-stream", headers=sse_headers)
+
+    initial_event, queue, unsubscribe = subscription
+
+    async def event_generator():
+        try:
+            yield f"data: {json.dumps(initial_event, ensure_ascii=False)}\n\n"
+            if queue is None:
+                return
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": heartbeat\n\n"
+                    continue
+                if event is None:
+                    break
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                if event.get("event") in ("done", "fallback"):
+                    break
+        except asyncio.CancelledError:
+            pass
+        finally:
+            unsubscribe()
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream", headers=sse_headers)
 
 
 @router.post("/{session_id}/operations/{operation_id}/cancel")

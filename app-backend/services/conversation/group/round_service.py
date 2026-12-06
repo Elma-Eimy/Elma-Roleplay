@@ -93,14 +93,15 @@ def _round_index(round_id, db):
 
 
 async def _execute_round(session_id, user_content, db, execution, snapshot, budget, call_model, collect_inputs, protocol_version,
-                         *, target=None, scope=None, progress=None, compress_context=False, user_mode="message"):
+                         *, target=None, scope=None, progress=None, compress_context=False, user_mode="message",
+                         stream_hub=None, stream_channel=None):
     require_executable_calls(snapshot)
     calls = []
     runtime = execution.owner
     model = json.loads(snapshot.director_json)["model"]
     selected_sources = None
 
-    async def call(stage, parameters, persona_id=None):
+    async def call(stage, parameters, persona_id=None, *, stream_consumer=None):
         require_group_execution(execution, session_id, db.get_bind())
         wait = budget.consume()
         deadline = None
@@ -111,6 +112,8 @@ async def _execute_round(session_id, user_content, db, execution, snapshot, budg
             if remaining <= 0:
                 raise director.GroupDirectorError("call_budget")
             wait = min(wait, budget.remaining(), remaining)
+        if stream_channel is not None:
+            stream_channel.call_count += 1
         call_deadline = time.monotonic() + wait
         entry = {"stage": stage, "speaker_persona_id": persona_id}
         if collect_inputs:
@@ -119,6 +122,12 @@ async def _execute_round(session_id, user_content, db, execution, snapshot, budg
         started = time.monotonic()
         try:
             response = await asyncio.wait_for(call_model(stage, {**parameters, "timeout": wait}), wait)
+            if stream_consumer is not None:
+                effective_deadline = min(call_deadline, budget.deadline)
+                if deadline is not None:
+                    db_deadline = time.monotonic() + max(0.0, (deadline - datetime.utcnow()).total_seconds())
+                    effective_deadline = min(effective_deadline, db_deadline)
+                response = await stream_consumer(response, effective_deadline)
         finally:
             entry['elapsed_ms'] = round((time.monotonic() - started) * 1000)
             logger.info('群聊模型调用 stage=%s speaker=%s elapsed_ms=%s', stage, persona_id, entry['elapsed_ms'])
@@ -189,6 +198,8 @@ async def _execute_round(session_id, user_content, db, execution, snapshot, budg
                 if not context.eligible_ids:
                     finish_reason = "no_visible_basis"
                     break
+                if stream_hub is not None and stream_channel is not None:
+                    stream_hub.publish_stage(stream_channel, "director", call_count=stream_channel.call_count)
                 action = await decide(context, "next_action", lambda answer: director.parse_next_action(
                     answer.message.content, context.member_ids, context.eligible_ids,
                     finish_reason=answer.finish_reason, response_sources=selected_sources))
@@ -206,19 +217,24 @@ async def _execute_round(session_id, user_content, db, execution, snapshot, budg
                     target["revision"] = accepted["revision"]
             async def audience(proposed):
                 return UnitPlan((ContentUnit('speech', proposed.content),), (context.member_ids,))
-            async def role_call(parameters):
+            async def role_call(parameters, consume_stream=None):
                 try:
-                    return await call("role_generation", parameters, action.speaker_persona_id)
+                    return await call("role_generation", parameters, action.speaker_persona_id,
+                                      stream_consumer=consume_stream)
                 except TimeoutError:
                     raise generation.GroupGenerationError("timeout") from None
                 except director.GroupDirectorError as exc:
                     raise generation.GroupGenerationError(exc.code) from None
+            role_call._accepts_stream_consumer = True
             saved = await generation._generate_with_execution(session_id, target["candidate_id"], action.speaker_persona_id,
                 target["revision"], db, execution=execution, decide_visibility=audience, call_model=role_call,
                 generation_parameters_json=snapshot.member_parameters(action.speaker_persona_id),
                 history_limit=snapshot.history_limit, fail_candidate=False,
+                stream_hub=stream_hub, stream_channel=stream_channel,
                 **({"scope": scope} if scope is not None else {}))
             target["revision"] = saved["revision"]
+        if stream_hub is not None and stream_channel is not None:
+            stream_hub.publish_stage(stream_channel, "finishing", call_count=stream_channel.call_count)
         if snapshot.director_ending and scope is not None and (not progress or progress['checkpoint'] != 'finish'):
             try:
                 ending = await generation._database(checkpoints.prepare_finish, scope, target['revision'], finish_reason, db)

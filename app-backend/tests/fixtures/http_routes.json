@@ -242,6 +242,7 @@
   ["POST", "/group-sessions/{session_id}/rounds/{round_id}/select-candidate"],
   ["POST", "/group-sessions/{session_id}/rounds/{round_id}/discard"],
   ["GET", "/group-sessions/{session_id}/requests/{client_request_id}"],
+  ["GET", "/group-sessions/{session_id}/requests/{client_request_id}/stream"],
   ["POST", "/group-sessions/{session_id}/operations/{operation_id}/cancel"],
   ["PUT", "/group-sessions/{session_id}/title"],
   ["PUT", "/group-sessions/{session_id}/pacing"],
