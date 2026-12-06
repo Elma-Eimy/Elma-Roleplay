@@ -9,13 +9,13 @@
 | `charx.ts` | 有界角色包上传预览、缩略图分页、取消、回执恢复与幂等导入 | `../types/charx.ts` | 明确提示暂不支持，不伪造成功 |
 | `portraits.ts` | 角色多立绘上传、管理与当前剧情节点的手动选择 | `../types/portraits.ts` | 明确提示暂不支持，不伪造成功 |
 | `chat.ts` | 单聊同步/流式对话发送与 TTS 语音合成 | `../types/chat.ts` | 内置 MockDB 演示回复与关闭提示 |
-| `chatStream.ts` | H5 与微信小程序底层 SSE 流传输接收 | `../types/chatStream.ts` | 仅在线流式传输，不直接走 Mock |
+| `chatStream.ts` | H5 与微信小程序底层 SSE 流传输接收（单聊 POST 流与群聊只读 GET 流） | `../types/chatStream.ts` | 仅在线流式传输，不直接走 Mock |
 | `sessions.ts` | 单聊创建、列表、分支、详情、标题、删除与认知更新 | `../types/sessions.ts` | `mock/sessions.ts` |
 | `messages.ts` | 历史分页、消息编辑/删除与候选切换 | `../types/messages.ts` | `mock/messages.ts` |
 | `memories.ts` | 记忆提纯、列表筛选、角色概览、增删改与整理预览/审阅/应用/撤销 | `../types/memories.ts` | `mock/memories.ts`；模型整理与审阅明确不支持 |
 | `prompts.ts` | 编译提示词预览与 Token 估算结果 | `../types/prompts.ts` | `mock/prompts.ts` |
 | `roleStates.ts` | 单聊当前角色状态读取与携带版本的增量校正 | `../types/roleState.ts` | 明确提示暂不支持，不伪造成功 |
-| `groupSessions.ts` | 固定成员管理、整轮操作、取消、请求与候选查询、立绘/状态校正、成员记忆与重命名/节奏设置 | `../types/groupSessions.ts` | `mock/groupSessions.ts`；原卡起步/标题与节奏可用，来源快照、生成、恢复、候选操作及状态/立绘/记忆写入明确拒绝 |
+| `groupSessions.ts` | 固定成员管理、整轮操作、取消、请求与只读 SSE 流订阅、候选查询、立绘/状态校正、成员记忆与重命名/节奏设置 | `../types/groupSessions.ts` | `mock/groupSessions.ts`；原卡起步/标题与节奏可用，来源快照、生成、流订阅、恢复、候选操作及状态/立绘/记忆写入明确拒绝 |
 | `lorebooks.ts` | 独立世界书导入、增删改查与角色绑定 | 模块内导出 | 内置 `config.ts` MockDB 分支 |
 | `settings.ts` | 运行时模型配置与检索参数读取/热更新 | `../types/generation.ts` 与模块内导出 | 直接请求 `/utils/settings`，无独立 Mock |
 

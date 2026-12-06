@@ -176,6 +176,17 @@ send/regenerate/resume 返回 202，select/discard 返回 200，结构为 `{oper
 
 `GET /group-sessions/{session_id}/requests/{client_request_id}` 返回回执的 operation_id、request_id、kind、status、revision、round_id、candidate_id、call_count、call_limit、created_at、started_at、deadline_at、finished_at、error_code，以及 accepted、round、candidate、current、can_generate。revision 属于本次操作，candidate.revision 属于候选，current.group_revision 属于会话。查询不会派发模型、增加额度或延长期限。未找到请求返回 404，可能仍在接受事务中；撤回后仍能查询原回执。
 
+`GET /group-sessions/{session_id}/requests/{client_request_id}/stream` 提供只读 SSE 实时事件流，不创建或重发生成任务、不改变候选选择，沿用 `X-API-Key` 鉴权（缺省/错误 403、群聊或请求不存在 404、单聊目标 409）。事件帧为 JSON 对象：
+
+- `snapshot`（重连/连接初始快照：`operation_id`、`round_id`、`candidate_id`、`kind`、`stage`、`call_count`、`live_utterance`、`saved_utterances`）
+- `stage`（调度阶段切换：`director` / `speaking` / `finishing`）
+- `speaker_start`（确定下一位发言者：`round_id`、`candidate_id`、`sequence`、`speaker_persona_id`、`speaker_name`）
+- `reasoning_chunk` / `chunk`（当前发言者的思考增量与经 XML 尾部安全窗口过滤后的正文增量；思考内容仅作实时展示，不持久化入库）
+- `utterance_saved`（单条发言原子落库通知，含完整 `utterance`、`revision` 与可选 `emotion_tag` / `affection_change`）
+- `utterance_aborted`（未落库发言因取消、超时或失败中止）
+- `done`（操作终态：`status`、`finish_reason`、`error_code`、`revision`；若订阅时任务已结束则直接返回单帧 `done` 并关闭）
+- `fallback`（内存通道不可用或慢消费者触发降级，客户端应无感切回 `GET .../requests/{client_request_id}` 轮询）
+
 `GET /group-sessions/{session_id}/rounds/{round_id}/candidates?limit=20&offset=0` 按 version 倒序分页（limit 1–100，offset 非负），返回 `{round, candidates, current, can_generate, total, limit, offset, has_more}`。round 包含 round_id、round_index、user_mode、user_content、selected_candidate_id、confirmed、discarded_at、created_at。候选元数据包含 candidate_id、version、revision、status、checkpoint、protocol_version、selected、finish_reason、error_code、can_select、can_resume。
 
 `GET /group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}` 返回 `{round, candidate, current, can_generate, utterances, state_preview}`。utterances 结构同轮次历史；state_preview 明确携带 candidate_id 和成员的 persona_id、role_state、affection_score、current_mood，只表示该候选自身前缀的投影，不写入或替换 members[].state 起点。失败或未选中的候选也可查看，已确认/撤回轮次不可再操作。
