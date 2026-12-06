@@ -63,10 +63,10 @@ Both `/chat` and `/chat/stream` accept independent model settings, including reg
   - Yields incremental reply chunks:
     `data: {"chunk": "你好"}`
     `data: {"chunk": "呀！"}`
-  - Yields final metadata structure once generation completes:
+  - Yields final metadata structure once generation completes, then closes the stream normally (the backend does not emit `data: [DONE]`):
     `data: {"emotion_tag": "开心", "affection_change": 1, "affection_score": 11, "model_used": "deepseek-v4-flash", "user_message_id": 4, "assistant_message_id": 5, "candidates": [...], "active_index": 0}`
-  - Terminates with:
-    `data: [DONE]`
+  - Yields an error frame if background generation or parsing fails:
+    `data: {"error": "Error message"}`
 
 ## POST `/chat/switch_candidate`
 

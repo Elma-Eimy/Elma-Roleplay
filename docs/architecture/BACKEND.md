@@ -5,7 +5,7 @@
 ```text
 main.py
   └─ application.factory.create_app()
-       ├─ CORS、静态资源、鉴权依赖和路由装配
+       ├─ CORS、静态资源（`/assets` 经 `CachedStaticFiles` 附加缓存头，缩略图由 `routers/assets.py` 按需生成）、鉴权依赖和路由装配
        └─ application.lifecycle.lifespan
             ├─ 启动：取得数据库运行权 → 显式保存配置补齐结果 → Alembic 升级 → 收敛中断群聊 → 启动 Outbox、单聊/群聊记忆与 CHARX 清理任务
             └─ 关闭：停止接受群聊与单聊维护 → 等待执行与后台任务清理 → 清理聊天流及维护线程 → 释放数据库运行权
@@ -38,10 +38,10 @@ HTTP 请求 → routers/ → services/ → core/ 与基础设施客户端
 | `application/` | 应用工厂、生命周期、启动提示 | 领域业务规则 |
 | `routers/` | 路径、输入校验、鉴权依赖、HTTP 响应与异常转换 | 复杂查询、文件恢复和对话编排 |
 | `services/conversation/` | 会话、消息、Prompt、模型执行和对话回合 | FastAPI 应用创建 |
-| `services/conversation/group/` | 群聊会话、候选、导演、个人上下文与后台执行 | 成员记忆实现、媒体存储和应用生命周期 |
+| `services/conversation/group/` | 群聊会话、候选、导演、个人上下文、滚动压缩、成员状态校正与后台执行 | 成员记忆实现、媒体存储和应用生命周期 |
 | `services/memory/` | 记忆提纯、版本、继承、检索、图谱和管理查询 | HTTP 路由装配 |
 | `services/lorebook/` | 世界书解析、触发和注入 | 服务器启动逻辑 |
-| `services/media/` | 角色卡图片导入、立绘资源与选择、音频缓存文件查找与恢复 | HTTP 状态码与 `FileResponse` |
+| `services/media/` | 角色卡图片导入、立绘资源与选择、`avatar_thumbnails.py` 按需 WebP 缩略图、音频缓存文件查找与恢复 | HTTP 状态码与 `FileResponse` |
 | `services/infrastructure/` | LLM/向量客户端、Outbox 和模型日志 | 页面展示逻辑 |
 | `core/` | 配置、ORM、数据库会话、迁移函数、锁和基础工具 | 路由注册与后台任务启动 |
 | `schemas.py` | 当前 Pydantic 请求模型 | ORM 表定义或数据库操作 |
@@ -81,7 +81,7 @@ Prompt 模块集中在 `services/conversation/prompting/`。调用方从对应�
 
 模板和示例不依赖装配入口；消息排列不计算角色状态或调用记忆检索。动态背景先编译成有序文本块，再交给排列模块插入；业务数据库查询仍由上下文装配层及其领域服务完成。静态消息合并、示例边界、当前输入定位及最终输出协议保持原规则。单聊和群聊入口仍共用编译流程，群聊输入适配保留在原入口。
 
-`context_compression.py` 负责单聊摘要版本、来源校验、原文覆盖及分支冻结。聊天路由允许装配层按需调用压缩模型，预览只读；模型调用期间提交并结束读取事务，返回后用短写事务复核来源及版本。摘要由 `prompting/context.py` 编译，经入口固定放在最近原文之前，不改变深度插入算法或长期记忆查询。持久化、失败保留及旧分支升级边界见[会话上下文压缩](../features/CONTEXT_COMPRESSION.md)。
+`services/conversation/context_compression.py` 负责单聊摘要版本、来源校验、原文覆盖及分支冻结（共同群聊由 `services/conversation/group/context_compression.py` 复用 `context_checkpoints` 表）。聊天路由允许装配层按需调用压缩模型，预览只读；模型调用期间提交并结束读取事务，返回后用短写事务复核来源及版本。摘要由 `prompting/context.py` 编译，经入口固定放在最近原文之前，不改变深度插入算法或长期记忆查询。持久化、失败保留及旧分支升级边界见[会话上下文压缩](../features/CONTEXT_COMPRESSION.md)。
 
 `conversation/prompting/test_prompt_compilation_snapshot.py` 使用拆分前保存的完整消息快照，逐项比较角色、内容和顺序，覆盖单聊、分支示例、动态状态、世界书及两种群聊协议。固定虚构输入不调用真实模型；测试临时副本按现有规则复制整个 `services/` 和 `tests/`，包含所有新增模块与快照。
 
@@ -129,7 +129,7 @@ Alembic 在线迁移在事务外暂停当前连接的外键执行，随后用 `B
 
 事件行同时承担持久身份，状态区分待写、阶段已保存和结束。容量检查保存追加阶段，`MemoryChunk.event_id` 关联阶段卡；跨批只追加新片段，已发布阶段不由自动查重替代。来源与分叉可见性继续逐卡校验，身份关联不扩大检索边界。固定虚构对话回放检查已提取事实线索的跨批保留，真实模型的提取质量需另行验收。
 
-Outbox 任务保存在 `app.state.outbox_task` 中，由创建它的 lifespan 管理。每轮查询、领取、外部执行、成功删除或失败退避及 Session 关闭均在同一个工作线程执行，SQLite 锁等待不占用事件循环。关闭或取消时通知线程停止领取后续任务，已开始领取的当前任务仍完成执行与结果记录，再关闭 Session；重复取消不提前结束等待。未完成的持久任务沿用原有租约与幂等重试机制，不新增队列或并行消费。
+Outbox 任务保存在 `app.state.outbox_task` 中，由创建它的 lifespan 管理（覆盖向量同步、群聊卡片向量同步 `sync_group_card`、音频清理以及头像与派生缩略图物理回收）。每轮查询、领取、外部执行、成功删除或失败退避及 Session 关闭均在同一个工作线程执行，SQLite 锁等待不占用事件循环。关闭或取消时通知线程停止领取后续任务，已开始领取的当前任务仍完成执行与结果记录，再关闭 Session；重复取消不提前结束等待。未完成的持久任务沿用原有租约与幂等重试机制，不新增队列或并行消费。
 
 记忆向量同步优先使用 SQLite 当前的文档 ID。旧记录的 ID 为空时，Worker 用任务中保存的 ID 做条件更新，提交后重新读取记忆，再写入 ChromaDB。向量库暂时失败时，下一次重试可以继续使用已补齐的 ID。若记忆已删除，旧同步任务会清理任务所指向的向量。手动删除记忆在取得 SQLite 写权后读取 ID，并在同一事务登记向量清理任务。
 
@@ -153,8 +153,8 @@ Outbox 任务保存在 `app.state.outbox_task` 中，由创建它的 lifespan �
 
 - HTTP 路由契约快照位于 `app-backend/tests/fixtures/http_routes.json`，新增接口需同步更新。
 - API 文档回归同时检查总表路由覆盖和所有 JSON 请求接口的标记样本；隔离入口只额外复制总表和固定领域文档到 `project_docs/`，不复制本地资料。范围见 [API 维护与校验](../api/README.md)。
-- 音频鉴权和当前恢复行为保持原样；缺失 `p2` 文件的限制仍见 [API 总表](../../API_TABLE.md)。
+- 音频鉴权和当前恢复行为保持原样；缺失 `p2` 文件的限制仍见 [通用接口](../api/GENERAL.md#get-audiofilename)。
 - 测试入口和范围见 [测试指南](../../app-backend/tests/README.md)，维护命令见 [工具说明](../../app-backend/scripts/README.md)。记忆共用数据与模型替身位于 `tests/support/memory/`，群聊迁移旧库与快照位于 `tests/support/migrations/`；夹具不继承 `TestCase`，不反向导入测试模块，隔离副本沿用完整复制 `tests/` 的范围。
 - 每次移动代码都同步修改导入、测试临时副本的复制范围和文档，运行 `python -m tests` 后再继续下一层调整。
 
-后续可继续检查 `core/config.py` 的配置职责、数据库引擎的初始化，以及 TTS 缓存和消息绑定的边界。这些变更需要各自的行为测试，不通过单纯改目录一次性混入。
+后续可继续检查 `core/database.py` 的导入期引擎初始化，以及上文提到的 TTS 并发清理协调与异步 I/O 线程化。这些变更需要各自的行为测试，不通过单纯改目录一次性混入。

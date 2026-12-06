@@ -4,11 +4,12 @@
 
 ## 使用方式
 
-- 「设置 → 模型与引擎」配置全局默认模型、思考模式及强度；模型目录可添加服务端支持的模型 ID、显示名称与适配类型。全部模型沿用同一个聊天连接。
+- 「设置 → 模型配置」配置全局默认模型、思考模式及强度；模型目录可添加服务端支持的模型 ID、显示名称与适配类型。全部模型沿用同一个聊天连接。
 - 聊天输入区的模型按钮和侧栏直接展示当前故事的模型与思考档位，没有「跟随默认」选项。新故事首次加载配置时复制服务器默认值，此后独立保存；全局默认变化只影响之后初始化的故事。发送和重新生成使用相同选择。
 - 故事覆盖保存在当前客户端，按服务器地址和故事 ID 隔离。切换故事恢复设置；新分支复制父故事设置后独立保存；删除故事清理对应设置。这些覆盖不跨设备同步。
 - 记忆提取与认知更新共用记忆模型策略；语音文本整理使用独立策略。均不跟随聊天中的模型切换。
-- 角色卡阅读翻译使用独立的模型、思考模式和强度，可在辅助任务设置中选择，不随聊天切换。已有中文副本保留，重新翻译才使用新配置。详见 [双版本阅读](CHARACTER_CARDS.md#原文与中文阅读版本)。
+- 角色卡阅读翻译使用独立的模型、思考模式和强度，可在「后台职能编排」中选择，不随聊天切换。已有中文副本保留，重新翻译才使用新配置。详见 [双版本阅读](CHARACTER_CARDS.md#原文与中文阅读版本)。
+- 群聊导演使用独立的 `group_director_*` 设置（同样位于「后台职能编排」）：模型默认留空，表示跟随当前群聊对话模型；思考模式支持「跟随群聊（`inherit`）」、开启与关闭；轮次提交时将导演参数冻结至候选快照，续接沿用冻结配置。
 
 ## 能力与参数
 
@@ -34,7 +35,7 @@ DeepSeek 强度兼容转换：minimal → low，medium/xhigh → high，ultra �
 
 模型目录按完整 ID 去重，同名且不同 ID 的条目附带 ID 区分，不自动认定为供应商别名或合并。翻译模型不再在缺省配置中额外引入硬编码的 Flash ID；已明确配置的翻译模型继续保留。
 
-辅助任务分别使用 `memory_model/memory_thinking_mode/memory_reasoning_effort`、`tts_preprocess_model/tts_thinking_mode/tts_reasoning_effort`、`translation_model/translation_thinking_mode/translation_reasoning_effort`。思考模式使用 enabled/disabled；空强度不继承聊天强度。固定思考模型沿用始终开启的行为，显式提交关闭返回 400。
+辅助任务分别使用 `memory_model/memory_thinking_mode/memory_reasoning_effort`、`tts_preprocess_model/tts_thinking_mode/tts_reasoning_effort`、`translation_model/translation_thinking_mode/translation_reasoning_effort` 与 `group_director_model/group_director_thinking_mode/group_director_reasoning_effort`。前三组思考模式使用 `enabled/disabled`；群聊导演模型默认空串（`""`，表示继承群聊对话模型），`group_director_thinking_mode` 默认 `inherit`（也可显式指定 `enabled` 或 `disabled`），轮次受理时将独立导演参数冻结进 `call_snapshot_json`（`independent_director`）。空强度不继承聊天强度；固定思考模型沿用始终开启的行为，显式提交关闭返回 400。
 
 旧配置首次加载会根据旧思考开关选中的模型槽填入并保存 `default_chat_model`，保持当前模型。尚无 `chat_thinking_mode` 时，迁移按原先隐式调用实际生效的能力解析模式：未知模型保留关闭思考的行为，固定思考模型保存 enabled。显式请求开启未知模型思考仍会被拒绝。
 

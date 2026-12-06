@@ -158,6 +158,7 @@
     "id": 1,
     "title": "测试对话 1",
     "parent_session_id": null,
+    "fork_message_id": null,
     "created_at": "2026-05-23T16:00:19",
     "updated_at": "2026-05-23T16:05:00",
     "persona": {
@@ -304,8 +305,10 @@
 * **Response (200 OK)**:
   ```json
   {
-    "message": "Message deleted successfully",
-    "message_id": 1
+    "message": "Message deleted and state rolled back successfully",
+    "message_id": 1,
+    "affection_score": 10,
+    "current_mood": "平静"
   }
   ```
 
@@ -341,7 +344,8 @@
         "source_start_message_id": 20,
         "source_message_id": 22,
         "supersedes_id": null,
-        "is_superseded": false
+        "is_superseded": false,
+        "consolidation_id": null
       }
     ],
     "total": 32,

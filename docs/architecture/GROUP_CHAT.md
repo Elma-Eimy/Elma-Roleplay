@@ -28,7 +28,7 @@
 | --- | --- |
 | 创建、来源快照、删除及只读查询 | `session_service.py`、`query_service.py` |
 | 接受请求、后台执行与整轮编排 | `operation_service.py`、`background_service.py`、`round_service.py` |
-| 导演、成员上下文、模型快照与角色生成 | `director_service.py`、`context_service.py`、`context_compression.py`、`call_snapshot.py`、`generation_service.py` |
+| 导演、成员上下文、模型快照、状态校正与生成 | `director_service.py`、`context_service.py`、`context_compression.py`、`call_snapshot.py`、`role_state_service.py`、`generation_service.py` |
 | 历史、候选、执行校验与检查点 | `history_service.py`、`candidate_state.py`、`execution_scope.py`、`checkpoint_service.py` |
 | 共用归属校验、个人历史与操作者状态投影 | `guards.py`、`history_projection.py`、`state_projection.py` |
 | 新旧候选前缀校验 | `prefix_validation.py` |
@@ -58,7 +58,7 @@ flowchart TD
 
 `guards.py` 复用既有会话异常与执行作用域校验，集中提供群聊、成员、候选版本、知情记录和调用方事务检查。`history_projection.py` 在调用方快照内筛选已确认的所选历史与当前候选 sequence 边界，生成不可变个人 DTO；`state_projection.py` 统一轮次、活动请求与操作者能力投影。`prefix_validation.py` 在同一事务内核对新业务调度或旧审计前缀，不写入检查点。旧协议通过显式传入的回应依据解析函数校验引用，不反向导入 `turn_plan.py`。既有历史查询、恢复检查及检查点服务保留兼容入口，内部调用直接依赖实现所属模块。
 
-单聊与群聊共享的访问校验、角色状态和 Prompt 编译仍在 `conversation/` 及其 `prompting/` 子包；成员记忆在 `services/memory/`，立绘在 `services/media/`，进程运行权和生命周期在 `application/`。测试入口递归复制整个 `services/`，自动发现资源入口的边界回归也递归扫描服务子包。
+单聊与群聊共享的访问校验、角色状态和 Prompt 编译仍在 `conversation/` 及其 `prompting/` 子包；成员记忆检索、提纯与本地校正视图在 `services/memory/`（`group_memory_index.py`、`group_memory_capture.py`、`group_memory_view.py` 等），立绘在 `services/media/`，进程运行权和生命周期在 `application/`。测试入口递归复制整个 `services/`，自动发现资源入口的边界回归也递归扫描服务子包。
 
 群聊业务测试集中在 `tests/conversation/group/`，可用 `python -m tests --group conversation/group` 在隔离副本运行。共用建库、造数、操作准备和模型替身在 `tests/support/group/`，由普通夹具类提供，不从其他测试类借用；HTTP 契约、迁移及运行权回归仍按职责留在 `tests/api/` 和 `tests/infrastructure/`。
 
@@ -86,15 +86,15 @@ flowchart TD
 
 共同群聊的 `context_compression.py` 复用 `context_checkpoints` 表保存已确认且全员完全可见前缀的滚动摘要（`source_message_id` 为空，删除群聊时由外键级联清理）。`round_service.py` 在真实模型轮次开始前按需压缩较早轮次；`context_service.py` 在成员可见窗口保持不低于配置窗口与本轮序列之和的基础上注入 `<context_summary>`（Prompt 预览同步展示），调大历史窗口时自动回退为原文；包含旧私密片段或 `thought` 单元的前缀不生成共享摘要。`unit_service.py`、`history_projection.py`、`context_service.py` 与 `director_service.py` 对单元、可见性及导演预算裁剪采用批量查询与增量字符长度计算，避免长历史下的 N+1 SQL 与重复序列化开销。
 
-世界书扫描与模型消息包装分别构造：扫描只用个人可见正文原文，模型历史仍使用 JSON 身份或 assistant XML。不能拿转义后的模型消息扫描，否则引号、标签等关键字会漏触发，身份字段或 status 标签也会误触发词条。
+世界书扫描与模型消息包装分别构造：扫描只用个人可见正文原文，共同群聊模型历史中其他成员采用 `[群成员·角色名]\n正文` 剧本格式（旧 v2 仍为 JSON 身份），自身历史采用 assistant XML。不能拿转义后的模型消息扫描，否则引号、标签等关键字会漏触发，身份字段或 status 标签也会误触发词条。
 
-群聊状态从不可变入群起点及已确认所选候选、本轮当前候选中较早的自身增量重放，不受历史窗口截断影响。共同设定优先于来源初始场景，但作为可长达 20000 字的背景独立提供，不能塞入限长 300 字的 scene；后续自己的 scene 增量继续生效。群聊 state_update.characters 只允许自己的角色卡名称，不能修改其他 Persona；不覆盖起点、不进入单聊消息或记忆任务。
+群聊状态从不可变入群起点（或无轮次时经手动校正的 `session_personas.role_state_base`）及已确认所选候选、本轮当前候选中较早的自身增量与手动校正重放，不受历史窗口截断影响。`role_state_service.py`（配合迁移 `e2f3a4b5c6d7`）负责处理 `PUT /group-sessions/{session_id}/members/{persona_id}/role-state`：校验群版本与采纳轮次/候选版本后，无轮次时写入 `session_personas.role_state_base`，最新轮次处于 `awaiting_confirmation` 时以合并后的 tombstone 补丁写入 `group_round_candidates.role_state_manual_json`（保留显式 `null` 清空语义），不修改只读的 `group_persona_origins.initial_state_json`。`context_service._member_state()` 跨轮按候选顺序叠加手动校正，同轮切换或撤回严格隔离。共同设定优先于来源初始场景，但作为可长达 20000 字的背景独立提供，不能塞入限长 300 字的 scene；后续自己的 scene 增量继续生效。群聊 `state_update.characters` 只允许自己的角色卡名称，不能修改其他 Persona；不覆盖起点、不进入单聊消息或记忆任务。
 
 ## 导演、回合计划与审计
 
 `turn_plan.py` 提供成员可用来源与已冻结回应目标；旧裁决的审计读取和前缀解析集中在 `legacy_protocol.py`。新候选不启用旧请求分类或审查策略；导演从当前成员可用来源选择回应目标，角色只接收选定正文和本人发言序号。
 
-`director_service.py` 只构建 `next_action` 模型请求，输出选人或结束的简单 JSON；用户初判、发言后判和经历审查请求入口已删除。导演读有效候选正文、共同设定和成员 ID/名称，不读角色卡私密字段、来源聊天、私人认知或状态。旧知情 JSON 的纯解析器用于历史数据校验，不派发模型。
+`director_service.py` 只构建 `next_action` 模型请求，输出选人或结束的简单 JSON；用户初判、发言后判和经历审查请求入口已删除。导演读有效候选正文、共同设定、成员 ID/名称及公开简介/心情（如启用 `reply_target`），以及由 `call_snapshot_json` 冻结的 `pacing` 软性节奏档位与 `current_round_mode`（`message` / `observe`），不读角色卡私密字段、来源聊天、私人认知或状态。旧知情 JSON 的纯解析器用于历史数据校验，不派发模型。
 
 导演载荷按完整项应用字符预算，只移除较早的已确认内容，本轮前缀不能静默截断。`scripts/group_chat_prototype/` 也只回放导演调度和单聊 XML 角色生成，复用正式内部编排；用法见[工具说明](../../app-backend/scripts/README.md)。
 
@@ -104,9 +104,9 @@ flowchart TD
 
 ## 执行权、预算与取消
 
-角色只调用一次模型，使用 `services.parse.extract_xml_block` 复用单聊正文、status 与 state_update 容错解析；示例与自身历史同样编译为 XML。截断、空正文或退役的 units/status JSON 封套明确失败，不再调用转换器、纠正模型或亲历审查。状态只作用于发言者本人，其他成员的旧结构化历史仅是经过权限过滤的输入资料。
+角色只调用一次模型，使用 `services.conversation.reply_parser.extract_xml_block` 复用单聊正文、status 与 state_update 容错解析；示例与自身历史同样编译为 XML。截断、空正文或退役的 units/status JSON 封套明确失败，不再调用转换器、纠正模型或亲历审查。状态只作用于发言者本人，其他成员的旧结构化历史仅是经过权限过滤的输入资料。
 
-`round_service.py` 在整轮内持有任务执行令牌；`call_snapshot.py` 冻结模型、用户选择的思考强度、成员采样、配置输出上限和历史预算。删除为旧 JSON 协议额外提升 16384 token 和强制 low 审查参数的逻辑。新候选 `output_attempts=1`、`experience_guard=false`、`turn_policy=0`，这些旧字段只为快照读取兼容保留。
+`round_service.py` 在整轮内持有任务执行令牌；`call_snapshot.py` 冻结角色及独立导演模型（`group_director_model` / `group_director_thinking_mode` / `group_director_reasoning_effort`，记录 `independent_director` 标志）、用户选择的思考强度、成员采样、配置输出上限、历史预算以及会话当前的聊天节奏档位 `pacing`（`concise` / `balanced` / `lively`）。删除为旧 JSON 协议额外提升 16384 token 和强制 low 审查参数的逻辑。新候选 `output_attempts=1`、`experience_guard=false`、`turn_policy=0`，这些旧字段只为快照读取兼容保留。
 
 新候选冻结 `director_ending=true`：角色完整回复保存后检查点保持 next_action，由导演基于更新后的历史继续调度。旧 max_steps 只保留请求和快照兼容，不用于截断新候选。每次执行的资源保护为最多 64 次模型调用和 300 秒，耗尽时通过原失败存储加 `resource_paused` 标记暂停；轮次不确认、前缀不重放，显式继续重新取得执行预算。
 
@@ -142,11 +142,11 @@ flowchart TD
 
 ## 后台操作、检查点与查询
 
-`operation_service.py` 提供内部 send/select/discard 接受事务，以会话 `group_revision` 和所见候选版本防止迟到写入。接受下一消息时，确认旧成功轮次、新建无知情草稿和 queued 回执一起提交；指纹统一省略值与 inherit，正文保持逐字一致；首次接受前核对请求选择与全部冻结参数，同 UUID 与规范化请求优先返回已有回执，不重新解析后来变化的默认配置。撤回保留轮次及回执，旧个人/导演查询和轮次列表排除撤回内容；旧执行入口不能修改持久活动任务。该层不自行启动模型任务，公开入口通过群聊路由接入后台服务。
+`operation_service.py` 提供内部 send/select/discard 接受事务，以会话 `group_revision` 和所见候选版本防止迟到写入。发送支持普通消息（`mode="message"`）与旁观继续聊（`mode="observe"`，配合迁移 `d1e2f3a4b5c6` 为 `sessions.group_pacing` 与 `group_rounds.user_mode` 持久化；`observe` 模式下允许空用户文本，单位协议、来源规划、Prompt 编译、语义召回、提纯与上下文压缩均安全跳过空输入）。接受下一消息（或发起旁观继续聊）时，确认旧成功轮次、新建无知情草稿和 queued 回执一起提交；指纹统一省略值与 inherit，正文保持逐字一致；首次接受前核对请求选择与全部冻结参数，同 UUID 与规范化请求优先返回已有回执，不重新解析后来变化的默认配置。撤回保留轮次及回执，旧个人/导演查询和轮次列表排除撤回内容；旧执行入口不能修改持久活动任务。该层不自行启动模型任务，公开入口通过群聊路由接入后台服务，另有 `PUT .../title`（修改群聊标题）与 `PUT .../pacing`（修改软性聊天节奏，不影响已有候选快照）独立短事务接口。
 
-迁移 `b1e2f3a4b5c6` 追加会话版本、撤回字段、候选检查点/参数和 `group_round_operations`，不重建历史表。请求同群唯一、活动任务同群部分唯一，组合外键限制同轮同群；参数只保存白名单与无凭据提供方摘要。启动收敛同时标记遗留操作与候选失败，按会话递增版本；独立后台入口负责检查点推进和续接。新服务和测试沿用现有隔离副本复制范围。
+迁移 `b1e2f3a4b5c6` 追加会话版本、撤回字段、候选检查点/参数和 `group_round_operations`，不重建历史表；后续迁移 `d1e2f3a4b5c6` 追加节奏与旁观字段，`e2f3a4b5c6d7` 追加成员状态与本地记忆手动校正字段。请求同群唯一、活动任务同群部分唯一，组合外键限制同轮同群；参数只保存白名单与无凭据提供方摘要。启动收敛同时标记遗留操作与候选失败，按会话递增版本；独立后台入口负责检查点推进和续接。新服务和测试沿用现有隔离副本复制范围。
 
-`group.background_service.submit_group_operation` 创建即登记 Worker，再由 Worker 自行取得执行权和独立 Session，接受 send/regenerate/resume 后通过 shield 握手返回回执。调用方断连只停止等待，关闭等待已登记任务与数据库线程、客户端收尾。`group.checkpoint_service` 将持久目标绑定到当前 Task、Operation、会话、轮次、候选与 revision，允许执行未选中的新候选，同时保留旧入口的选中限制。内部原型与持久后台操作复用 `group.round_service._execute_round`，没有复制导演或个人协议。
+`group.background_service.submit_group_operation` 创建即登记 Worker，再由 Worker 自行取得执行权和独立 Session，接受 send/regenerate/resume 后通过 shield 握手返回回执；运行中的任务记录于 `runtime.operation_tasks[(session_id, operation_id)]`，支持 `cancel_group_operation()`（经 `POST .../operations/{operation_id}/cancel`）主动请求取消并等待检查点收敛为 `failed`（`error_code="cancelled"`）、保留已保存前缀。调用方断连只停止等待，关闭等待已登记任务与数据库线程、客户端收尾。`group.checkpoint_service` 将持久目标绑定到当前 Task、Operation、会话、轮次、候选与 revision，允许执行未选中的新候选，同时保留旧入口的选中限制。内部原型与持久后台操作复用 `group.round_service._execute_round`，没有复制导演或个人协议。
 
 程序赋予用户项全员知情、导演调度、完整发言和最终结束分别原子推进检查点；续接核对原文范围、完整知情、父项与审计，复用未完成调度，不重跑已保存前缀。只有新候选完整成功才在同事务切换选择并结束回执；失败保留原选择。每次尝试派发前提交调用消费与版本，提交后按持久绝对期限重新计算 timeout，响应后核对同一期限，避免慢提交延长调用预算。续接恢复冻结参数并仅使用剩余步数，finish 零调用；同提供方可换凭据，换地址或缺失快照拒绝续接。公开 HTTP 已接入，详情页通过持久 UUID 和 GET 查询恢复已接受任务。
 
@@ -162,13 +162,15 @@ flowchart TD
 
 ## 成员记忆、成长与局部更正
 
-个人上下文由 `context_service.py` 在读快照中装配。`services/memory/group_memory_index.py` 统一召回发言 Persona 的入群快照与已确认群内卡；`group_memory_recall.py` 保留仅匹配入群快照的旧策略兼容入口。两者均不访问来源会话。
+个人上下文由 `context_service.py` 在读快照中装配。`services/memory/group_memory_index.py` 统一召回发言 Persona 的入群快照与已确认群内卡（其中 `_semantic_query_text` 在 2400 字上限内保底保留短段落原文并拼接长段，避免短问题被旁白长描写挤掉；存在 `basis` 承接同伴发言时，`context_service.py` 同步补充本轮可见用户原文参与召回）；`group_memory_recall.py` 保留仅匹配入群快照的旧策略兼容入口。两者均不访问来源会话。
+
+`services/memory/group_memory_view.py` 负责成员记忆列表浏览，并支撑 `PUT .../memories/{card_id}` 与 `POST .../memories/{card_id}/delete` 手动编辑与软删除群内本地有效记忆（配合迁移 `e2f3a4b5c6d7` 在 `group_recall_cards` 新增 `manual_content` 与 `deleted_at`），变更通过 `OutboxJob(task_type="sync_group_card")` 异步更新或清理 `group_memory_v1` 向量索引；原 `parts_json`、`group_memory_captures.cards_json` 以及继承快照与已替代历史原卡保持只读。
 
 操作者的候选查询复用 `_member_state` 和 `member_insights` 读取成员状态、继承认知及候选冻结范围内的成长。输出只包含认识正文、类型和关系目标，不返回证据引文或 ref；不改变成员起点，不推进后台任务，也不扩大实际角色输入的可见范围。详情契约见 [群聊 API](../api/GROUP_SESSIONS.md)。
 
 新轮次在接受事务内向 `group_memory_captures` 登记上一轮的成员任务。`application/lifecycle.py` 管理群聊提纯循环，`services/memory/group_memory_capture.py` 负责领取、个人取证、记忆模型调用与幂等写入。退出时等待该任务结束再释放数据库运行权。成员成长在同一事务向 group_member_insights 写入带引文的个人认知和关系印象。新候选保存当时可用的结果编号上界，角色生成按成员和已确认轮次读取。统一召回用 group_recall_cards 指向快照或提纯结果中的卡位。SQLite 触发器在写入、级联删除时登记 Outbox；独立的 group_memory_v1 向量集合只提供相关编号。Embedding 查询在读事务之外运行，装配输入时重新检查轮次、采用候选和成员归属。
 
-`services/memory/group_memory_assertions.py` 在模型调用前释放读事务，对成员获准知情的用户原文与角色台词独立分类；请求授权不扩大取证范围。`services/memory/group_memory_facts.py` 校验来源类型、旧卡完整分段与局部更正关系，并在候选卡片上界内计算有效片段。`parts_json` 首次写入后由 SQLite 触发器禁止修改，旧卡原文和父卡向量保持不变。部分撤回的父卡不沿用整卡语义分数；按保留片段做词面匹配。分段、提纯结果和 Outbox 同事务提交，版本竞争整体回滚。迁移 `b6e7f8a9b0c1` 不回填历史正文，已有新版候选或事实数据时拒绝有损降级。
+`services/memory/group_memory_assertions.py` 在模型调用前释放读事务，对成员获准知情的用户原文与角色台词独立分类（将角色台词中误判为 `narration` 的第三人称动作描写严格降级为 `statement` 并保留发言归属，避免整轮提纯重试失败）；请求授权不扩大取证范围。`services/memory/group_memory_facts.py` 校验来源类型、旧卡完整分段与局部更正关系，并在候选卡片上界内计算有效片段。`parts_json` 首次写入后由 SQLite 触发器禁止修改，旧卡原文和父卡向量保持不变。部分撤回的父卡不沿用整卡语义分数；按保留片段做词面匹配。分段、提纯结果和 Outbox 同事务提交，版本竞争整体回滚。迁移 `b6e7f8a9b0c1` 不回填历史正文，已有新版候选或事实数据时拒绝有损降级。
 
 生产提纯在首轮分类后独立复核全量可见原文，包括被标为纯请求的部分；两轮均要求逐字完整分段，复核不得静默丢弃已识别更正。未匹配更正须同时保留来源卡与诊断，不能只标记处理完成。更正目标检索最多 12 条，角色发言召回仍最多 3 条，成员、已确认采用历史及候选上界不变。复核通常增加一次记忆模型调用，格式无效可再复核一次；提取校验仍最多三次，失败任务按原后台机制退避重试。
 

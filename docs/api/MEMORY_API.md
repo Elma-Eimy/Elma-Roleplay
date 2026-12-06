@@ -3,7 +3,7 @@
 本文是根目录 [API 总表](../../API_TABLE.md) 的记忆模块补充规范，供前后端共同维护。其他接口请查阅 API 总表。
 
 > 状态：当前实现契约
-> 代码核对日期：2026-11-07
+> 代码核对日期：2026-12-06
 > 适用项目：`app-frontend` / `app-backend`
 
 本文档说明记忆管理界面与角色详情记忆导航的当前前后端契约。分页响应和筛选规则已经实现；这里不再保留当时的迁移任务和未来接口设想。
@@ -55,7 +55,8 @@
   "source_start_message_id": 20,
   "source_message_id": 22,
   "supersedes_id": null,
-  "is_superseded": false
+  "is_superseded": false,
+  "consolidation_id": null
 }
 ```
 
@@ -151,7 +152,8 @@
       "source_start_message_id": 20,
       "source_message_id": 22,
       "supersedes_id": null,
-      "is_superseded": false
+      "is_superseded": false,
+      "consolidation_id": null
     }
   ],
   "total": 32,
@@ -501,4 +503,4 @@ ON chat_messages (session_id, is_active, created_at DESC, id DESC);
 | M-09 | 角色拥有大量 Session | 会话预览和记忆概览不存在逐 Session 的 N+1 查询 |
 | M-10 | Character 不存在 | `memory-overview` 返回 `404` |
 
-群聊成员的记忆浏览复用单聊记忆库界面，数据由独立的[成员记忆接口](GROUP_SESSIONS.md#成员记忆浏览)提供，仅含本成员的继承快照和已确认采用来源。该入口不读取来源故事，不提供单聊的修改与整理操作。
+群聊成员的记忆浏览复用单聊记忆库界面，数据由独立的[成员记忆接口](GROUP_SESSIONS.md#成员记忆浏览)提供，仅含本成员的继承快照和已确认采用来源；支持通过群聊成员记忆接口对群内有效本地记忆进行手动编辑与软删除，继承快照与历史原卡保持只读。该入口不读取来源故事，不复用单聊修改接口，且暂不开放群聊存量整理操作。

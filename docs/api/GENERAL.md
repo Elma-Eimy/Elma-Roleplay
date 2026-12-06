@@ -39,9 +39,33 @@
 * **Response (200 OK)**:
   ```json
   {
+    "chat_thinking_mode": "disabled",
+    "translation_thinking_mode": "disabled",
+    "translation_reasoning_effort": "high",
+    "default_chat_model": "your-chat-model",
+    "model_profiles": [],
+    "model_catalog": [
+      {
+        "id": "your-chat-model",
+        "label": "your-chat-model",
+        "adapter": "compatible",
+        "thinking": "unsupported",
+        "efforts": []
+      }
+    ],
+    "translation_model": "your-chat-model",
+    "memory_model": "your-chat-model",
+    "memory_thinking_mode": "disabled",
+    "memory_reasoning_effort": "high",
+    "tts_preprocess_model": "your-chat-model",
+    "tts_thinking_mode": "disabled",
+    "tts_reasoning_effort": "high",
+    "group_director_model": "",
+    "group_director_thinking_mode": "inherit",
+    "group_director_reasoning_effort": null,
     "temperature": 0.7,
     "reasoning_mode": false,
-    "context_history_limit": 15,
+    "context_history_limit": 10,
     "retrieval_top_k": 3,
     "retrieval_context_turns": 3,
     "retrieval_query_max_chars": 2400,
@@ -58,14 +82,14 @@
     "presence_penalty": 0.0,
     "frequency_penalty": 0.0,
     "repetition_penalty": 1.0,
-    "reasoning_effort": "high"
+    "reasoning_effort": null
   }
   ```
 
 ## PUT `/utils/settings`
 * `translation_model` accepts a nonblank model ID (up to 200 characters), independently of chat, memory and TTS settings.
-* Accepts the additional GET fields above except read-only `model_catalog`. Auxiliary thinking modes are `enabled`/`disabled`; effort is a supported string. `reasoning_effort: null` resets the global effort to the provider default. Model IDs must be nonblank and profile IDs unique.
-* `chat_thinking_mode` controls thinking independently of `default_chat_model`; `reasoning_mode` remains a boolean compatibility alias. Conflicting aliases return `400`. All task modes use `enabled`/`disabled`; nullable task efforts do not inherit chat effort. Fixed-thinking models cannot be explicitly disabled. Invalid model combinations return `400`, malformed fields return `422`.
+* Accepts the additional GET fields above except read-only `model_catalog`. `default_chat_model`, `memory_model`, `tts_preprocess_model` and `translation_model` must be nonblank; `group_director_model` exceptionally accepts `""` (inherit the active group chat model). `model_profiles` requires unique profile IDs. Auxiliary modes for memory, TTS and translation use `enabled`/`disabled`, while `group_director_thinking_mode` accepts `inherit`/`enabled`/`disabled`; effort is a supported string or `null`. `reasoning_effort: null` resets the global effort to the provider default.
+* `chat_thinking_mode` controls thinking independently of `default_chat_model`; `reasoning_mode` remains a boolean compatibility alias. Conflicting aliases return `400`. Nullable task efforts do not inherit chat effort. Fixed-thinking models cannot be explicitly disabled. Invalid model combinations return `400`, malformed fields return `422`.
 * Updates are serialized, fully validated and atomically saved before runtime publication. Save failures return `500` and retain the old file and runtime state. The new frontend omits `reasoning_mode` when sending `chat_thinking_mode`.
 * Implicit defaults for fixed-thinking models are normalized to `enabled`, so a complete GET response can be saved unchanged. Explicitly disabling such a model still returns `400`. An empty model capability `efforts` list suppresses the effort parameter, including inherited or explicitly supplied effort values.
 * **Supported fields**: Only fields declared by `app-backend/schemas.py::SettingsUpdate` are accepted. Retrieval scoring weights, ancestor weight, deduplication threshold, and graph thresholds are not exposed by this HTTP API; edit YAML and restart for those settings. `memory_handoff_margin` is accepted by PUT but is not currently included in the GET response.

@@ -22,4 +22,11 @@ SQLite 的 `SessionPersona.role_state_base` 保存分支起点之前的独立状
 
 迁移 `a6b7c8d9e0f1` 以可空列升级旧库，旧消息保持不变，不回溯调用模型补填历史状态。启动会沿用现有 Alembic 机制升级；降级只移除新增状态列。
 
-接口与字段限制见 [HTTP API](../../API_TABLE.md)。
+## 群聊成员状态与校正
+
+共同群聊中各成员的模型状态增量保存在 `GroupContentItem.role_state_patch`；群聊抽屉的成员状态面板同样支持手动校正，并受会话版本与采纳轮次/候选版本并发保护（迁移 `e2f3a4b5c6d7`）：
+
+- 尚无有效轮次时：校正结果直接写入该成员的 `SessionPersona.role_state_base` 并递增 `group_revision`，不改写只读的 `GroupPersonaOrigin.initial_state_json`。
+- 存在处于 `awaiting_confirmation` 的最新未确认采用轮次时：以合并后的 tombstone 补丁写入 `GroupRoundCandidate.role_state_manual_json[persona_id]`（显式 `null` 保留清空语义，不回退旧值或入群来源），同时递增候选 `revision` 与 `group_revision`；跨轮重放及同轮候选切换、撤回均按候选边界严格隔离，已确认轮次禁止修改。
+
+接口契约见 [HTTP API](../../API_TABLE.md) 与 [群聊角色状态修正](../api/GROUP_SESSIONS.md#成员角色状态修正)。

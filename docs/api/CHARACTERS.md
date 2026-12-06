@@ -8,7 +8,7 @@
 * **Request**: `multipart/form-data`
   - `file`: PNG Character Card containing SillyTavern metadata (tEXt/zTXt/iTXt) or standard JSON config file.
 * **Storage**: Parsing does not create a database record. Valid PNGs are retained as content-addressed avatars; identical uploads reuse the same path. Clients should use the returned `avatar_path` without uploading the image again. JSON uploads and failed parses are temporary and leave no avatar file. With multiple valid `chara` chunks, the first is used. See [character card compatibility](../../docs/features/CHARACTER_CARDS.md).
-* **Metadata**: `data.extensions.ai_roleplay_card` preserves `creator`, `character_version`, `spec` and `spec_version` when supplied by the card. `extensions.alternate_greetings` and `extensions.character_book` remain the persisted opening and embedded-lorebook fields. Clients preview the parsed data before applying it.
+* **Metadata**: `data.extensions.ai_roleplay_card` preserves `creator`, `character_version`, `spec` and `spec_version` when supplied by the card; `data` also returns top-level `creator`, `character_version` and `alternate_greetings`, and merges non-duplicate `physical_description` text into `description`. `extensions.alternate_greetings` and `extensions.character_book` remain the persisted opening and embedded-lorebook fields. Clients preview the parsed data before applying it.
 * **Response (200 OK)**:
   ```json
   {
@@ -89,7 +89,8 @@
   {
     "message": "Character created successfully",
     "character_id": 1,
-    "name": "测试小助手"
+    "name": "测试小助手",
+    "created": true
   }
   ```
 
@@ -192,13 +193,16 @@
   ```
 
 ## DELETE `/characters/{character_id}` (or POST `/characters/{character_id}/delete`)
+* **Conflict**: Returns `409 Conflict` if the character is still referenced by any group session. Vector collection and media deletions are queued via Outbox (`collection_deleted` is `null` while queued).
 * **Response (200 OK)**:
   ```json
   {
     "message": "Character and all associated sessions/memories deleted successfully",
     "character_id": 1,
     "sessions_deleted_count": 2,
-    "collection_deleted": true
+    "audio_files_queued_count": 0,
+    "collection_cleanup_queued": true,
+    "collection_deleted": null
   }
   ```
 

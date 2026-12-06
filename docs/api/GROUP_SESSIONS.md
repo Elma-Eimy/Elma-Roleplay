@@ -24,9 +24,9 @@
 
 返回 `items/total/limit/offset/has_more/facets`，结构复用单聊记忆浏览。每条包含 `id/content/memory_type/importance_score/is_local/is_superseded/created_at/indexed`；旧来源缺少时间时 created_at 为 null。facets 包含有效总数、群内有效、继承有效与历史原卡数，按搜索词计数。成员不属于本群返回 404；单聊类型冲突返回 409；非法参数返回 422。
 
-同时支持对成员**群内有效本地记忆卡片**（`is_local = true` 且 `is_superseded = false`）进行手动编辑与软删除（有活跃后台操作时返回 409；继承快照 `is_local = false` 或已替代历史原卡返回 409；未生效或非本成员卡片返回 404）：
+同时支持对成员**群内有效本地记忆卡片**（`is_local = true` 且 `is_superseded = false`）进行手动编辑与软删除：卡片不存在、非本成员或已软删除返回 `404`；存在活跃后台操作、继承快照（`is_local = false`）、已替代历史原卡（`is_superseded = true`）以及未确认或当前不可见卡片均返回 `409`：
 
-- `PUT /group-sessions/{session_id}/members/{persona_id}/memories/{card_id}`：写入 `manual_content` 并置 `indexed = false`，入队 `sync_group_card` 更新向量索引（不改写原 `parts_json` 与 `group_memory_captures.cards_json`）。返回 `{ message, memory }`。
+- `PUT /group-sessions/{session_id}/members/{persona_id}/memories/{card_id}`：`content` 去首尾空白后须为 1–500 字，写入 `manual_content` 并置 `indexed = false`，入队 `sync_group_card` 更新向量索引（不改写原 `parts_json` 与 `group_memory_captures.cards_json`）。返回 `{ message, memory }`。
 
 <!-- request-example: PUT /group-sessions/{session_id}/members/{persona_id}/memories/{card_id} -->
 ```json
@@ -68,7 +68,7 @@
 
 `GET /group-sessions?limit=20&offset=0`：limit 为 1–100，offset 非负，按 updated_at、id 倒序稳定分页（轮次、发言、候选操作均刷新 updated_at）。返回 `{sessions, total, limit, offset, has_more}`，每群只出现一次，不含记忆正文。旧 `/sessions` 列表和角色记忆导航均排除群聊。
 
-`GET /group-sessions/{session_id}` 返回单个群聊。列表中的元素和详情结构相同（含 `pacing` 档位）；`last_message` 返回最新未撤回轮次所选候选的最后一条发言（无发言时回退到该轮用户输入，旁观模式无发言时显示 `（旁观继续聊）`，无有效轮次时为 null）：
+`GET /group-sessions/{session_id}` 返回单个群聊。列表中的元素和详情结构相同（含 `pacing` 档位与 `group_revision`）；`last_message` 为 null（无有效轮次）或 `{"role": "assistant"|"user", "speaker_name": "..." | null, "content": "...", "created_at": "..."}`（返回最新未撤回轮次所选候选的最后一条发言，无发言时回退到该轮用户输入，旁观模式无发言时显示 `（旁观继续聊）`）：
 
 ```json
 {
@@ -77,9 +77,11 @@
   "title": "酒馆会面",
   "user_nickname": "旅人",
   "shared_setting": "众人在边境酒馆初次相遇",
+  "pacing": "balanced",
   "created_at": "2026-11-04T10:00:00",
   "updated_at": "2026-11-04T10:00:00",
   "can_generate": false,
+  "group_revision": 0,
   "last_message": null,
   "members": [
     {
@@ -112,7 +114,7 @@
 
 ## 只读轮次历史
 
-`GET /group-sessions/{session_id}/rounds?limit=20&offset=0`：limit 为 1–100，offset 非负，按 round_index 倒序分页。返回 `{rounds, total, limit, offset, has_more}`，每个元素包含 round_id、round_index、candidate_id、status、confirmed、revision、finish_reason、error_code、user_mode（`message` / `observe`）、user_content、created_at 和 utterances。status 为 generating、awaiting_confirmation 或 failed；confirmed 独立表示是否已确认。
+`GET /group-sessions/{session_id}/rounds?limit=20&offset=0`：limit 为 1–100，offset 非负，按 round_index 倒序分页。返回 `{rounds, total, limit, offset, has_more}`，每个元素包含 round_id、round_index、candidate_id、status、confirmed、revision、finish_reason、error_code、user_mode（`message` / `observe`）、user_content、created_at、utterances、portraits 与 pending_candidate。status 为 generating、awaiting_confirmation 或 failed；confirmed 独立表示是否已确认。
 
 revision 为所选候选的持久化版本；finish_reason 为正常停止的 wait_user、no_visible_basis、step_limit 或 null，error_code 为失败时的非敏感错误码或 null。旧 v1 候选可没有正常停止原因，前端以已有 status 展示；候选缺失时 revision/finish_reason/error_code 返回 null。不返回导演审计 JSON。
 
@@ -126,7 +128,7 @@ utterances 按轮内 sequence 正序，每项为 `{item_id, sequence, speaker_pe
 
 全部写请求拒绝未知字段。client_request_id 为客户端在提交前生成的 UUID；expected_group_revision 为会话版本。observed_round_id、observed_candidate_id、observed_candidate_revision 为上次读取的 current.latest，首轮发送时全部为空；后续三者必须同时提供。操作路径的 round_id 必须与所见轮次一致，候选必须属于该群该轮。以下示例 ID 仅说明结构。
 
-`POST /group-sessions/{session_id}/rounds` 支持 `mode`（`message` / `observe`，默认 `message`）。普通消息模式下接受原文（1–20000 个码点，保留首尾空白但拒绝纯空白）；`mode="observe"` 为旁观继续聊，要求 `user_content` 为空字符串且群聊存在可用开场白或历史轮次。可选 model、thinking_mode（inherit/enabled/disabled）、reasoning_effort，以及兼容字段 max_steps（默认 4，1–6；新候选不再将它作为发言条数上限）。只有新消息与回执一起提交才确认上一成功轮次，后续生成失败不解冻上一轮。
+`POST /group-sessions/{session_id}/rounds` 支持 `mode`（`message` / `observe`，默认 `message`）。普通消息模式下接受原文（1–20000 个码点，保留首尾空白但拒绝纯空白）；`mode="observe"` 为旁观继续聊，要求 `user_content` 为空字符串或省略（默认 `""`）且群聊存在可用开场白或历史轮次。可选 model、thinking_mode（inherit/enabled/disabled）、reasoning_effort，以及兼容字段 max_steps（默认 4，1–6；新候选不再将它作为发言条数上限）。只有新消息与回执一起提交才确认上一成功轮次，后续生成失败不解冻上一轮。
 
 新候选冻结 `director_ending=true`，每条发言保存后重新调用导演，只有导演结束才完成。旧快照缺少该字段时沿用原条数、检查点与续接语义，不自动转成新策略。
 
@@ -170,7 +172,7 @@ send/regenerate/resume 返回 202，select/discard 返回 200，结构为 `{oper
 
 ## 请求与候选查询
 
-`POST /group-sessions/{session_id}/operations/{operation_id}/cancel` 请求安全取消仍在排队或运行中的群聊生成任务（无请求体）。若任务仍在运行则触发取消、等待检查点收敛为 `failed`（`error_code: "cancelled"`）并保留已保存的发言前缀；若已结束则幂等返回 `200 OK`、最新状态与 `cancel_requested: false`。运行权不可用返回 503，群聊或操作不存在返回 404，单聊 ID 返回 409。
+`POST /group-sessions/{session_id}/operations/{operation_id}/cancel` 请求安全取消仍在排队或运行中的群聊生成任务（无请求体）。若任务仍在运行则触发取消、等待检查点收敛为 `failed`（`error_code: "cancelled"`）并保留已保存的发言前缀；若已结束则幂等返回 `200 OK`。返回结构复用 `GET /group-sessions/{session_id}/requests/{client_request_id}` 并额外附加 `cancel_requested` 布尔字段。运行权不可用返回 503，群聊或操作不存在返回 404，单聊 ID 返回 409。
 
 `GET /group-sessions/{session_id}/requests/{client_request_id}` 返回回执的 operation_id、request_id、kind、status、revision、round_id、candidate_id、call_count、call_limit、created_at、started_at、deadline_at、finished_at、error_code，以及 accepted、round、candidate、current、can_generate。revision 属于本次操作，candidate.revision 属于候选，current.group_revision 属于会话。查询不会派发模型、增加额度或延长期限。未找到请求返回 404，可能仍在接受事务中；撤回后仍能查询原回执。
 
