@@ -11,3 +11,7 @@
 
 # Machine-specific frontend deployment settings.
 /app-frontend/.env.production
+
+# Local temporary scratch and database files.
+/tmp/
+
