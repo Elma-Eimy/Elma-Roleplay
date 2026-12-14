@@ -27,7 +27,7 @@
     <view class="chat-stage-right">
       <ChatHeader
         :character-name="group?.title || '群聊故事'" :current-mood="memberNames || '群聊'"
-        :avatar-url="group?.members[0] ? getAvatarUrl(group.members[0].character.avatar_path || '', 'sm') : ''"
+        :avatar-url="activeMembers[0] ? getAvatarUrl(activeMembers[0].character.avatar_path || '', 'sm') : ''"
         :group-avatars="headerGroupAvatars"
         :is-android="isAndroid" :show-portrait-toggle="isImmersive && !isSplitStage" @back="backToList" @open-status="openDetails"
         @toggle-portrait-view="isPortraitOnly = true"
@@ -111,7 +111,7 @@
             :can-stop="canCancel"
             :stopping="cancelling"
             :disabled="composerDisabled"
-            :send-disabled="!canSend"
+            :send-disabled="!canSendEffective"
             :character-name="group.title || '群聊成员'"
             :maxlength="20000"
             @update:model-value="draft = $event"
@@ -154,6 +154,9 @@
       :can-edit-state="canEditMemberState"
       :adopted-candidate-id="adoptedState?.state_preview.candidate_id ?? null"
       :save-member-state="state.updateMemberRoleState"
+      :save-shared-setting="saveSharedSetting"
+      :shared-setting-saving="sharedSettingSaving"
+      :member-mutating="memberMutating"
       :prompt-error="promptError"
       :renaming="renaming"
       @close="showDetails = false"
@@ -163,6 +166,10 @@
       @rename-group="openRenameModal"
       @delete-session="remove"
       @select-member="drawerPersonaId = $event"
+      @toggle-member-mute="toggleMemberMute"
+      @open-invite-member="openInviteModal"
+      @leave-member="confirmLeaveMember"
+      @restore-member="restoreMemberToGroup"
       @open-prompt-preview="openMemberPrompt"
       @open-memory-view="openMemberMemories"
       @refresh-state="state.loadAdoptedState"
@@ -171,7 +178,7 @@
       @load-portrait-options="state.loadPortraitOptions"
       @refresh-portraits="state.refreshPortraits"
     />
-    <MemoryManagerModal v-if="group && memoryPersonaId" :key="`${group.session_id}:${memoryPersonaId}`" :is-open="true" :session-id="group.session_id" :group-persona-id="memoryPersonaId" :read-only="USE_MOCK || operationBusy || deleting" :context-title="`${group.title} · ${group.members.find(member => member.persona_id === memoryPersonaId)?.character.name || ''}`" local-label="群内记忆" @close="memoryPersonaId = null" />
+    <MemoryManagerModal v-if="group && memoryPersonaId" :key="`${group.session_id}:${memoryPersonaId}`" :is-open="true" :session-id="group.session_id" :group-persona-id="memoryPersonaId" :read-only="memoryModalReadOnly" :context-title="`${group.title} · ${group.members.find(member => member.persona_id === memoryPersonaId)?.character.name || ''}`" local-label="群内记忆" @close="memoryPersonaId = null" />
     <GroupCandidateModal
       :is-open="showCandidates"
       :group="group"
@@ -205,22 +212,47 @@
       @close="cancelRename"
       @save="submitRename"
     />
+    <GroupMemberInviteModal
+      v-if="group"
+      :is-open="isInviteOpen"
+      :members="group.members"
+      :active-count="activeMembers.length"
+      :saving="memberMutating"
+      :is-android="isAndroid"
+      :error-message="inviteError"
+      @close="isInviteOpen = false"
+      @confirm="submitInviteMember"
+    />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { onLoad, onShow, onHide, onUnload, onResize } from "@dcloudio/uni-app";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
 import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
 import ChatStreamBridge from "@/components/chat/ChatStreamBridge.vue";
 import GroupChatDrawer from "@/components/chat/GroupChatDrawer.vue";
 import GroupCandidateModal from "@/components/chat/GroupCandidateModal.vue";
+import GroupMemberInviteModal from "@/components/chat/GroupMemberInviteModal.vue";
 import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 import PromptPreviewModal from "@/components/chat/PromptPreviewModal.vue";
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import { compileGroupMemberPrompt } from "@/api/groupSessions";
-import type { GroupCandidateSummary, GroupPacing, GroupPromptPreview } from "@/types/groupSessions";
+import type { AddGroupMemberParams, GroupCandidateSummary, GroupPacing, GroupPromptPreview } from "@/types/groupSessions";
 import GenerationSettingsSheet from "@/components/chat/GenerationSettingsSheet.vue";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { getBaseUrl, USE_MOCK } from "@/api/config";
@@ -232,12 +264,14 @@ import GroupRoundList from "@/components/chat/GroupRoundList.vue";
 import { getAvatarUrl } from "@/api/characters";
 import { useGroupSessionDetail } from "@/composables/useGroupSessions";
 import {
+  areAllActiveGroupMembersMuted,
   buildGroupContinuationCopy,
   buildGroupHeaderAvatars,
   buildGroupStageMembers,
   buildGroupWaitingSubtitle,
   canEditGroupMemberState,
   canObserveGroupRound,
+  getActiveGroupMembers,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
   isGroupRoundRegenerating,
@@ -295,7 +329,7 @@ const state = useGroupSessionDetail(
   id => chatSettingsStore.requestGeneration(id, { ...chatSettingsStore.selection }),
   { appStreamBridge: useAppStreamBridge }
 );
-const { group, loading, deleting, pacingSaving, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
+const { group, loading, deleting, pacingSaving, sharedSettingSaving, memberMutating, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
   current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
   canSend, canRegenerate, canDiscard, canCancel, candidates, candidateRoundId, loadingCandidates, candidatesError,
   hasMoreCandidates, preview, loadingPreview, previewError, adoptedState, loadingAdoptedState, adoptedStateError,
@@ -352,7 +386,13 @@ const isPortraitOnly = ref(false);
 const isWideScreen = ref(uni.getSystemInfoSync().windowWidth >= 900);
 const drawerPersonaId = ref<number | null>(null);
 const memoryPersonaId = ref<number | null>(null);
-const drawerMember = computed(() => group.value?.members.find(member => member.persona_id === drawerPersonaId.value) || group.value?.members[0]);
+const activeMembers = computed(() => getActiveGroupMembers(group.value?.members || []));
+const allActiveMembersMuted = computed(() => areAllActiveGroupMembersMuted(group.value?.members || []));
+const drawerMember = computed(() =>
+  group.value?.members.find(member => member.persona_id === drawerPersonaId.value)
+  || activeMembers.value[0]
+  || group.value?.members[0]
+);
 const drawerMemberState = computed(() => {
   const member = drawerMember.value;
   if (!member) return null;
@@ -366,6 +406,12 @@ const openMemberMemories = (personaId?: number) => {
     showDetails.value = false;
   }
 };
+const memoryModalReadOnly = computed(() => {
+  if (USE_MOCK || operationBusy.value || deleting.value) return true;
+  if (!memoryPersonaId.value || !group.value) return true;
+  const target = group.value.members.find(member => member.persona_id === memoryPersonaId.value);
+  return !!target?.left_at;
+});
 
 const lastSpokenRound = computed(() => rounds.value.find(round => round.utterances.length > 0));
 const lastStreamedSavedSpeakerId = computed(() => {
@@ -382,7 +428,9 @@ const backgroundMember = computed(() => {
   const latest = lastSpokenRound.value;
   const lastSpeaker = latest?.utterances[latest.utterances.length - 1]?.speaker_persona_id;
   const preferredId = focusedPersona.value ?? activeSpeaker.value?.persona_id ?? lastStreamedSavedSpeakerId.value ?? lastSpeaker;
-  return group.value?.members.find(member => member.persona_id === preferredId) || group.value?.members[0];
+  return activeMembers.value.find(member => member.persona_id === preferredId)
+    || activeMembers.value[0]
+    || group.value?.members[0];
 });
 const backgroundPath = computed(() => {
   const member = backgroundMember.value;
@@ -490,11 +538,18 @@ const optimisticObserve = computed(() => (
     && submittedMode.value === "observe"
 ));
 const composerDisabled = computed(() => !!optimisticUserContent.value || optimisticObserve.value);
-const canObserve = computed(() => canObserveGroupRound({
-  canSend: canSend.value,
-  roundCount: rounds.value.length,
-  hasGreetings: hasGreetings.value,
-}));
+const canSendEffective = computed(() => canSend.value && !allActiveMembersMuted.value && !memberMutating.value);
+const canGenerateEffective = computed(() => canGenerate.value && !allActiveMembersMuted.value && !memberMutating.value);
+const canRegenerateEffective = computed(() => canRegenerate.value && !allActiveMembersMuted.value && !memberMutating.value);
+const canObserve = computed(() =>
+  !allActiveMembersMuted.value
+  && !memberMutating.value
+  && canObserveGroupRound({
+    canSend: canSend.value,
+    roundCount: rounds.value.length,
+    hasGreetings: hasGreetings.value,
+  })
+);
 const canEditMemberState = computed(() => canEditGroupMemberState({
   useMock: USE_MOCK,
   operationBusy: operationBusy.value,
@@ -502,6 +557,7 @@ const canEditMemberState = computed(() => canEditGroupMemberState({
   deleting: deleting.value,
   historyStale: historyStale.value,
   hasAdoptedStateView: !current.value?.latest?.candidate_id || !!adoptedState.value,
+  memberArchived: !!drawerMember.value?.left_at,
   current: current.value,
   rounds: rounds.value,
 }));
@@ -519,7 +575,7 @@ const changePacing = async (next: GroupPacing) => {
 const cyclePacing = () => {
   void changePacing(nextGroupPacing(currentPacing.value));
 };
-const waitingMembers = computed(() => (group.value?.members || []).slice(0, 3));
+const waitingMembers = computed(() => activeMembers.value.slice(0, 3));
 const roundViewContext = computed<GroupRoundViewContext>(() => ({
   current: current.value,
   chronologicalRounds: chronologicalRounds.value,
@@ -534,9 +590,9 @@ const roundViewContext = computed<GroupRoundViewContext>(() => ({
   deleting: !!deleting.value,
   loading: !!loading.value,
   locked: !!locked.value,
-  canGenerate: !!canGenerate.value,
+  canGenerate: !!canGenerateEffective.value,
   loadingCandidates: !!loadingCandidates.value,
-  canRegenerate: !!canRegenerate.value,
+  canRegenerate: !!canRegenerateEffective.value,
   canDiscard: !!canDiscard.value,
 }));
 const isRoundRegenerating = (round: GroupRoundItem) => isGroupRoundRegenerating(round, roundViewContext.value);
@@ -571,6 +627,76 @@ const stopGeneration = () => {
 const isRenameOpen = ref(false);
 const renameInput = ref("");
 const renaming = ref(false);
+const isInviteOpen = ref(false);
+const inviteError = ref("");
+
+const saveSharedSetting = async (nextSetting: string | null) => {
+  const ok = await state.updateSharedSetting(nextSetting);
+  if (ok) {
+    uni.showToast({ title: "共同设定已保存", icon: "success", duration: 1600 });
+  } else if (error.value) {
+    uni.showToast({ title: error.value, icon: "none" });
+  }
+  return ok;
+};
+
+const toggleMemberMute = async (personaId: number, isMuted: boolean) => {
+  const ok = await state.setMemberMuted(personaId, isMuted);
+  if (ok) {
+    uni.showToast({ title: isMuted ? "已设为暂离" : "已恢复发言", icon: "none", duration: 1600 });
+  } else if (error.value) {
+    uni.showToast({ title: error.value, icon: "none" });
+  }
+};
+
+const openInviteModal = () => {
+  if (!group.value || operationBusy.value || deleting.value || memberMutating.value) return;
+  inviteError.value = "";
+  showDetails.value = false;
+  isInviteOpen.value = true;
+};
+
+const submitInviteMember = async (params: AddGroupMemberParams) => {
+  inviteError.value = "";
+  const updated = await state.addMember(params);
+  if (updated) {
+    isInviteOpen.value = false;
+    const joined = updated.members[updated.members.length - 1];
+    if (joined) drawerPersonaId.value = joined.persona_id;
+    uni.showToast({ title: `${joined?.character.name || "新成员"} 已加入群聊`, icon: "success", duration: 1800 });
+  } else if (error.value) {
+    inviteError.value = error.value;
+    uni.showToast({ title: error.value, icon: "none" });
+  }
+};
+
+const confirmLeaveMember = async (personaId: number) => {
+  const target = group.value?.members.find(item => item.persona_id === personaId);
+  if (!target || memberMutating.value || operationBusy.value || deleting.value) return;
+  const confirmed = await confirmAction(
+    `请离 ${target.character.name}？`,
+    "其历史发言与记忆会完整保留，后续也可在抽屉恢复归队。"
+  );
+  if (!confirmed) return;
+  const updated = await state.leaveMember(personaId);
+  if (updated) {
+    if (focusedPersona.value === personaId) focusedPersona.value = null;
+    uni.showToast({ title: `${target.character.name} 已退场`, icon: "none", duration: 1800 });
+  } else if (error.value) {
+    uni.showToast({ title: error.value, icon: "none" });
+  }
+};
+
+const restoreMemberToGroup = async (personaId: number) => {
+  const target = group.value?.members.find(item => item.persona_id === personaId);
+  if (!target || memberMutating.value || operationBusy.value || deleting.value) return;
+  const updated = await state.restoreMember(personaId);
+  if (updated) {
+    uni.showToast({ title: `${target.character.name} 已归队`, icon: "success", duration: 1800 });
+  } else if (error.value) {
+    uni.showToast({ title: error.value, icon: "none" });
+  }
+};
 const openRenameModal = () => {
   if (!group.value || operationBusy.value || deleting.value) return;
   renameInput.value = group.value.title || "";
@@ -648,6 +774,7 @@ watch(() => group.value?.session_id, () => {
   pendingRoundTab.value = {};
   promptVersion++; promptPreview.value = null; promptLoading.value = false; promptError.value = "";
   pendingDiscardRestore.value = null; isRenameOpen.value = false; renameInput.value = ""; renaming.value = false;
+  isInviteOpen.value = false; inviteError.value = "";
   isModelSettingsOpen.value = false;
   if (group.value) chatSettingsStore.activateSession(group.value.session_id);
   showDetails.value = false;
@@ -660,7 +787,7 @@ watch(() => group.value?.session_id, () => {
   resetPinState();
 });
 const send = () => {
-  if (!canSend.value || !draft.value.trim()) return;
+  if (!canSendEffective.value || !draft.value.trim()) return;
   pinToBottom();
   void state.command('send');
 };
@@ -694,9 +821,9 @@ const resumeCandidate = async (candidate: GroupCandidateSummary) => {
     showCandidates.value = false;
   }
 };
-const memberNames = computed(() => group.value?.members.map(member => member.character.name).join(" · ") || "");
+const memberNames = computed(() => activeMembers.value.map(member => member.character.name).join(" · ") || "");
 const headerGroupAvatars = computed(() =>
-  buildGroupHeaderAvatars(group.value?.members || [], path => getAvatarUrl(path, "sm"))
+  buildGroupHeaderAvatars(activeMembers.value, path => getAvatarUrl(path, "sm"))
 );
 onLoad(options => state.setSessionId(Number(options?.sessionId)));
 onShow(() => {
@@ -704,7 +831,39 @@ onShow(() => {
   void chatSettingsStore.refreshModels();
   state.show();
 });
-const hide = () => { memoryPersonaId.value = null; promptVersion++; promptPreview.value = null; promptLoading.value = false; pageViewVersion++; isModelSettingsOpen.value = false; isFocused.value = false; showDetails.value = false; showCandidates.value = false; state.hide(); };
+const confirmState = reactive({
+  isOpen: false,
+  title: "",
+  content: "",
+  confirmText: "确定",
+  cancelText: "取消",
+  showCancel: true,
+  tone: "primary" as "primary" | "danger",
+});
+let pendingConfirmResolver: ((confirmed: boolean) => void) | null = null;
+const resolveConfirm = (confirmed: boolean) => {
+  const resolver = pendingConfirmResolver;
+  pendingConfirmResolver = null;
+  confirmState.isOpen = false;
+  if (resolver) resolver(confirmed);
+};
+const confirm = (options: { title: string; content?: string; confirmText?: string; tone?: "primary" | "danger" }) => {
+  resolveConfirm(false);
+  confirmState.title = options.title;
+  confirmState.content = options.content ?? "";
+  confirmState.confirmText = options.confirmText ?? "确定";
+  confirmState.cancelText = "取消";
+  confirmState.showCancel = true;
+  confirmState.tone = options.tone ?? "primary";
+  confirmState.isOpen = true;
+  return new Promise<boolean>((resolve) => {
+    pendingConfirmResolver = resolve;
+  });
+};
+const handleConfirm = () => resolveConfirm(true);
+const handleCancel = () => resolveConfirm(false);
+const resetConfirm = () => resolveConfirm(false);
+const hide = () => { memoryPersonaId.value = null; promptVersion++; promptPreview.value = null; promptLoading.value = false; pageViewVersion++; isModelSettingsOpen.value = false; isInviteOpen.value = false; isFocused.value = false; showDetails.value = false; showCandidates.value = false; resetConfirm(); state.hide(); };
 onHide(hide); onUnload(hide);
 const refreshRounds = () => state.loadRounds();
 const moreRounds = async () => {
@@ -715,18 +874,18 @@ const moreRounds = async () => {
   if (loaded && valid() && anchor !== undefined) maintainScrollPosition(`group-round-${anchor}`, valid);
 };
 const retryRounds = () => state.retryRounds();
-const confirmAction = (title: string, content: string) => new Promise<boolean>(resolve => uni.showModal({
-  title, content, success: result => resolve(result.confirm), fail: () => resolve(false),
-}));
-const confirmDiscard = () => confirmAction('撤回当前轮次？', '此轮将移出后续剧情，已确认的更早轮次不会撤销。');
-const confirmResume = () => confirmAction('继续未完成候选？', '会沿用原参数，从最后保存的进度继续。未保存成功的步骤可能再次调用模型并产生费用。');
+const confirmAction = (title: string, content: string) => confirm({ title, content });
+const confirmDiscard = () => confirmAction("撤回当前轮次？", "此轮将移出后续剧情，已确认的更早轮次不会撤销。");
+const confirmResume = () => confirmAction("继续未完成候选？", "会沿用原参数，从最后保存的进度继续。未保存成功的步骤可能再次调用模型并产生费用。");
 const retry = () => { if (needsSelection.value) backToList(); else void state.load(); };
 const remove = () => {
   deletingDraftTarget = group.value ? { id: group.value.session_id, server: getBaseUrl() } : null;
-  return state.remove(() => new Promise<boolean>(resolve => uni.showModal({
-    title: "删除整个群聊？", content: "全部成员与本群数据将被删除，来源单聊和角色卡会保留。此操作无法撤销。",
-    confirmText: "删除群聊", confirmColor: "#d9655d", success: result => resolve(result.confirm), fail: () => resolve(false),
-  })));
+  return state.remove(() => confirm({
+    title: "删除整个群聊？",
+    content: "全部成员与本群数据将被删除，来源单聊和角色卡会保留。此操作无法撤销。",
+    confirmText: "删除群聊",
+    tone: "danger",
+  }));
 };
 </script>
 

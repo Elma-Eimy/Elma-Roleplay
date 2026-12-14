@@ -14,6 +14,28 @@ import type {
   GroupUtterance,
 } from "../types/groupSessions";
 
+export const GROUP_MIN_MEMBERS = 2;
+export const GROUP_MAX_MEMBERS = 5;
+
+export function getActiveGroupMembers<T extends Pick<GroupSessionMember, "left_at">>(
+  members: ReadonlyArray<T>
+): T[] {
+  return members.filter((member) => !member.left_at);
+}
+
+export function getArchivedGroupMembers<T extends Pick<GroupSessionMember, "left_at">>(
+  members: ReadonlyArray<T>
+): T[] {
+  return members.filter((member) => !!member.left_at);
+}
+
+export function areAllActiveGroupMembersMuted(
+  members: ReadonlyArray<Pick<GroupSessionMember, "left_at" | "is_muted">>
+): boolean {
+  const active = getActiveGroupMembers(members);
+  return active.length > 0 && active.every((member) => !!member.is_muted);
+}
+
 export interface GroupPacingOption {
   value: GroupPacing;
   label: string;
@@ -59,6 +81,7 @@ export function canEditGroupMemberState(input: {
   deleting: boolean;
   historyStale: boolean;
   hasAdoptedStateView: boolean;
+  memberArchived?: boolean;
   current: GroupCurrentState | null;
   rounds: ReadonlyArray<GroupRound>;
 }): boolean {
@@ -69,6 +92,7 @@ export function canEditGroupMemberState(input: {
     || input.deleting
     || input.historyStale
     || !input.hasAdoptedStateView
+    || input.memberArchived
   ) {
     return false;
   }
@@ -157,10 +181,10 @@ export interface GroupHeaderAvatarItem {
 }
 
 export function buildGroupHeaderAvatars(
-  members: ReadonlyArray<Pick<GroupSessionMember, "character">>,
+  members: ReadonlyArray<Pick<GroupSessionMember, "character" | "left_at">>,
   resolveUrl: (avatarPath: string) => string
 ): GroupHeaderAvatarItem[] {
-  return members.slice(0, 3).map((member) => ({
+  return getActiveGroupMembers(members).slice(0, 3).map((member) => ({
     name: member.character?.name || "角",
     avatarUrl: member.character?.avatar_path ? resolveUrl(member.character.avatar_path) : "",
   }));
@@ -194,27 +218,28 @@ export interface BuildGroupStageMembersInput {
  * 主焦点优先级：手动锁定 > 当前正在发言 > 最近发言 > 首位成员。
  */
 export function buildGroupStageMembers(input: BuildGroupStageMembersInput): GroupStageMember[] {
-  if (!input.members.length) return [];
+  const activeMembers = getActiveGroupMembers(input.members);
+  if (!activeMembers.length) return [];
 
   const hasMember = (personaId: number | null | undefined): personaId is number =>
-    typeof personaId === "number" && input.members.some((member) => member.persona_id === personaId);
+    typeof personaId === "number" && activeMembers.some((member) => member.persona_id === personaId);
 
   const activeId =
     (hasMember(input.focusedPersonaId) && input.focusedPersonaId) ||
     (hasMember(input.activeSpeakerPersonaId) && input.activeSpeakerPersonaId) ||
     (hasMember(input.lastSpeakerPersonaId) && input.lastSpeakerPersonaId) ||
-    input.members[0].persona_id;
+    activeMembers[0].persona_id;
 
   let visibleMembers: ReadonlyArray<GroupSessionMember>;
-  if (input.members.length <= 3) {
-    visibleMembers = input.members;
+  if (activeMembers.length <= 3) {
+    visibleMembers = activeMembers;
   } else {
-    const firstThree = input.members.slice(0, 3);
+    const firstThree = activeMembers.slice(0, 3);
     if (firstThree.some((member) => member.persona_id === activeId)) {
       visibleMembers = firstThree;
     } else {
-      const activeMember = input.members.find((member) => member.persona_id === activeId);
-      visibleMembers = activeMember ? [...input.members.slice(0, 2), activeMember] : firstThree;
+      const activeMember = activeMembers.find((member) => member.persona_id === activeId);
+      visibleMembers = activeMember ? [...activeMembers.slice(0, 2), activeMember] : firstThree;
     }
   }
 
@@ -480,6 +505,9 @@ export function resolveGroupComposerFeedback(ctx: GroupComposerFeedbackContext):
     return speaker ? `${speaker.character.name} 正在接话…` : "正在等角色回复…";
   }
   if (ctx.historyStale) return "剧情已有更新，刷新后继续。";
+  if (!ctx.operationBusy && areAllActiveGroupMembersMuted(ctx.members)) {
+    return "当前所有在场成员均已暂离，请在群聊抽屉恢复至少一位成员后再继续。";
+  }
   if (!ctx.operationBusy && ctx.notice && !ctx.notice.startsWith("操作已完成")
     && !ctx.notice.startsWith("请求已接受")) {
     return ctx.notice;

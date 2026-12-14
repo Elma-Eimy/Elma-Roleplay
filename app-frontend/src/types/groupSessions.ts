@@ -27,6 +27,8 @@ export interface CreateGroupSessionParams {
 export interface GroupSessionMember {
   persona_id: number;
   slot: number;
+  is_muted?: boolean;
+  left_at?: string | null;
   greeting_content?: string | null;
   character: { id: number; name: string; avatar_path: string | null };
   state: {
@@ -231,6 +233,24 @@ export interface UpdateGroupPacingResponse {
   session_id: number;
   pacing: GroupPacing;
   updated_at: string;
+}
+
+export interface UpdateGroupSharedSettingResponse {
+  session_id: number;
+  shared_setting: string | null;
+  updated_at: string;
+}
+
+export interface UpdateGroupMemberMuteResponse {
+  session_id: number;
+  persona_id: number;
+  is_muted: boolean;
+  updated_at: string;
+}
+
+export interface AddGroupMemberParams {
+  character_id: number;
+  origin: GroupMemberOrigin;
 }
 
 export type GroupRoleStateUpdateParams = Omit<GroupObservedCommand, "client_request_id"> & {

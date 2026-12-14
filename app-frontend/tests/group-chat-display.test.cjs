@@ -411,3 +411,51 @@ test('liveUtterance and liveSpeakerEmotions dynamically drive activeSpeaker, bac
   assert.equal(stage.find(item => item.personaId === 2).mood, '开心');
   f.scope.stop();
 });
+
+test('archived members are excluded from header/stage while all-muted active members block send and show guidance', async () => {
+  const f = fixture();
+  const detailView = createLoader()('utils/groupDetailView.ts');
+  f.state.canGenerate.value = true;
+  f.state.canSend.value = true;
+  f.state.current.value = { group_revision: 1, latest: null, active_operation: null, capabilities: { can_send: true } };
+  f.state.group.value = {
+    session_id: 1,
+    members: [
+      { persona_id: 1, slot: 1, is_muted: true, left_at: null, character: { id: 11, name: '甲', avatar_path: 'a.png' }, state: {} },
+      { persona_id: 2, slot: 2, is_muted: true, left_at: null, character: { id: 12, name: '乙', avatar_path: 'b.png' }, state: {} },
+      { persona_id: 3, slot: 3, is_muted: false, left_at: '2026-12-09T10:00:00', character: { id: 13, name: '丙', avatar_path: 'c.png' }, state: {} },
+    ],
+  };
+  await vue.nextTick();
+
+  assert.equal(detailView.getActiveGroupMembers(f.state.group.value.members).length, 2);
+  assert.equal(detailView.getArchivedGroupMembers(f.state.group.value.members).length, 1);
+  assert.equal(detailView.areAllActiveGroupMembersMuted(f.state.group.value.members), true);
+  assert.equal(f.view.headerGroupAvatars.value.length, 2);
+  assert.equal(f.view.stageMembers.value.length, 2);
+  assert.equal(f.view.canSendEffective.value, false);
+  assert.equal(f.view.canObserve.value, false);
+  assert.equal(f.view.roundViewContext.value.canRegenerate, false);
+  assert.equal(f.view.roundViewContext.value.canGenerate, false);
+  assert.match(f.view.composerFeedback.value, /暂离/);
+
+  f.view.openMemberMemories(3);
+  assert.equal(f.view.memoryModalReadOnly.value, true);
+  f.view.openMemberMemories(1);
+  assert.equal(f.view.memoryModalReadOnly.value, false);
+
+  f.state.canRegenerate.value = true;
+  f.state.group.value = {
+    session_id: 1,
+    members: [
+      { persona_id: 1, slot: 1, is_muted: false, left_at: null, character: { id: 11, name: '甲', avatar_path: 'a.png' }, state: {} },
+      ...f.state.group.value.members.slice(1),
+    ],
+  };
+  await vue.nextTick();
+  assert.equal(f.view.canSendEffective.value, true);
+  assert.equal(f.view.roundViewContext.value.canRegenerate, true);
+  assert.equal(f.view.roundViewContext.value.canGenerate, true);
+  assert.equal(f.view.composerFeedback.value, '');
+  f.scope.stop();
+});

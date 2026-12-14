@@ -13,6 +13,7 @@ import type {
   SendGroupRoundParams, RegenerateGroupRoundParams, GroupRoundCommand, GroupCandidateCommand,
   GroupAcceptedOperation, GetGroupRequestResponse, GetGroupCandidatesResponse, GetGroupCandidateResponse,
   GroupPortraitsResponse, GroupPortraitChange, UpdateGroupTitleResponse, GroupPacing, UpdateGroupPacingResponse,
+  UpdateGroupSharedSettingResponse, UpdateGroupMemberMuteResponse, AddGroupMemberParams,
   GroupRoleStateUpdateParams, GroupRoleStateUpdateResponse, DeleteGroupMemoryResponse,
 } from "../types/groupSessions";
 
@@ -52,6 +53,54 @@ export async function updateGroupSessionPacing(sessionId: number, pacing: GroupP
   return request<UpdateGroupPacingResponse>(`/group-sessions/${sessionId}/pacing`, {
     method: "PUT",
     body: JSON.stringify({ pacing }),
+  });
+}
+
+export async function updateGroupSharedSetting(
+  sessionId: number,
+  sharedSetting: string | null
+): Promise<UpdateGroupSharedSettingResponse> {
+  if (USE_MOCK) return mock.updateGroupSharedSetting(sessionId, sharedSetting);
+  return request<UpdateGroupSharedSettingResponse>(`/group-sessions/${sessionId}/shared-setting`, {
+    method: "PUT",
+    body: JSON.stringify({ shared_setting: sharedSetting }),
+  });
+}
+
+export async function updateGroupMemberMute(
+  sessionId: number,
+  personaId: number,
+  isMuted: boolean
+): Promise<UpdateGroupMemberMuteResponse> {
+  if (USE_MOCK) return mock.updateGroupMemberMute(sessionId, personaId, isMuted);
+  return request<UpdateGroupMemberMuteResponse>(`/group-sessions/${sessionId}/members/${personaId}/mute`, {
+    method: "PUT",
+    body: JSON.stringify({ is_muted: isMuted }),
+  });
+}
+
+export async function addGroupMember(
+  sessionId: number,
+  params: AddGroupMemberParams
+): Promise<GroupSessionDetail> {
+  if (USE_MOCK) return mock.addGroupMember(sessionId, params);
+  return request<GroupSessionDetail>(`/group-sessions/${sessionId}/members`, {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+}
+
+export async function leaveGroupMember(sessionId: number, personaId: number): Promise<GroupSessionDetail> {
+  if (USE_MOCK) return mock.leaveGroupMember(sessionId, personaId);
+  return request<GroupSessionDetail>(`/group-sessions/${sessionId}/members/${personaId}/leave`, {
+    method: "POST",
+  });
+}
+
+export async function restoreGroupMember(sessionId: number, personaId: number): Promise<GroupSessionDetail> {
+  if (USE_MOCK) return mock.restoreGroupMember(sessionId, personaId);
+  return request<GroupSessionDetail>(`/group-sessions/${sessionId}/members/${personaId}/restore`, {
+    method: "POST",
   });
 }
 

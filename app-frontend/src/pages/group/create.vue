@@ -15,8 +15,8 @@
         </view>
 
         <view class="group-card">
-          <view class="group-row"><text class="group-heading">选择角色</text><text class="group-caption">已选 {{ members.length }}/3</text></view>
-          <text class="group-copy">选择 2–3 名角色，同一张角色卡不能重复加入。</text>
+          <view class="group-row"><text class="group-heading">选择角色</text><text class="group-caption">已选 {{ members.length }}/5</text></view>
+          <text class="group-copy">选择 2–5 名角色，同一张角色卡不能重复加入。</text>
           <view v-if="characters.length > 0" class="character-search-box">
             <input
               v-model="searchQuery"
@@ -117,7 +117,7 @@
             <view v-if="member.sourceError || member.hasMoreSources" class="group-action" role="button" :aria-disabled="locked || member.loadingSources" @tap="state.loadSources(member, member.sources.length > 0)">{{ member.sourceError ? '重新读取来源' : '加载更多来源故事' }}</view>
           </template>
         </view>
-        <view class="group-notice"><text class="group-copy">{{ supportsSnapshots ? '成员与共同设定在创建后固定。创建后可进入故事，输入你的第一句台词或行动。' : '离线模式仅支持原卡起步与查看，不支持导入单聊快照或生成角色互动。' }}</text></view>
+        <view class="group-notice"><text class="group-copy">{{ supportsSnapshots ? '创建后可进入故事，输入你的第一句台词或行动；共同设定与成员阵容后续仍可在群聊抽屉调整。' : '离线模式仅支持原卡起步与查看，不支持导入单聊快照或生成角色互动。' }}</text></view>
         <text v-if="error" class="group-error" role="alert">{{ error }}</text>
         <text v-else-if="validation" class="group-copy">{{ validation }}</text>
         <AppPrimaryButton label="创建群聊" loading-text="正在创建" :block="true" :loading="submitting" :disabled="locked || !!validation" @tap="state.submit" />

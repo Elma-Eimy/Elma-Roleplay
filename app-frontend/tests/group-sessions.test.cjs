@@ -188,7 +188,7 @@ test("unsupported snapshot and invalid Mock creation never persist partial resul
   await assert.rejects(f.api.createGroupSession(duplicate), /重复/);
   const tooFew = cards();
   tooFew.members.pop();
-  await assert.rejects(f.api.createGroupSession(tooFew), /2–3/);
+  await assert.rejects(f.api.createGroupSession(tooFew), /2–5/);
   assert.equal(f.writes, 0);
 });
 
@@ -343,4 +343,78 @@ test("canEditGroupMemberState allows pre-round and latest unconfirmed awaiting c
     }),
     false
   );
+  assert.equal(canEditGroupMemberState({ ...base, memberArchived: true }), false);
+});
+
+test("group shared setting, mute, dynamic add/leave/restore and 2-5 capacity work in API and Mock", async () => {
+  const requests = [];
+  const f = fixture({
+    mock: false,
+    request: async (path, options) => {
+      requests.push({ path, options });
+      return { ok: true };
+    },
+  });
+  await f.api.updateGroupSharedSetting(11, " 新共同设定 ");
+  await f.api.updateGroupMemberMute(11, 22, true);
+  await f.api.addGroupMember(11, { character_id: 3, origin: { mode: "card" } });
+  await f.api.leaveGroupMember(11, 22);
+  await f.api.restoreGroupMember(11, 22);
+
+  assert.equal(requests[0].path, "/group-sessions/11/shared-setting");
+  assert.equal(requests[0].options.method, "PUT");
+  assert.deepEqual(JSON.parse(requests[0].options.body), { shared_setting: " 新共同设定 " });
+  assert.equal(requests[1].path, "/group-sessions/11/members/22/mute");
+  assert.equal(requests[1].options.method, "PUT");
+  assert.deepEqual(JSON.parse(requests[1].options.body), { is_muted: true });
+  assert.equal(requests[2].path, "/group-sessions/11/members");
+  assert.equal(requests[2].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[2].options.body), { character_id: 3, origin: { mode: "card" } });
+  assert.equal(requests[3].path, "/group-sessions/11/members/22/leave");
+  assert.equal(requests[3].options.method, "POST");
+  assert.equal(requests[4].path, "/group-sessions/11/members/22/restore");
+  assert.equal(requests[4].options.method, "POST");
+
+  const mock = fixture({ mock: true });
+  for (const id of [4, 5, 6]) {
+    mock.db.characters.push({ id, name: `char${id}`, description: `desc${id}`, first_mes: `hi ${id}` });
+  }
+  const five = await mock.api.createGroupSession({
+    title: "五人组",
+    user_nickname: "旅人",
+    members: [1, 2, 3, 4, 5].map(id => ({ character_id: id, origin: { mode: "card" } })),
+  });
+  assert.equal(five.members.length, 5);
+  await assert.rejects(
+    mock.api.createGroupSession({
+      title: "六人组",
+      user_nickname: "旅人",
+      members: [1, 2, 3, 4, 5, 6].map(id => ({ character_id: id, origin: { mode: "card" } })),
+    }),
+    /2–5/
+  );
+
+  const two = await mock.api.createGroupSession(cards());
+  const settingUpdated = await mock.api.updateGroupSharedSetting(two.session_id, "  深夜酒馆  ");
+  assert.equal(settingUpdated.shared_setting, "深夜酒馆");
+  assert.equal((await mock.api.getGroupSession(two.session_id)).shared_setting, "深夜酒馆");
+
+  const p1 = two.members[0].persona_id;
+  const muted = await mock.api.updateGroupMemberMute(two.session_id, p1, true);
+  assert.equal(muted.is_muted, true);
+  await assert.rejects(mock.api.leaveGroupMember(two.session_id, p1), /至少需要保留 2/);
+  await assert.rejects(
+    mock.api.addGroupMember(two.session_id, { character_id: 3, origin: { mode: "single_snapshot", session_id: 10 } }),
+    /离线模式暂不支持/
+  );
+
+  const afterJoin = await mock.api.addGroupMember(two.session_id, { character_id: 3, origin: { mode: "card" } });
+  assert.equal(afterJoin.members.length, 3);
+  const p3 = afterJoin.members[2].persona_id;
+  const afterLeave = await mock.api.leaveGroupMember(two.session_id, p3);
+  assert.ok(afterLeave.members.find(m => m.persona_id === p3).left_at);
+  await assert.rejects(mock.api.updateGroupMemberMute(two.session_id, p3, true), /已退场/);
+  await assert.rejects(mock.api.addGroupMember(two.session_id, { character_id: 3, origin: { mode: "card" } }), /恢复归队/);
+  const afterRestore = await mock.api.restoreGroupMember(two.session_id, p3);
+  assert.equal(afterRestore.members.find(m => m.persona_id === p3).left_at, null);
 });

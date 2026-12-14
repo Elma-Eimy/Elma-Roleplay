@@ -252,7 +252,8 @@ test("validation retains the draft, caps members and requires an explicit snapsh
   await f.state.submit(); assert.equal(f.calls.length, 0);
   fill(f); await flush();
   f.state.toggleCharacter(character(3)); f.state.toggleCharacter(character(4));
-  assert.equal(f.state.members.value.length, 3);
+  f.state.toggleCharacter(character(5)); f.state.toggleCharacter(character(6));
+  assert.equal(f.state.members.value.length, 5);
   const member = f.state.members.value[0];
   f.state.setMode(member, "single_snapshot"); await flush();
   assert.match(f.state.validation.value, /来源单聊/);
@@ -611,5 +612,105 @@ test("useGroupSessionDetail updateMemberRoleState updates pre-round base state a
   assert.equal(sent[1].body.observed_candidate_revision, 3);
   assert.ok(roundsLoads > beforeRoundsLoads);
   assert.ok(candidateLoads > beforeCandidateLoads);
+  f.scope.stop();
+});
+
+test("useGroupSessionDetail releases memberMutating before refreshing rounds/portraits/state after add/leave/restore", async () => {
+  let groupRevision = 1;
+  let members = [
+    { persona_id: 101, slot: 1, is_muted: false, left_at: null, character: { id: 1, name: "甲", avatar_path: "" }, state: { role_state: {} } },
+    { persona_id: 102, slot: 2, is_muted: false, left_at: null, character: { id: 2, name: "乙", avatar_path: "" }, state: { role_state: {} } },
+  ];
+  let roundsLoads = 0;
+  let portraitLoads = 0;
+  let candidateLoads = 0;
+  const f = fixture("detail", {
+    getGroupSession: async id => ({
+      kind: "group",
+      session_id: id,
+      title: "test",
+      user_nickname: "旅人",
+      shared_setting: null,
+      group_revision: groupRevision,
+      members,
+    }),
+    getGroupRounds: async () => {
+      roundsLoads++;
+      return {
+        rounds: [{ round_id: 5, round_index: 1, candidate_id: 9, status: "awaiting_confirmation", confirmed: false, user_content: "hi", utterances: [] }],
+        total: 1,
+        limit: 20,
+        offset: 0,
+        has_more: false,
+        current: {
+          group_revision: groupRevision,
+          latest: { round_id: 5, candidate_id: 9, candidate_revision: 1, confirmed: false },
+          capabilities: { can_send: true, can_regenerate: true, can_select: false, can_discard: true },
+        },
+      };
+    },
+    getGroupPortraits: async id => {
+      portraitLoads++;
+      return {
+        session_id: id,
+        current: {
+          group_revision: groupRevision,
+          latest: { round_id: 5, candidate_id: 9, candidate_revision: 1, confirmed: false },
+          capabilities: { can_send: true, can_regenerate: true, can_select: false, can_discard: true },
+        },
+        can_update: true,
+        members: members.map(m => ({ persona_id: m.persona_id, portrait_id: null, image_path: "" })),
+      };
+    },
+    getGroupCandidate: async (id, roundId, candidateId) => {
+      candidateLoads++;
+      return {
+        can_generate: true,
+        round: { round_id: roundId, selected_candidate_id: candidateId },
+        candidate: { candidate_id: candidateId, revision: 1, status: "awaiting_confirmation" },
+        current: {
+          group_revision: groupRevision,
+          latest: { round_id: roundId, candidate_id: candidateId, candidate_revision: 1, confirmed: false },
+          capabilities: { can_send: true, can_regenerate: true, can_select: false, can_discard: true },
+        },
+        utterances: [],
+        state_preview: { candidate_id: candidateId, members: members.map(m => ({ persona_id: m.persona_id, affection_score: 0, current_mood: null, role_state: {} })) },
+      };
+    },
+    addGroupMember: async (id, params) => {
+      groupRevision += 1;
+      members = [
+        ...members,
+        { persona_id: 103, slot: 3, is_muted: false, left_at: null, character: { id: params.character_id, name: "丙", avatar_path: "" }, state: { role_state: {} } },
+      ];
+      return { kind: "group", session_id: id, title: "test", user_nickname: "旅人", shared_setting: null, group_revision: groupRevision, members };
+    },
+    leaveGroupMember: async (id, pid) => {
+      groupRevision += 1;
+      members = members.map(m => m.persona_id === pid ? { ...m, left_at: "2026-12-09T12:00:00" } : m);
+      return { kind: "group", session_id: id, title: "test", user_nickname: "旅人", shared_setting: null, group_revision: groupRevision, members };
+    },
+  });
+
+  f.state.setSessionId(7);
+  f.state.show();
+  await flush();
+  assert.equal(f.state.current.value.group_revision, 1);
+
+  const beforeRounds = roundsLoads;
+  const beforePortraits = portraitLoads;
+  const beforeCandidates = candidateLoads;
+
+  const added = await f.state.addMember({ character_id: 3, origin: { mode: "card" } });
+  assert.equal(added.members.length, 3);
+  assert.equal(f.state.memberMutating.value, false);
+  assert.equal(f.state.current.value.group_revision, 2);
+  assert.ok(roundsLoads > beforeRounds);
+  assert.ok(portraitLoads > beforePortraits);
+  assert.ok(candidateLoads > beforeCandidates);
+
+  await f.state.leaveMember(103);
+  assert.equal(f.state.current.value.group_revision, 3);
+  assert.equal(f.state.memberMutating.value, false);
   f.scope.stop();
 });

@@ -4,11 +4,12 @@ import { getCharacters, getCharacter } from "@/api/characters";
 import { greetingOptions, getCardGreetings } from "@/utils/characterCard";
 import type { GreetingOption } from "@/utils/characterCard";
 import { getSessions } from "@/api/sessions";
-import { createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions,
-  updateGroupMemberRoleState, updateGroupSessionPacing, updateGroupSessionTitle } from "@/api/groupSessions";
+import { addGroupMember, createGroupSession, deleteGroupSession, getGroupSession, getGroupSessions,
+  leaveGroupMember, restoreGroupMember, updateGroupMemberMute, updateGroupMemberRoleState,
+  updateGroupSessionPacing, updateGroupSessionTitle, updateGroupSharedSetting } from "@/api/groupSessions";
 import { onServerChange } from "@/utils/connectionEvents";
-import type { CreateGroupSessionParams, GroupCharacterOption, GroupPacing, GroupRoleStateUpdateParams,
-  GroupSessionDetail, GroupGenerationOptions } from "@/types/groupSessions";
+import type { AddGroupMemberParams, CreateGroupSessionParams, GroupCharacterOption, GroupPacing,
+  GroupRoleStateUpdateParams, GroupSessionDetail, GroupGenerationOptions } from "@/types/groupSessions";
 import type { RoleState, RoleStatePatch } from "@/types/roleState";
 import { useGroupRoundFlow } from "@/composables/useGroupRoundFlow";
 import { useGroupPortraits } from "@/composables/useGroupPortraits";
@@ -155,7 +156,7 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
     if (!title.value.trim() || title.value.trim().length > 50) return "请填写 1–50 字的群聊标题。";
     if (!nickname.value.trim() || nickname.value.trim().length > 50) return "请填写 1–50 字的用户昵称。";
     if (sharedSetting.value.length > 20000) return "共同设定最多 20000 字。";
-    if (members.value.length < 2 || members.value.length > 3) return "请选择 2–3 名角色。";
+    if (members.value.length < 2 || members.value.length > 5) return "请选择 2–5 名角色。";
     if (members.value.some(member => member.mode === "single_snapshot" && !member.sourceSessionId)) return "请为导入成员选择来源单聊。";
     if (members.value.some(member => member.mode === "card" && !member.greetingLoaded)) return "请先完成原卡开场读取，可在失败后重试。";
     if (members.value.some(member => member.mode === "card" && member.greetingContent.length > 20000)) return "每名成员的开场最多 20000 字。";
@@ -182,13 +183,13 @@ export function useGroupSessionCreate(onCreated: (group: GroupSessionDetail) => 
     if (locked.value) return;
     const index = members.value.findIndex(member => member.character.id === character.id);
     if (index >= 0) members.value.splice(index, 1);
-    else if (members.value.length < 3) {
+    else if (members.value.length < 5) {
       members.value.push({ character, mode: "card", sourceSessionId: null,
         sources: [], sourceOffset: 0, hasMoreSources: false, loadingSources: false, pendingSourcePage: null, sourceError: "", sourceVersion: 0,
         greetings: [], greetingIndex: 0, greetingContent: "", greetingLoaded: false, greetingError: "", loadingGreeting: false, greetingVersion: 0 });
       void loadGreetings(members.value[members.value.length - 1]);
     }
-    else error.value = "最多选择 3 名角色，请先移除一名成员。";
+    else error.value = "最多选择 5 名角色，请先移除一名成员。";
   }
   async function loadGreetings(member: DraftMember) {
     if (!scope.active() || locked.value || member.mode !== "card" || member.loadingGreeting || !members.value.includes(member)) return;
@@ -293,6 +294,8 @@ export function useGroupSessionDetail(
   const loading = ref(false);
   const deleting = ref(false);
   const pacingSaving = ref(false);
+  const sharedSettingSaving = ref(false);
+  const memberMutating = ref(false);
   const error = ref("");
   const serverChanged = ref(false);
   const invalidId = ref(false);
@@ -301,6 +304,7 @@ export function useGroupSessionDetail(
   let readVersion = 0;
   const scope = usePageScope(reason => {
     readVersion++; loading.value = false; deleting.value = false; pacingSaving.value = false;
+    sharedSettingSaving.value = false; memberMutating.value = false;
     flow.pause();
     portraits.pausePortraits();
     if (reason === "server" || reason === "dispose") {
@@ -312,13 +316,14 @@ export function useGroupSessionDetail(
   });
   const flow = useGroupRoundFlow({ id: () => sessionId, active: scope.active, capture: scope.capture, generation,
     appStreamBridge: options?.appStreamBridge,
-    blocked: () => loading.value || deleting.value || !group.value || portraits.portraitWriting.value });
+    blocked: () => loading.value || deleting.value || memberMutating.value || !group.value || portraits.portraitWriting.value });
   const portraits = useGroupPortraits({ id: () => sessionId, active: scope.active, capture: scope.capture,
     current: () => flow.current.value, members: () => group.value?.members || [],
-    blocked: () => loading.value || deleting.value || flow.operationBusy.value || flow.loadingRounds.value || flow.historyStale.value,
+    blocked: () => loading.value || deleting.value || memberMutating.value || flow.operationBusy.value || flow.loadingRounds.value || flow.historyStale.value,
     invalidate: flow.pause, refresh: () => flow.loadRounds() });
   function setSessionId(id: number) {
     scope.invalidate(); loading.value = false; deleting.value = false; pacingSaving.value = false;
+    sharedSettingSaving.value = false; memberMutating.value = false;
     readVersion++; group.value = null; error.value = ""; serverChanged.value = false;
     flow.reset();
     portraits.pausePortraits();
@@ -431,7 +436,97 @@ export function useGroupSessionDetail(
     }
     return updated.state;
   }
-  return { group, loading, deleting, pacingSaving, error, serverChanged, needsSelection, setSessionId, load, rename, updatePacing, updateMemberRoleState, remove,
+  async function updateSharedSetting(nextSetting: string | null): Promise<boolean> {
+    if (!scope.active() || !group.value || flow.operationBusy.value || deleting.value || sharedSettingSaving.value || memberMutating.value) {
+      return false;
+    }
+    const normalized = nextSetting != null ? (nextSetting.trim() || null) : null;
+    if ((group.value.shared_setting ?? null) === normalized) return true;
+    const current = scope.capture();
+    const id = group.value.session_id;
+    sharedSettingSaving.value = true;
+    error.value = "";
+    try {
+      const updated = await updateGroupSharedSetting(id, normalized);
+      if (current() && sessionId === id && group.value) {
+        group.value = {
+          ...group.value,
+          shared_setting: updated.shared_setting,
+          updated_at: updated.updated_at,
+        };
+        return true;
+      }
+    } catch (cause) {
+      if (current() && sessionId === id) error.value = message(cause);
+    } finally {
+      if (current() && sessionId === id) sharedSettingSaving.value = false;
+    }
+    return false;
+  }
+  async function setMemberMuted(personaId: number, isMuted: boolean): Promise<boolean> {
+    if (!scope.active() || !group.value || flow.operationBusy.value || deleting.value || memberMutating.value) {
+      return false;
+    }
+    const current = scope.capture();
+    const id = group.value.session_id;
+    memberMutating.value = true;
+    error.value = "";
+    try {
+      const updated = await updateGroupMemberMute(id, personaId, isMuted);
+      if (current() && sessionId === id && group.value) {
+        group.value = {
+          ...group.value,
+          updated_at: updated.updated_at,
+          members: group.value.members.map(member =>
+            member.persona_id === personaId ? { ...member, is_muted: updated.is_muted } : member
+          ),
+        };
+        return true;
+      }
+    } catch (cause) {
+      if (current() && sessionId === id) error.value = message(cause);
+    } finally {
+      if (current() && sessionId === id) memberMutating.value = false;
+    }
+    return false;
+  }
+  async function _applyMemberStructureMutation(run: (id: number) => Promise<GroupSessionDetail>): Promise<GroupSessionDetail | null> {
+    if (!scope.active() || !group.value || flow.operationBusy.value || deleting.value || memberMutating.value) {
+      return null;
+    }
+    const current = scope.capture();
+    const id = group.value.session_id;
+    memberMutating.value = true;
+    error.value = "";
+    try {
+      const updated = await run(id);
+      if (!current() || sessionId !== id) return null;
+      group.value = updated;
+      memberMutating.value = false;
+      await flow.loadRounds(false, true);
+      if (current() && sessionId === id) {
+        await portraits.loadPortraits();
+        if (current() && sessionId === id) {
+          await flow.loadAdoptedState();
+        }
+      }
+      return updated;
+    } catch (cause) {
+      if (current() && sessionId === id) error.value = message(cause);
+      return null;
+    } finally {
+      if (current() && sessionId === id) memberMutating.value = false;
+    }
+  }
+  const addMember = (params: AddGroupMemberParams) =>
+    _applyMemberStructureMutation(id => addGroupMember(id, params));
+  const leaveMember = (personaId: number) =>
+    _applyMemberStructureMutation(id => leaveGroupMember(id, personaId));
+  const restoreMember = (personaId: number) =>
+    _applyMemberStructureMutation(id => restoreGroupMember(id, personaId));
+  return { group, loading, deleting, pacingSaving, sharedSettingSaving, memberMutating, error, serverChanged, needsSelection,
+    setSessionId, load, rename, updatePacing, updateSharedSetting, setMemberMuted, addMember, leaveMember, restoreMember,
+    updateMemberRoleState, remove,
     ...flow, ...portraits,
     show() { if (scope.activate()) void load(); }, hide: scope.deactivate };
 }
