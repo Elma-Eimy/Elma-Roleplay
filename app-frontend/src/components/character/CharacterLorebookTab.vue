@@ -155,11 +155,24 @@
         </view>
       </view>
     </view>
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import type { CharacterDetail } from "@/api/characters";
 import { getLorebooks, getLorebook, bindLorebook, unbindLorebook } from "@/api/lorebooks";
 import type { LorebookSummary, LorebookDetail } from "@/api/lorebooks";
@@ -185,6 +198,8 @@ const emit = defineEmits<{
   (e: "refresh", id: number): void;
   (e: "entries-count", count: number): void;
 }>();
+
+const { confirmState, confirm, handleConfirm, handleCancel } = useConfirmDialog();
 
 const boundLorebooksDetails = ref<LorebookDetail[]>([]);
 const isBindSelectorOpen = ref(false);
@@ -304,25 +319,24 @@ const handleBind = async (lorebookId: number) => {
 const handleUnbind = async (lorebookId: number) => {
   const charId = props.characterId;
   if (charId === null) return;
-  uni.showModal({
+  const confirmed = await confirm({
     title: "解除关联",
     content: "确定要解除此世界书的关联绑定吗？",
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          uni.showLoading({ title: "正在解除关联..." });
-          await unbindLorebook(charId, lorebookId);
-          uni.showToast({ title: "解绑成功", icon: "success" });
-          emit("refresh", charId);
-        } catch (err) {
-          console.error("Failed to unbind lorebook", err);
-          uni.showToast({ title: "解绑失败", icon: "none" });
-        } finally {
-          uni.hideLoading();
-        }
-      }
-    }
+    confirmText: "解除关联",
+    tone: "danger",
   });
+  if (!confirmed || props.characterId !== charId) return;
+  try {
+    uni.showLoading({ title: "正在解除关联..." });
+    await unbindLorebook(charId, lorebookId);
+    uni.showToast({ title: "解绑成功", icon: "success" });
+    emit("refresh", charId);
+  } catch (err) {
+    console.error("Failed to unbind lorebook", err);
+    uni.showToast({ title: "解绑失败", icon: "none" });
+  } finally {
+    uni.hideLoading();
+  }
 };
 
 </script>

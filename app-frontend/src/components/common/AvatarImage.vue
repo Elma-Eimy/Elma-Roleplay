@@ -1,6 +1,6 @@
 <template>
   <view class="avatar-image-frame">
-    <view class="avatar-image-stage">
+    <view class="avatar-image-stage" :class="{ 'is-portrait-focal': focal === 'portrait' }">
       <view v-if="shouldShowSkeleton" class="avatar-image-skeleton"></view>
       <image
         v-if="shouldShowPlaceholder"
@@ -55,6 +55,7 @@ const props = withDefaults(defineProps<{
   fallbackSrc?: string;
   placeholderSrc?: string;
   mode?: ImageMode;
+  focal?: "center" | "portrait";
   lazyLoad?: boolean;
   fadeShow?: boolean;
   showSkeleton?: boolean;
@@ -63,6 +64,7 @@ const props = withDefaults(defineProps<{
   fallbackSrc: "",
   placeholderSrc: "",
   mode: "aspectFill",
+  focal: "center",
   lazyLoad: true,
   fadeShow: true,
   showSkeleton: true,
@@ -178,6 +180,19 @@ const onError = () => {
 .avatar-image-main.is-loaded {
   opacity: 1;
 }
+
+.avatar-image-stage.is-portrait-focal .avatar-image-placeholder,
+.avatar-image-stage.is-portrait-focal .avatar-image-main {
+  object-position: center 20%;
+}
+
+/* #ifdef H5 */
+.avatar-image-stage.is-portrait-focal :deep(img),
+.avatar-image-stage.is-portrait-focal :deep(div) {
+  object-position: center 20%;
+  background-position: center 20% !important;
+}
+/* #endif */
 
 @keyframes avatar-skeleton-shimmer {
   from {

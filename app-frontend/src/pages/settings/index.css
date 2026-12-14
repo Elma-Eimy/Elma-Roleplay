@@ -240,9 +240,9 @@
   justify-content: space-between;
   gap: 16rpx;
   border-radius: 999rpx;
-  background-color: #21322c;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18rpx 44rpx rgba(18, 30, 25, 0.24);
+  background-color: var(--app-dirty-bar-bg, #21322c);
+  border: 1px solid var(--app-dirty-bar-border, rgba(255, 255, 255, 0.12));
+  box-shadow: var(--app-shadow-raised, 0 18rpx 44rpx rgba(18, 30, 25, 0.24));
 }
 
 .dirty-bar-copy {
@@ -256,12 +256,12 @@
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background-color: #eab363;
+  background-color: var(--app-color-warning, #eab363);
   flex-shrink: 0;
 }
 
 .dirty-bar-text {
-  color: #f3f7f4;
+  color: var(--app-dirty-bar-text, #f3f7f4);
   font-size: 24rpx;
   font-weight: 600;
 }
@@ -287,12 +287,13 @@
 
 .dirty-btn.discard {
   background-color: rgba(255, 255, 255, 0.1);
-  color: #d5e0da;
+  color: var(--app-dirty-bar-text, #d5e0da);
+  opacity: 0.86;
 }
 
 .dirty-btn.save {
-  background-color: #70ae9b;
-  color: #16231e;
+  background-color: var(--app-dirty-bar-accent, #70ae9b);
+  color: var(--app-dirty-bar-accent-text, #16231e);
 }
 
 .dirty-btn.save.is-busy {
@@ -305,7 +306,7 @@
 .sidebar-item:focus-visible,
 .dirty-btn:focus-visible,
 .error-secondary-btn:focus-visible {
-  outline: 4rpx solid rgba(66, 122, 106, 0.28);
+  outline: 4rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.28));
   outline-offset: 2rpx;
 }
 

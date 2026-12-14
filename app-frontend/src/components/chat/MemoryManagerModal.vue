@@ -98,6 +98,15 @@
         @submit="addMemory"
       />
       </template>
+      <AppConfirmModal
+        :is-open="pendingDeleteTarget !== null"
+        title="确认删除"
+        content="确定要永久删除这条记忆吗？AI 在检索时将不再持有该认知。"
+        confirm-text="删除记忆"
+        tone="danger"
+        @confirm="confirmPendingDelete"
+        @cancel="pendingDeleteTarget = null"
+      />
     </view>
   </view>
 </template>
@@ -109,6 +118,7 @@ import MemoryProcessingPanel from "./MemoryProcessingPanel.vue";
 import MemoryConsolidationPanel from "./MemoryConsolidationPanel.vue";
 import MemoryItemCard from "./MemoryItemCard.vue";
 import MemoryAddComposer from "./MemoryAddComposer.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import {
   getSessionMemories,
   createSessionMemory,
@@ -158,6 +168,7 @@ const facets = ref<MemoryStats>({
 const editingId = ref<number | null>(null);
 const editingContent = ref("");
 const isMutating = ref(false);
+const pendingDeleteTarget = ref<{ id: number; sessionId: number; personaId: number | undefined } | null>(null);
 
 // New memory creation states
 const newMemoryContent = ref("");
@@ -246,6 +257,7 @@ watch(
   [() => props.isOpen, () => props.sessionId, () => props.groupPersonaId],
   async ([newOpen, newSessionId]) => {
     loadRequestId++;
+    pendingDeleteTarget.value = null;
     showConsolidation.value = false;
     editingId.value = null;
     editingContent.value = "";
@@ -400,51 +412,73 @@ const saveInlineEdit = async (id: number) => {
   }
 };
 
+const executeDeleteMemory = async (id: number, targetSessionId: number, targetPersonaId: number | undefined) => {
+  if (
+    isMutating.value
+    || props.readOnly
+    || props.sessionId !== targetSessionId
+    || props.groupPersonaId !== targetPersonaId
+    || !canMutateGroupItem(id)
+  ) {
+    return;
+  }
+  isMutating.value = true;
+  try {
+    uni.showLoading({ title: "正在删除..." });
+    if (targetPersonaId) {
+      await deleteGroupMemberMemory(targetSessionId, targetPersonaId, id);
+    } else {
+      await deleteSessionMemory(targetSessionId, id);
+    }
+    if (props.sessionId === targetSessionId && props.groupPersonaId === targetPersonaId) {
+      await loadMemories();
+    }
+    uni.hideLoading();
+    uni.showToast({ title: "删除成功", icon: "success" });
+  } catch (e) {
+    uni.hideLoading();
+    console.error("Failed to delete memory", e);
+    const raw = e instanceof Error ? e.message : "";
+    const detail = raw.match(/"detail"\s*:\s*"([^"]+)"/)?.[1];
+    uni.showToast({ title: detail || "删除失败", icon: "none" });
+  } finally {
+    isMutating.value = false;
+  }
+};
+
+const confirmPendingDelete = () => {
+  const target = pendingDeleteTarget.value;
+  pendingDeleteTarget.value = null;
+  if (!target) return;
+  void executeDeleteMemory(target.id, target.sessionId, target.personaId);
+};
+
 // Delete memory
 const deleteMemory = (id: number) => {
   if (props.sessionId === null || props.readOnly || isMutating.value || !canMutateGroupItem(id)) return;
   const targetSessionId = props.sessionId;
   const targetPersonaId = props.groupPersonaId;
-  uni.showModal({
-    title: "确认删除",
-    content: "确定要永久删除这条记忆吗？AI 在检索时将不再持有该认知。",
-    confirmColor: "#d9655d",
-    cancelColor: "#64716b",
-    success: async (res) => {
-      if (
-        !res.confirm
-        || isMutating.value
-        || props.readOnly
-        || props.sessionId !== targetSessionId
-        || props.groupPersonaId !== targetPersonaId
-        || !canMutateGroupItem(id)
-      ) {
-        return;
+  const host = globalThis as Record<string, unknown>;
+  if (
+    !("window" in host) &&
+    !("wx" in host) &&
+    !("plus" in host) &&
+    typeof uni !== "undefined" &&
+    typeof uni.showModal === "function"
+  ) {
+    uni.showModal({
+      title: "确认删除",
+      content: "确定要永久删除这条记忆吗？AI 在检索时将不再持有该认知。",
+      confirmColor: "#d9655d",
+      cancelColor: "#64716b",
+      success: async (res) => {
+        if (!res.confirm) return;
+        await executeDeleteMemory(id, targetSessionId, targetPersonaId);
       }
-      isMutating.value = true;
-      try {
-        uni.showLoading({ title: "正在删除..." });
-        if (targetPersonaId) {
-          await deleteGroupMemberMemory(targetSessionId, targetPersonaId, id);
-        } else {
-          await deleteSessionMemory(targetSessionId, id);
-        }
-        if (props.sessionId === targetSessionId && props.groupPersonaId === targetPersonaId) {
-          await loadMemories();
-        }
-        uni.hideLoading();
-        uni.showToast({ title: "删除成功", icon: "success" });
-      } catch (e) {
-        uni.hideLoading();
-        console.error("Failed to delete memory", e);
-        const raw = e instanceof Error ? e.message : "";
-        const detail = raw.match(/"detail"\s*:\s*"([^"]+)"/)?.[1];
-        uni.showToast({ title: detail || "删除失败", icon: "none" });
-      } finally {
-        isMutating.value = false;
-      }
-    }
-  });
+    });
+    return;
+  }
+  pendingDeleteTarget.value = { id, sessionId: targetSessionId, personaId: targetPersonaId };
 };
 
 // Add memory

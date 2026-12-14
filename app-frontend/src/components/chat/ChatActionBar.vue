@@ -69,6 +69,7 @@ const emit = defineEmits<{
   gap: 8rpx;
   margin-top: 10rpx;
   margin-left: 6rpx;
+  opacity: 0.92;
 }
 
 .action-bar-btn {
@@ -76,15 +77,16 @@ const emit = defineEmits<{
   display: inline-flex;
   align-items: center;
   gap: 8rpx;
-  min-height: 56rpx;
-  padding: 0 18rpx;
+  min-height: 52rpx;
+  padding: 0 16rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: var(--app-radius-pill, 999rpx);
   background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.64));
   color: var(--app-color-text-secondary, #64716b);
   transition:
     transform var(--app-motion-fast, 160ms) ease,
-    background-color var(--app-motion-fast, 160ms) ease;
+    background-color var(--app-motion-fast, 160ms) ease,
+    opacity var(--app-motion-fast, 160ms) ease;
 }
 
 .action-bar-btn::after {
@@ -99,7 +101,7 @@ const emit = defineEmits<{
 }
 
 .action-bar-btn:focus-visible {
-  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline: 3rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.3));
   outline-offset: 3rpx;
 }
 
@@ -109,7 +111,7 @@ const emit = defineEmits<{
 
 .action-bar-btn.is-playing {
   color: var(--app-color-primary-strong, #4f8e7c);
-  border-color: rgba(112, 174, 155, 0.2);
+  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
 }
 

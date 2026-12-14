@@ -53,7 +53,7 @@
 .meta-tag.affection.positive {
   color: var(--app-color-primary-strong, #4f8e7c);
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  border-color: rgba(112, 174, 155, 0.18);
+  border-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
   font-weight: 600;
 }
 
@@ -74,6 +74,7 @@
   color: var(--app-color-text-muted, #a4aea9);
   background-color: transparent;
   border-color: transparent;
+  opacity: 0.72;
 }
 
 /* ===== TTS Button & Waveform Styles ===== */
@@ -87,7 +88,7 @@
 
 .tts-btn.is-playing {
   color: var(--app-color-primary-strong, #4f8e7c);
-  border-color: rgba(112, 174, 155, 0.2);
+  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
 }
 
@@ -151,19 +152,19 @@
   width: 8rpx;
   height: 8rpx;
   border-radius: 50%;
-  background-color: rgba(79, 142, 124, 0.7);
+  background-color: var(--app-color-primary, #70ae9b);
+  opacity: 0.82;
   box-shadow:
-    16rpx 0 0 0 rgba(79, 142, 124, 0.48),
-    32rpx 0 0 0 rgba(79, 142, 124, 0.28);
+    16rpx 0 0 0 var(--app-color-primary-soft, rgba(112, 174, 155, 0.48)),
+    32rpx 0 0 0 var(--app-color-primary-soft, rgba(112, 174, 155, 0.28));
   animation: typing 1s infinite linear;
   margin-left: 4rpx;
 }
 
 @keyframes typing {
-  0% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.48), 32rpx 0 0 0 rgba(79, 142, 124, 0.28); }
-  33% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.7), 32rpx 0 0 0 rgba(79, 142, 124, 0.48); }
-  66% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.28), 32rpx 0 0 0 rgba(79, 142, 124, 0.7); }
-  100% { box-shadow: 16rpx 0 0 0 rgba(79, 142, 124, 0.48), 32rpx 0 0 0 rgba(79, 142, 124, 0.28); }
+  0% { opacity: 0.55; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2rpx); }
+  100% { opacity: 0.55; transform: translateY(0); }
 }
 
 .cursor-blink {

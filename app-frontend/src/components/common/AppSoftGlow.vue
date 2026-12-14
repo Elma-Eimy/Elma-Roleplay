@@ -1,5 +1,6 @@
 <template>
   <view class="app-soft-glow" aria-hidden="true">
+    <view class="paper-grain"></view>
     <view class="glow glow-primary"></view>
     <view class="glow glow-secondary"></view>
     <view class="glow glow-warm"></view>
@@ -13,6 +14,17 @@
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+}
+
+.paper-grain {
+  position: absolute;
+  inset: 0;
+  opacity: var(--app-paper-grain-opacity, 0.036);
+  background-image:
+    radial-gradient(var(--app-paper-grain-dot, rgba(38, 51, 46, 0.42)) 0.65px, transparent 0.65px),
+    radial-gradient(var(--app-paper-grain-dot, rgba(38, 51, 46, 0.42)) 0.65px, transparent 0.65px);
+  background-size: 16px 16px, 22px 22px;
+  background-position: 0 0, 9px 11px;
 }
 
 .glow {

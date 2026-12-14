@@ -25,6 +25,16 @@ interface PendingActionContext {
   endpoint: string;
 }
 
+export interface PendingMessageConfirm {
+  kind: "branch" | "delete";
+  title: string;
+  content: string;
+  confirmText: string;
+  tone: "primary" | "danger";
+  message: ChatMessage;
+  ctx: PendingActionContext;
+}
+
 export function useChatMessageActions(
   currentSessionId: Ref<number | null>,
   scrollToBottom: () => Promise<void>,
@@ -38,6 +48,7 @@ export function useChatMessageActions(
   const editError = ref("");
   const isSavingEdit = ref(false);
   const actionSheetMessage = ref<ChatMessage | null>(null);
+  const pendingConfirm = ref<PendingMessageConfirm | null>(null);
   let editVersion = 0;
   let isMessageActionSheetOpen = false;
   let actionContext: PendingActionContext | null = null;
@@ -56,9 +67,14 @@ export function useChatMessageActions(
     isMessageActionSheetOpen = false;
   };
 
+  const cancelPendingConfirm = () => {
+    pendingConfirm.value = null;
+  };
+
   const cancelEdit = () => {
     editVersion++;
     closeActionSheet();
+    cancelPendingConfirm();
     editingMessageId.value = null;
     editMessageContent.value = "";
     editError.value = "";
@@ -83,57 +99,121 @@ export function useChatMessageActions(
     }
   };
 
+  const executeCreateBranch = async (message: ChatMessage, ctx: PendingActionContext) => {
+    if (!isContextValid(ctx)) return;
+    const sessionId = ctx.sessionId;
+    const character = personaStore.activeCharacter;
+    if (sessionId === null || !character) return;
+
+    try {
+      uni.showLoading({ title: "正在创建分支..." });
+      const branch = await createSession({
+        character_id: character.id,
+        parent_session_id: sessionId,
+        title: `${character.name} (分支故事)`,
+        start_message_id: message.id,
+      });
+      useChatSettingsStore().inheritSession(sessionId, branch.session_id);
+      uni.hideLoading();
+      uni.showToast({ title: "分支创建成功", icon: "success" });
+      setTimeout(() => {
+        uni.redirectTo({
+          url: `/pages/chat/chat?sessionId=${branch.session_id}`,
+        });
+      }, 1000);
+    } catch (error) {
+      uni.hideLoading();
+      console.error(error);
+      uni.showToast({ title: "创建分支失败", icon: "none" });
+    }
+  };
+
+  const executeDeleteMessage = async (message: ChatMessage, ctx: PendingActionContext) => {
+    if (!isContextValid(ctx)) return;
+    const result = await chatStore.deleteMessageById(message.id);
+    if (result.status === "error") uni.showToast({ title: result.message, icon: "none" });
+  };
+
+  const isNodeModalFallback = () => {
+    const host = globalThis as Record<string, unknown>;
+    return (
+      !("window" in host) &&
+      !("wx" in host) &&
+      !("plus" in host) &&
+      typeof uni !== "undefined" &&
+      typeof uni.showModal === "function"
+    );
+  };
+
   const createBranchFromMessage = (message: ChatMessage) => {
-    uni.showModal({
+    const ctx: PendingActionContext = {
+      version: editVersion,
+      sessionId: currentSessionId.value,
+      endpoint: getBaseUrl(),
+    };
+    if (isNodeModalFallback()) {
+      uni.showModal({
+        title: "创建分支会话",
+        content: "确定要在此消息节点截断并开启一条新的分支故事会话吗？",
+        confirmColor: "#70AE9B",
+        cancelColor: "#7C8983",
+        success: async (modalResult) => {
+          if (!modalResult.confirm) return;
+          await executeCreateBranch(message, ctx);
+        },
+      });
+      return;
+    }
+    pendingConfirm.value = {
+      kind: "branch",
       title: "创建分支会话",
       content: "确定要在此消息节点截断并开启一条新的分支故事会话吗？",
-      confirmColor: "#70AE9B",
-      cancelColor: "#7C8983",
-      success: async (modalResult) => {
-        const sessionId = currentSessionId.value;
-        const character = personaStore.activeCharacter;
-        if (!modalResult.confirm || sessionId === null || !character) return;
-
-        try {
-          uni.showLoading({ title: "正在创建分支..." });
-          const branch = await createSession({
-            character_id: character.id,
-            parent_session_id: sessionId,
-            title: `${character.name} (分支故事)`,
-            start_message_id: message.id,
-          });
-          useChatSettingsStore().inheritSession(sessionId, branch.session_id);
-          uni.hideLoading();
-          uni.showToast({ title: "分支创建成功", icon: "success" });
-          setTimeout(() => {
-            uni.redirectTo({
-              url: `/pages/chat/chat?sessionId=${branch.session_id}`,
-            });
-          }, 1000);
-        } catch (error) {
-          uni.hideLoading();
-          console.error(error);
-          uni.showToast({ title: "创建分支失败", icon: "none" });
-        }
-      },
-    });
+      confirmText: "创建分支",
+      tone: "primary",
+      message,
+      ctx,
+    };
   };
 
   const deleteMessage = (message: ChatMessage) => {
-    const version = editVersion;
-    const sessionId = currentSessionId.value, endpoint = getBaseUrl();
-    uni.showModal({
+    const ctx: PendingActionContext = {
+      version: editVersion,
+      sessionId: currentSessionId.value,
+      endpoint: getBaseUrl(),
+    };
+    if (isNodeModalFallback()) {
+      uni.showModal({
+        title: "删除消息",
+        content: "确定要删除此消息吗？",
+        confirmColor: "#D9655D",
+        cancelColor: "#7C8983",
+        success: async (modalResult) => {
+          if (!modalResult.confirm) return;
+          await executeDeleteMessage(message, ctx);
+        },
+      });
+      return;
+    }
+    pendingConfirm.value = {
+      kind: "delete",
       title: "删除消息",
       content: "确定要删除此消息吗？",
-      confirmColor: "#D9655D",
-      cancelColor: "#7C8983",
-      success: async (modalResult) => {
-        if (modalResult.confirm && version === editVersion && sessionId === currentSessionId.value && endpoint === getBaseUrl()) {
-          const result = await chatStore.deleteMessageById(message.id);
-          if (result.status === "error") uni.showToast({ title: result.message, icon: "none" });
-        }
-      },
-    });
+      confirmText: "删除消息",
+      tone: "danger",
+      message,
+      ctx,
+    };
+  };
+
+  const confirmPendingAction = async () => {
+    const current = pendingConfirm.value;
+    pendingConfirm.value = null;
+    if (!current || !isContextValid(current.ctx)) return;
+    if (current.kind === "branch") {
+      await executeCreateBranch(current.message, current.ctx);
+    } else {
+      await executeDeleteMessage(current.message, current.ctx);
+    }
   };
 
   const regenerateLatestReply = async () => {
@@ -264,9 +344,12 @@ export function useChatMessageActions(
     isSavingEdit,
     actionSheetMessage,
     actionSheetItems,
+    pendingConfirm,
     onMessageLongPress,
     selectActionSheetItem,
     closeActionSheet,
+    confirmPendingAction,
+    cancelPendingConfirm,
     copyMessageContent,
     regenerateLatestReply,
     cancelEdit,

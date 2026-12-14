@@ -73,6 +73,7 @@
                 v-if="featuredBackgroundAvatar"
                 class="featured-art"
                 :src="getAvatarUrl(featuredBackgroundAvatar, 'card')"
+                focal="portrait"
                 :lazy-load="false"
               />
               <view class="featured-image-wash"></view>
@@ -152,6 +153,7 @@
                       v-if="character.avatar_path"
                       class="character-portrait"
                       :src="getAvatarUrl(character.avatar_path, 'card')"
+                      focal="portrait"
                     />
                     <text v-else class="character-initial">{{ (character.name || '角色').slice(0, 1) }}</text>
                     <view class="portrait-shade"></view>
@@ -207,6 +209,7 @@
                   v-if="story.kind === 'single'"
                   class="story-avatar"
                   :src="getAvatarUrl(story.avatars[0]?.avatarPath || '', 'sm')"
+                  focal="portrait"
                 />
                 <view
                   v-else
@@ -281,6 +284,26 @@
       @close="cancelRename"
       @save="saveRename"
     />
+    <AppActionSheet
+      :is-open="storyActionTarget !== null"
+      :items="storyActionItems"
+      :title="storyActionTarget?.title || '故事操作'"
+      :is-android="isAndroid"
+      @select="onStoryActionSelect"
+      @close="storyActionTarget = null"
+    />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
     <!-- 自定义底部导航栏 -->
     <TabBar activeTab="index" />
   </view>
@@ -289,7 +312,7 @@
 <script setup lang="ts">
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { computed, ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onShow, onHide } from "@dcloudio/uni-app";
 import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
 import {
   getRecentSessions,
@@ -309,7 +332,10 @@ import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
+import AppActionSheet, { type ActionSheetItem } from "@/components/common/AppActionSheet.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { getAvatarUrl } from "@/api/characters";
 
 const personaStore = usePersonaStore();
@@ -320,6 +346,17 @@ const renamingSessionId = ref<number | null>(null);
 const renamingKind = ref<"single" | "group">("single");
 const newSessionTitle = ref("");
 const isRenamingSession = ref(false);
+const storyActionTarget = ref<HomeStoryItem | null>(null);
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+
+const storyActionItems = computed<ActionSheetItem[]>(() => {
+  const story = storyActionTarget.value;
+  if (!story) return [];
+  return [
+    { key: "rename", label: "重命名", icon: "/static/icons/char_pencil.svg" },
+    { key: "delete", label: story.kind === "group" ? "删除群聊" : "删除会话", icon: "/static/icons/drawer_trash.svg", danger: true },
+  ];
+});
 
 const singleSessions = ref<HomeSingleSession[]>([]);
 const groupSessions = ref<GroupSessionDetail[]>([]);
@@ -456,6 +493,12 @@ onShow(() => {
   loadHomeData();
 });
 
+onHide(() => {
+  isMenuOpen.value = false;
+  storyActionTarget.value = null;
+  resetConfirm();
+});
+
 const toggleMenu = () => {
   isMenuOpen.value = !isMenuOpen.value;
 };
@@ -515,77 +558,73 @@ const goToImportCharacter = () => {
 };
 
 const onStoryLongPress = (story: HomeStoryItem) => {
-  uni.vibrateShort({ success: () => {} });
+  try {
+    uni.vibrateShort({ success: () => {} });
+  } catch (_) {}
+  storyActionTarget.value = story;
+};
+
+const onStoryActionSelect = async (key: string) => {
+  const story = storyActionTarget.value;
+  storyActionTarget.value = null;
+  if (!story) return;
+
   if (story.kind === "group") {
-    uni.showActionSheet({
-      itemList: ['重命名', '删除群聊'],
-      success: (res) => {
-        if (res.tapIndex === 0) {
-          renamingKind.value = "group";
-          renamingSessionId.value = story.id;
-          newSessionTitle.value = story.title || "";
-          return;
-        }
-        if (res.tapIndex !== 1) return;
-        uni.showModal({
-          title: '删除群聊',
-          content: '确定要删除此群聊吗？所有群聊记录与群内记忆数据将无法找回。',
-          confirmColor: '#D9655D',
-          cancelColor: '#7C8983',
-          success: async (mRes) => {
-            if (!mRes.confirm) return;
-            try {
-              await deleteGroupSession(story.id);
-              clearChatDraft("group", story.id);
-              refreshStoryDrafts();
-              await loadRecentStories();
-              uni.showToast({ title: '删除成功', icon: 'success' });
-            } catch (e: unknown) {
-              console.error("Failed to delete group session", e);
-              const errMessage = e instanceof Error ? e.message : "删除失败，请检查网络与后端配置";
-              uni.showToast({ title: errMessage || '删除失败，请检查网络与后端配置', icon: 'none', duration: 3000 });
-            }
-          }
-        });
-      }
+    if (key === "rename") {
+      renamingKind.value = "group";
+      renamingSessionId.value = story.id;
+      newSessionTitle.value = story.title || "";
+      return;
+    }
+    if (key !== "delete") return;
+    const confirmed = await confirm({
+      title: "删除群聊",
+      content: "确定要删除此群聊吗？所有群聊记录与群内记忆数据将无法找回。",
+      confirmText: "删除群聊",
+      tone: "danger",
     });
+    if (!confirmed) return;
+    try {
+      await deleteGroupSession(story.id);
+      clearChatDraft("group", story.id);
+      refreshStoryDrafts();
+      await loadRecentStories();
+      uni.showToast({ title: "删除成功", icon: "success" });
+    } catch (e: unknown) {
+      console.error("Failed to delete group session", e);
+      const errMessage = e instanceof Error ? e.message : "删除失败，请检查网络与后端配置";
+      uni.showToast({ title: errMessage || "删除失败，请检查网络与后端配置", icon: "none", duration: 3000 });
+    }
     return;
   }
 
   const session = story.singleSession;
-  uni.showActionSheet({
-    itemList: ['重命名', '删除会话'],
-    success: (res) => {
-      if (res.tapIndex === 0) {
-        renamingKind.value = "single";
-        renamingSessionId.value = session.id;
-        newSessionTitle.value = session.title || session.characterName;
-      } else if (res.tapIndex === 1) {
-        uni.showModal({
-          title: '删除会话',
-          content: '确定要删除此会话吗？所有聊天记录与记忆数据将无法找回。',
-          confirmColor: '#D9655D',
-          cancelColor: '#7C8983',
-          success: async (mRes) => {
-            if (mRes.confirm) {
-              try {
-                await deleteSession(session.id);
-                clearChatDraft("single", session.id);
-                refreshStoryDrafts();
-                useChatSettingsStore().removeSession(session.id);
-                await loadRecentStories();
-                uni.showToast({ title: '删除成功', icon: 'success' });
-              } catch (e: unknown) {
-                console.error("Failed to delete session", e);
-                const errMessage = e instanceof Error ? e.message : "删除失败，请检查网络与后端配置";
-                uni.showToast({ title: errMessage || '删除失败，请检查网络与后端配置', icon: 'none', duration: 3000 });
-              }
-            }
-          }
-        });
-      }
-    }
+  if (key === "rename") {
+    renamingKind.value = "single";
+    renamingSessionId.value = session.id;
+    newSessionTitle.value = session.title || session.characterName;
+    return;
+  }
+  if (key !== "delete") return;
+  const confirmed = await confirm({
+    title: "删除会话",
+    content: "确定要删除此会话吗？所有聊天记录与记忆数据将无法找回。",
+    confirmText: "删除会话",
+    tone: "danger",
   });
+  if (!confirmed) return;
+  try {
+    await deleteSession(session.id);
+    clearChatDraft("single", session.id);
+    refreshStoryDrafts();
+    useChatSettingsStore().removeSession(session.id);
+    await loadRecentStories();
+    uni.showToast({ title: "删除成功", icon: "success" });
+  } catch (e: unknown) {
+    console.error("Failed to delete session", e);
+    const errMessage = e instanceof Error ? e.message : "删除失败，请检查网络与后端配置";
+    uni.showToast({ title: errMessage || "删除失败，请检查网络与后端配置", icon: "none", duration: 3000 });
+  }
 };
 
 const cancelRename = () => {

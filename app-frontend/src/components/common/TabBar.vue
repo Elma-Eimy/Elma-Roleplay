@@ -2,9 +2,9 @@
   <view class="tabbar-container">
     <view class="tabbar-panel">
       <!-- 标签页：会话列表 -->
-      <view 
-        class="tab-item" 
-        :class="{ 'is-active': activeTab === 'index' }" 
+      <view
+        class="tab-item"
+        :class="{ 'is-active': activeTab === 'index' }"
         role="button"
         aria-label="会话"
         :aria-current="activeTab === 'index' ? 'page' : undefined"
@@ -13,18 +13,20 @@
         @keydown.enter.prevent="switchTab('/pages/index/index')"
         @keydown.space.prevent="switchTab('/pages/index/index')"
       >
-        <image 
-          class="tab-icon" 
-          :src="activeTab === 'index' ? '/static/icons/tab_session_active.svg' : '/static/icons/tab_session.svg'" 
-          mode="aspectFit"
-        />
-        <text class="tab-label">会话</text>
+        <view class="tab-pill">
+          <image
+            class="tab-icon"
+            :src="activeTab === 'index' ? '/static/icons/tab_session_active.svg' : '/static/icons/tab_session.svg'"
+            mode="aspectFit"
+          />
+          <text class="tab-label">会话</text>
+        </view>
       </view>
 
       <!-- 标签页：角色列表 -->
-      <view 
-        class="tab-item" 
-        :class="{ 'is-active': activeTab === 'character' }" 
+      <view
+        class="tab-item"
+        :class="{ 'is-active': activeTab === 'character' }"
         role="button"
         aria-label="角色"
         :aria-current="activeTab === 'character' ? 'page' : undefined"
@@ -33,18 +35,20 @@
         @keydown.enter.prevent="switchTab('/pages/character/index')"
         @keydown.space.prevent="switchTab('/pages/character/index')"
       >
-        <image 
-          class="tab-icon" 
-          :src="activeTab === 'character' ? '/static/icons/tab_character_active.svg' : '/static/icons/tab_character.svg'" 
-          mode="aspectFit"
-        />
-        <text class="tab-label">角色</text>
+        <view class="tab-pill">
+          <image
+            class="tab-icon"
+            :src="activeTab === 'character' ? '/static/icons/tab_character_active.svg' : '/static/icons/tab_character.svg'"
+            mode="aspectFit"
+          />
+          <text class="tab-label">角色</text>
+        </view>
       </view>
 
       <!-- 标签页：设置 -->
-      <view 
-        class="tab-item" 
-        :class="{ 'is-active': activeTab === 'settings' }" 
+      <view
+        class="tab-item"
+        :class="{ 'is-active': activeTab === 'settings' }"
         role="button"
         aria-label="设置"
         :aria-current="activeTab === 'settings' ? 'page' : undefined"
@@ -53,12 +57,14 @@
         @keydown.enter.prevent="switchTab('/pages/settings/index')"
         @keydown.space.prevent="switchTab('/pages/settings/index')"
       >
-        <image 
-          class="tab-icon" 
-          :src="activeTab === 'settings' ? '/static/icons/tab_settings_active.svg' : '/static/icons/tab_settings.svg'" 
-          mode="aspectFit"
-        />
-        <text class="tab-label">设置</text>
+        <view class="tab-pill">
+          <image
+            class="tab-icon"
+            :src="activeTab === 'settings' ? '/static/icons/tab_settings_active.svg' : '/static/icons/tab_settings.svg'"
+            mode="aspectFit"
+          />
+          <text class="tab-label">设置</text>
+        </view>
       </view>
     </view>
   </view>
@@ -66,22 +72,22 @@
 
 <script setup lang="ts">
 const props = defineProps<{
-  activeTab: 'index' | 'character' | 'settings';
+  activeTab: "index" | "character" | "settings";
 }>();
 
 const switchTab = (url: string) => {
-  const targetTab = url.includes('/character/')
-    ? 'character'
-    : url.includes('/settings/')
-      ? 'settings'
-      : 'index';
+  const targetTab = url.includes("/character/")
+    ? "character"
+    : url.includes("/settings/")
+      ? "settings"
+      : "index";
 
   if (targetTab === props.activeTab) return;
 
   uni.switchTab({
     url,
     // 避免快速重复点击导航时产生未处理的 Promise 拒绝。
-    fail: () => {}
+    fail: () => {},
   });
 };
 </script>
@@ -117,16 +123,35 @@ const switchTab = (url: string) => {
 
 .tab-item {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   flex: 1;
   height: 100%;
-  gap: 4rpx;
+  padding: 10rpx 4rpx;
   transition:
     transform var(--app-motion-normal, 0.25s) cubic-bezier(0.16, 1, 0.3, 1),
     color var(--app-motion-normal, 0.25s);
   color: var(--app-color-text-secondary, #7c8983);
+}
+
+.tab-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  gap: 2rpx;
+  border-radius: 44rpx;
+  border: 1px solid transparent;
+  transition:
+    background-color var(--app-motion-normal, 0.25s) ease,
+    border-color var(--app-motion-normal, 0.25s) ease;
+}
+
+.tab-item.is-active .tab-pill {
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  border-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .tab-item:active {
@@ -138,20 +163,20 @@ const switchTab = (url: string) => {
 }
 
 .tab-item:focus-visible {
-  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline: 3rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.3));
   outline-offset: -6rpx;
   border-radius: 40rpx;
 }
 
 .tab-icon {
-  width: 52rpx;
-  height: 52rpx;
+  width: 48rpx;
+  height: 48rpx;
   transition: transform var(--app-motion-normal, 0.25s) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .tab-item.is-active .tab-icon {
-  filter: var(--app-icon-filter, none);
-  transform: scale(1.06) translateY(-2rpx);
+  filter: var(--app-tab-active-icon-filter, none);
+  transform: scale(1.06) translateY(-1rpx);
 }
 
 .tab-item:not(.is-active) .tab-icon {

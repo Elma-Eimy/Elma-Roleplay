@@ -88,21 +88,50 @@
         
       </view>
     </scroll-view>
+    <AppActionSheet
+      :is-open="actionTarget !== null"
+      :items="lorebookActionItems"
+      :title="actionTarget?.name || '世界书操作'"
+      :is-android="isAndroid"
+      @select="onActionSelect"
+      @close="actionTarget = null"
+    />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onShow, onHide } from "@dcloudio/uni-app";
 import { getLorebooks, deleteLorebook, importLorebook } from "@/api/lorebooks";
 import type { LorebookSummary } from "@/api/lorebooks";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import AppStatusState from "@/components/common/AppStatusState.vue";
+import AppActionSheet, { type ActionSheetItem } from "@/components/common/AppActionSheet.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 
 const chatSettingsStore = useChatSettingsStore();
 const lorebooks = ref<LorebookSummary[]>([]);
 const isLoading = ref(true);
 const loadError = ref(false);
+const actionTarget = ref<LorebookSummary | null>(null);
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+const lorebookActionItems: ReadonlyArray<ActionSheetItem> = [
+  { key: "edit", label: "编辑条目", icon: "/static/icons/char_pencil.svg" },
+  { key: "delete", label: "删除设定集", icon: "/static/icons/drawer_trash.svg", danger: true },
+];
 
 let isAndroid = false;
 // #ifdef APP-PLUS
@@ -125,6 +154,11 @@ const loadLorebooks = async () => {
 
 onShow(() => {
   loadLorebooks();
+});
+
+onHide(() => {
+  actionTarget.value = null;
+  resetConfirm();
 });
 
 const goBack = () => {
@@ -223,42 +257,43 @@ const handleImport = () => {
   // #endif
 };
 
-const confirmDelete = (lb: LorebookSummary) => {
-  uni.showModal({
+const confirmDelete = async (lb: LorebookSummary) => {
+  const confirmed = await confirm({
     title: "删除世界书",
     content: `确定要删除《${lb.name}》吗？删除后，已关联该世界书的角色将不再检索其中的设定条目。`,
-    confirmColor: "#d9655d",
-    cancelColor: "#64716b",
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          uni.showLoading({ title: "正在删除..." });
-          await deleteLorebook(lb.id);
-          uni.showToast({ title: "已成功删除", icon: "success" });
-          loadLorebooks();
-        } catch (e) {
-          console.error("Failed to delete lorebook", e);
-          uni.showToast({ title: "删除失败", icon: "none" });
-        } finally {
-          uni.hideLoading();
-        }
-      }
-    }
+    confirmText: "删除世界书",
+    tone: "danger",
   });
+  if (!confirmed) return;
+  try {
+    uni.showLoading({ title: "正在删除..." });
+    await deleteLorebook(lb.id);
+    uni.showToast({ title: "已成功删除", icon: "success" });
+    loadLorebooks();
+  } catch (e) {
+    console.error("Failed to delete lorebook", e);
+    uni.showToast({ title: "删除失败", icon: "none" });
+  } finally {
+    uni.hideLoading();
+  }
 };
 
 const onLongPress = (lb: LorebookSummary) => {
-  uni.vibrateShort({ success: () => {} });
-  uni.showActionSheet({
-    itemList: ["编辑条目", "删除设定集"],
-    success: (res) => {
-      if (res.tapIndex === 0) {
-        editLorebook(lb.id);
-      } else if (res.tapIndex === 1) {
-        confirmDelete(lb);
-      }
-    }
-  });
+  try {
+    uni.vibrateShort({ success: () => {} });
+  } catch (_) {}
+  actionTarget.value = lb;
+};
+
+const onActionSelect = (key: string) => {
+  const target = actionTarget.value;
+  actionTarget.value = null;
+  if (!target) return;
+  if (key === "edit") {
+    editLorebook(target.id);
+  } else if (key === "delete") {
+    void confirmDelete(target);
+  }
 };
 </script>
 
