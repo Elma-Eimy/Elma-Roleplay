@@ -290,7 +290,8 @@ def capture_group_calls(session_id, db, *, model=None, thinking_mode=None, reaso
     try:
         group = guards.require_group(session_id, db)
         members = tuple((member.id, parameters(member.character)) for member in db.query(SessionPersona)
-                        .filter_by(session_id=session_id).order_by(SessionPersona.member_slot).all())
+                        .filter(SessionPersona.session_id == session_id, SessionPersona.left_at.is_(None))
+                        .order_by(SessionPersona.member_slot).all())
         return GroupCallSnapshot(parameters(override_selection=director_selection), members,
                                  min(500, max(1, config.APP_CONTEXT_HISTORY_LIMIT)), float(config.LLM_TIMEOUT),
                                  connection, inherited_recall=True, fact_recall=True, shared_chat=True,

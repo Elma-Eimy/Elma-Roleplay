@@ -45,7 +45,13 @@ def validate_prefix(round_, candidate, db, *, resolve_basis):
     if (candidate.protocol_version != 2 or not policy.get('shared_chat') or candidate.checkpoint not in
             ('user_visibility', 'next_action', 'role_generation', 'finish')):
         _invalid()
-    members = {row[0] for row in db.query(SessionPersona.id).filter_by(session_id=candidate.session_id)}
+    members = {
+        row[0]
+        for row in db.query(SessionPersona.id).filter(
+            SessionPersona.session_id == candidate.session_id,
+            SessionPersona.left_at.is_(None),
+        )
+    }
     items = db.query(GroupContentItem).filter_by(candidate_id=candidate.id).order_by(GroupContentItem.sequence).all()
     decisions = db.query(GroupDispatch).filter_by(candidate_id=candidate.id).order_by(GroupDispatch.sequence).all()
     units = db.query(GroupContentUnit).filter_by(candidate_id=candidate.id).order_by(GroupContentUnit.unit_index).all()

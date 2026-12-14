@@ -67,7 +67,7 @@ class UnitPlan:
 
 
 def recipients(rows, members, author=None):
-    if (not isinstance(members, tuple) or not 2 <= len(members) <= 3
+    if (not isinstance(members, tuple) or not 2 <= len(members) <= 5
             or any(type(pid) is not int or pid < 1 for pid in members) or len(set(members)) != len(members)
             or not isinstance(rows, list)):
         raise GroupUnitError()

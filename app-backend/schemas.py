@@ -128,7 +128,7 @@ class GroupSessionCreate(BaseModel):
     user_nickname: str = Field(default="用户", min_length=1, max_length=50)
     shared_setting: Optional[str] = Field(default=None, max_length=20000)
     pacing: Literal["concise", "balanced", "lively"] = "balanced"
-    members: list[GroupMemberCreate] = Field(min_length=2, max_length=3)
+    members: list[GroupMemberCreate] = Field(min_length=2, max_length=5)
 
     @field_validator("title", "user_nickname", mode="before")
     @classmethod
@@ -271,6 +271,27 @@ class GroupSessionTitleUpdate(BaseModel):
 class GroupSessionPacingUpdate(BaseModel):
     model_config = {"extra": "forbid"}
     pacing: Literal["concise", "balanced", "lively"]
+
+
+class GroupSharedSettingUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    shared_setting: Optional[str] = Field(default=None, max_length=20000)
+
+    @field_validator("shared_setting")
+    @classmethod
+    def normalize_setting(cls, value):
+        return value.strip() or None if value is not None else None
+
+
+class GroupMemberMuteUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    is_muted: bool = Field(strict=True)
+
+
+class GroupMemberAdd(BaseModel):
+    model_config = {"extra": "forbid"}
+    character_id: int = Field(gt=0, le=SQLITE_INT_MAX, strict=True)
+    origin: GroupMemberOrigin
 
 
 class GroupMemoryUpdate(BaseModel):

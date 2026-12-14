@@ -1,7 +1,12 @@
 """群聊共用归属、输入和调用方事务校验；不提交或回滚。"""
 from core.models import GroupRound, GroupRoundCandidate, GroupContentVisibility, SessionPersona
 from services.conversation.session_access import get_group_session, group_session_operation, SessionKindConflict
-from .session_service import GroupSessionNotFound, GroupSessionValidationError
+from .session_service import (
+    GROUP_MAX_MEMBERS,
+    GROUP_MIN_MEMBERS,
+    GroupSessionNotFound,
+    GroupSessionValidationError,
+)
 from .execution_scope import target, has_active_operation
 
 GROUP_PACING_MODES = ("concise", "balanced", "lively")
@@ -33,6 +38,18 @@ def positive(value, name, minimum=1):
 
 @group_session_operation
 def member_ids(session_id, db):
+    require_group(session_id, db)
+    return {
+        row[0]
+        for row in db.query(SessionPersona.id).filter(
+            SessionPersona.session_id == session_id,
+            SessionPersona.left_at.is_(None),
+        )
+    }
+
+
+@group_session_operation
+def all_member_ids(session_id, db):
     require_group(session_id, db)
     return {row[0] for row in db.query(SessionPersona.id).filter_by(session_id=session_id)}
 

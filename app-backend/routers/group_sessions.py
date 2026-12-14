@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from application.session_routes import GroupSessionAPIRouter
 from core.database import get_db
 from schemas import (GroupSessionCreate, GroupSessionTitleUpdate, GroupSessionPacingUpdate,
+                     GroupSharedSettingUpdate, GroupMemberMuteUpdate, GroupMemberAdd,
                      GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
                      GroupPortraitChange, GroupRoleStateUpdate, GroupMemoryUpdate, SQLITE_INT_MAX)
 from core.locking import GroupRuntimeOwner
@@ -126,6 +127,52 @@ async def rename_group_session(session_id: GroupResourceId, body: GroupSessionTi
 async def update_group_pacing(session_id: GroupResourceId, body: GroupSessionPacingUpdate, db: Session = Depends(get_db)):
     try:
         return await service.update_group_session_pacing(session_id, body.pacing, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put("/{session_id}/shared-setting")
+async def update_group_shared_setting(session_id: GroupResourceId, body: GroupSharedSettingUpdate,
+                                      db: Session = Depends(get_db)):
+    try:
+        return await service.update_group_shared_setting(session_id, body.shared_setting, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put("/{session_id}/members/{persona_id}/mute")
+async def set_group_member_mute(session_id: GroupResourceId, persona_id: GroupResourceId,
+                                body: GroupMemberMuteUpdate, db: Session = Depends(get_db)):
+    try:
+        return await service.set_group_member_muted(session_id, persona_id, body.is_muted, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/{session_id}/members")
+async def add_group_member(session_id: GroupResourceId, body: GroupMemberAdd, http: Request,
+                           db: Session = Depends(get_db)):
+    member = service.GroupMember(body.character_id, body.origin.mode, body.origin.source_session_id)
+    try:
+        return _available(await service.add_group_member(session_id, member, db), http)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/{session_id}/members/{persona_id}/leave")
+async def leave_group_member(session_id: GroupResourceId, persona_id: GroupResourceId, http: Request,
+                             db: Session = Depends(get_db)):
+    try:
+        return _available(await service.archive_group_member(session_id, persona_id, db), http)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/{session_id}/members/{persona_id}/restore")
+async def restore_group_member(session_id: GroupResourceId, persona_id: GroupResourceId, http: Request,
+                               db: Session = Depends(get_db)):
+    try:
+        return _available(await service.restore_group_member(session_id, persona_id, db), http)
     except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 

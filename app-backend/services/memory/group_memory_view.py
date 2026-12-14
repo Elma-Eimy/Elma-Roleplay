@@ -66,6 +66,8 @@ def _require_editable_local_card(session_id, persona_id, card_id, db):
     member = db.get(SessionPersona, persona_id)
     if member is None or member.session_id != session_id:
         raise GroupSessionNotFound("成员不属于本群或不存在")
+    if member.left_at is not None:
+        raise SessionKindConflict("已退场成员的记忆为只读归档，恢复归队后可编辑")
     if has_active_operation(session_id, db):
         raise SessionKindConflict("群聊存在活动操作，暂不能修改记忆")
     card = db.get(GroupRecallCard, card_id)

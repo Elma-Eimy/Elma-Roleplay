@@ -70,7 +70,7 @@ def _json(raw, finish_reason):
 
 
 def _ids(values):
-    if (not isinstance(values, tuple) or not 2 <= len(values) <= 3
+    if (not isinstance(values, tuple) or not guards.GROUP_MIN_MEMBERS <= len(values) <= guards.GROUP_MAX_MEMBERS
             or any(type(pid) is not int or pid < 1 for pid in values) or len(set(values)) != len(values)):
         raise GroupDirectorError("invalid_members")
     return set(values)
@@ -200,6 +200,10 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
         )
     if payload.get("earlier_summary"):
         contract += '\nearlier_summary 是较早已确认轮次的压缩摘要，仅作背景参考；优先承接本轮和最近原文。'
+    if any(member.get("is_muted") for member in payload.get("members", [])):
+        contract += '\nmembers 中标记 is_muted=true 的成员当前处于暂离/静音状态，不会出现在 eligible_persona_ids 中，本轮不要安排其发言，也不要把沉默当作退群。'
+    if payload.get("former_members"):
+        contract += '\nformer_members 仅用于识别历史记录中已退场成员的发言归属，他们已不在当前群聊，不能安排发言。'
     return [{"role": "system", "content": contract}, {"role": "user", "content": encoded}]
 
 
@@ -371,15 +375,18 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
     db.execute(text("BEGIN"))
     try:
         group = guards.require_group(session_id, db)
-        members = (
+        all_members = (
             db.query(SessionPersona)
             .options(selectinload(SessionPersona.character), selectinload(SessionPersona.group_origin))
             .filter_by(session_id=session_id)
             .order_by(SessionPersona.member_slot)
             .all()
         )
+        members = [member for member in all_members if member.left_at is None]
+        archived_members = [member for member in all_members if member.left_at is not None]
         ids = tuple(member.id for member in members)
         _ids(ids)
+        unmuted_ids = {member.id for member in members if not member.is_muted}
         from .session_service import public_greetings
         greetings = public_greetings(group)
         response_sources = None
@@ -405,14 +412,17 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
             )
             if (turn_policy or reply_target) and candidate.checkpoint != "user_visibility":
                 from .turn_plan import _sources
-                sources = {str(pid): _sources(session_id, pid, round_, candidate, 2**63-1, db) for pid in ids}
+                sources = {
+                    str(pid): (_sources(session_id, pid, round_, candidate, 2**63 - 1, db) if pid in unmuted_ids else {})
+                    for pid in ids
+                }
                 eligible = tuple(pid for pid in ids if sources[str(pid)])
                 response_sources = {pid: {reference: {key: value for key, value in source.items() if key not in ("content", "units")}
                     for reference, source in values.items()} for pid, values in sources.items()}
             elif scope is not None and candidate.checkpoint == "user_visibility":
                 eligible = ()
             else:
-                eligible = tuple(pid for pid in ids if member_history(session_id, pid, round_, candidate, 2**63-1, 1, db))
+                eligible = tuple(pid for pid in ids if pid in unmuted_ids and member_history(session_id, pid, round_, candidate, 2**63-1, 1, db))
             if scope is not None and candidate.checkpoint == "user_visibility":
                 current = []
 
@@ -420,6 +430,8 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
         moods = _members_current_moods(session_id, members, round_, candidate, db) if reply_target else {}
         for member in members:
             entry = {"persona_id": member.id, "name": member.character.name}
+            if member.is_muted:
+                entry["is_muted"] = True
             if reply_target:
                 profile = _member_director_profile(member.character, group.user_nickname)
                 if profile:
@@ -432,6 +444,11 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
         payload = {"shared_setting": group.shared_setting, "user_nickname": group.user_nickname,
                    "members": member_rows,
                    "history": [], "eligible_persona_ids": list(eligible), "history_incomplete": False}
+        if reply_target and archived_members:
+            payload["former_members"] = [
+                {"persona_id": member.id, "name": member.character.name}
+                for member in archived_members
+            ]
         if greetings:
             payload["greetings"] = greetings
         if reply_target:

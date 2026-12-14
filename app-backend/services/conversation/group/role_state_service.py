@@ -44,6 +44,8 @@ def _update(session_id, persona_id, clean_patch, expected, db):
         member = db.get(SessionPersona, persona_id)
         if member is None or member.session_id != session_id:
             raise GroupSessionNotFound("成员不属于本群或不存在")
+        if member.left_at is not None:
+            raise GroupSessionValidationError("已退场成员不能修改角色状态")
         if member.group_origin is None:
             raise GroupSessionValidationError("群聊成员缺少人格起点")
         latest = operations._latest(session_id, db)

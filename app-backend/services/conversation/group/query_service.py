@@ -50,10 +50,19 @@ def _candidate(row, round_, state, db):
         try:
             snapshot, maximum = restore_group_calls(row, guards.member_ids(row.session_id, db))
             require_executable_calls(snapshot)
-            validate_prefix(round_, row, db)
+            pending_speaker = validate_prefix(round_, row, db)
             count = saved_steps(row.id, db)
             resumable = snapshot.shared_chat and (snapshot.director_ending or
                 count <= maximum and (row.checkpoint == "finish") == (count == maximum))
+            if resumable and row.checkpoint != "finish":
+                active_members = (
+                    db.query(SessionPersona)
+                    .filter(SessionPersona.session_id == row.session_id, SessionPersona.left_at.is_(None))
+                    .all()
+                )
+                unmuted_ids = {member.id for member in active_members if not member.is_muted}
+                if not unmuted_ids or (pending_speaker is not None and pending_speaker not in unmuted_ids):
+                    resumable = False
         except (ValueError, TypeError, KeyError, SessionKindConflict):
             pass
     return {"candidate_id": row.id, "version": row.version, "revision": row.revision,

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import func, text
 
-from core.models import GroupMemberInsight, GroupRecallCard, GroupRound, GroupRoundCandidate, GroupRoundOperation, GroupContentItem
+from core.models import GroupMemberInsight, GroupRecallCard, GroupRound, GroupRoundCandidate, GroupRoundOperation, GroupContentItem, SessionPersona
 from . import guards
 from .state_projection import latest_round as _latest
 from . import candidate_state as candidate_state
@@ -160,6 +160,13 @@ def _accept(session_id, request_id, request, fingerprint, snapshot, db, with_cre
         kind = request["kind"]
         now = datetime.utcnow()
         if kind in ("send", "regenerate"):
+            active_members = (
+                db.query(SessionPersona)
+                .filter(SessionPersona.session_id == session_id, SessionPersona.left_at.is_(None))
+                .all()
+            )
+            if not any(not persona.is_muted for persona in active_members):
+                raise GroupSessionValidationError("当前所有成员均处于暂离状态，请先恢复至少一位成员后再继续")
             from services.media.group_portraits import _freeze_current_choices
             portrait_snapshot = _freeze_current_choices(session_id, db)
             # 幂等命中不重新解析服务器默认参数；首次接受必须保存可靠快照。
@@ -215,7 +222,18 @@ def _accept(session_id, request_id, request, fingerprint, snapshot, db, with_cre
                 snapshot, max_steps = restore_group_calls(target, guards.member_ids(session_id, db))
                 from .call_snapshot import require_executable_calls
                 require_executable_calls(snapshot)
-                validate_prefix(latest, target, db)
+                pending_speaker = validate_prefix(latest, target, db)
+                if target.checkpoint != "finish":
+                    active_members = (
+                        db.query(SessionPersona)
+                        .filter(SessionPersona.session_id == session_id, SessionPersona.left_at.is_(None))
+                        .all()
+                    )
+                    unmuted_ids = {persona.id for persona in active_members if not persona.is_muted}
+                    if not unmuted_ids:
+                        raise GroupSessionValidationError("当前所有成员均处于暂离状态，请先恢复至少一位成员后再继续")
+                    if pending_speaker is not None and pending_speaker not in unmuted_ids:
+                        raise SessionKindConflict("待发言成员当前处于暂离状态，请先取消暂离或重新生成")
                 from .prefix_validation import saved_steps
                 remaining = max_steps - saved_steps(target.id, db)
                 if not snapshot.director_ending and (remaining < 0 or (target.checkpoint == "finish") != (remaining == 0)):

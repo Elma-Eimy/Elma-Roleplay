@@ -246,6 +246,11 @@
   ["POST", "/group-sessions/{session_id}/operations/{operation_id}/cancel"],
   ["PUT", "/group-sessions/{session_id}/title"],
   ["PUT", "/group-sessions/{session_id}/pacing"],
+  ["PUT", "/group-sessions/{session_id}/shared-setting"],
+  ["PUT", "/group-sessions/{session_id}/members/{persona_id}/mute"],
+  ["POST", "/group-sessions/{session_id}/members"],
+  ["POST", "/group-sessions/{session_id}/members/{persona_id}/leave"],
+  ["POST", "/group-sessions/{session_id}/members/{persona_id}/restore"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}"]
 ]
