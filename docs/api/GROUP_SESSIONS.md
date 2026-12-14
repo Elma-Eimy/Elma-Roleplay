@@ -12,7 +12,7 @@
 
 [API 总表](../../API_TABLE.md) · [文档导航](../README.md)
 
-当前提供固定 2–3 个 AI 成员的管理、后台整轮生成、候选操作和请求恢复查询，全部沿用 `X-API-Key` 鉴权。群聊接口拒绝单聊 ID，旧单聊接口拒绝群聊 ID，均返回 409。没有成员增删或手动选发言者接口。`can_generate` 为运行权可用且正在接收任务的布尔值，Mock 固定 false；M4-D 详情页已接入相应交互。
+当前支持 2–5 名在场 AI 成员的群聊管理、运行中共同设定编辑、成员暂离（静音）与动态增减/恢复、后台整轮生成、候选操作和请求恢复查询，全部沿用 `X-API-Key` 鉴权。群聊接口拒绝单聊 ID，旧单聊接口拒绝群聊 ID，均返回 409。没有手动选发言者接口。`can_generate` 为运行权可用且正在接收任务的布尔值，Mock 固定 false；M4-D 详情页已接入相应交互。
 
 群聊路径与请求中的资源 ID（含成员角色及来源单聊 ID）范围为 1–9223372036854775807；版本及 offset 范围为 0–9223372036854775807，limit 和 max_steps 继续使用各自更小的上限。超范围参数在资源加载或 SQL 绑定前返回 422，不派发模型、不消费请求 UUID、不确认上一轮。范围内但不存在的 ID 仍返回 404；合法的大 offset 返回空页。
 
@@ -24,7 +24,7 @@
 
 返回 `items/total/limit/offset/has_more/facets`，结构复用单聊记忆浏览。每条包含 `id/content/memory_type/importance_score/is_local/is_superseded/created_at/indexed`；旧来源缺少时间时 created_at 为 null。facets 包含有效总数、群内有效、继承有效与历史原卡数，按搜索词计数。成员不属于本群返回 404；单聊类型冲突返回 409；非法参数返回 422。
 
-同时支持对成员**群内有效本地记忆卡片**（`is_local = true` 且 `is_superseded = false`）进行手动编辑与软删除：卡片不存在、非本成员或已软删除返回 `404`；存在活跃后台操作、继承快照（`is_local = false`）、已替代历史原卡（`is_superseded = true`）以及未确认或当前不可见卡片均返回 `409`：
+同时支持对成员**群内有效本地记忆卡片**（`is_local = true` 且 `is_superseded = false`）进行手动编辑与软删除：卡片不存在、非本成员或已软删除返回 `404`；存在活跃后台操作、成员已软退场（`left_at` 非空）、继承快照（`is_local = false`）、已替代历史原卡（`is_superseded = true`）以及未确认或当前不可见卡片均返回 `409`：
 
 - `PUT /group-sessions/{session_id}/members/{persona_id}/memories/{card_id}`：`content` 去首尾空白后须为 1–500 字，写入 `manual_content` 并置 `indexed = false`，入队 `sync_group_card` 更新向量索引（不改写原 `parts_json` 与 `group_memory_captures.cards_json`）。返回 `{ message, memory }`。
 
@@ -39,7 +39,7 @@
 
 ## 创建
 
-`POST /group-sessions` 返回新建群聊详情，状态码 200。数组顺序成为稳定的 slot 1–3，同一角色卡不能重复加入。标题和昵称为 1–50 字（默认“新的群聊”和“用户”），首尾空白移除；共同设定最多 20000 字，空白归一为 null；可选 `pacing` 指定软性聊天节奏档位（`concise` / `balanced` / `lively`，默认 `balanced`）。请求及嵌套模型拒绝未知字段。
+`POST /group-sessions` 返回新建群聊详情，状态码 200。要求 2–5 名成员，数组顺序成为初始 slot 1–5，同一角色卡不能重复加入。标题和昵称为 1–50 字（默认“新的群聊”和“用户”），首尾空白移除；共同设定最多 20000 字，空白归一为 null；可选 `pacing` 指定软性聊天节奏档位（`concise` / `balanced` / `lively`，默认 `balanced`）。请求及嵌套模型拒绝未知字段。
 
 <!-- request-example: POST /group-sessions -->
 ```json
@@ -87,6 +87,8 @@
     {
       "persona_id": 301,
       "slot": 1,
+      "is_muted": false,
+      "left_at": null,
       "greeting_content": "欢迎来到酒馆，旅人。",
       "character": {"id": 11, "name": "角色 A", "avatar_path": null},
       "state": {
@@ -110,7 +112,7 @@
 }
 ```
 
-上例仅展示一名成员的字段，实际创建要求 2–3 名成员。Persona ID 是稳定成员标识，不能使用昵称或 slot 代替身份。来源 ID 仅作审计，不表示来源当前仍存在；角色卡本身仍可编辑，冻结的是人格起点与继承事实。
+上例仅展示一名成员的字段，实际创建要求 2–5 名成员（在场成员 `left_at` 为 null，已软退场成员保留 `left_at` 时间戳且历史发言与记忆继续可查）。Persona ID 是稳定成员标识，不能使用昵称或 slot 代替身份。来源 ID 仅作审计，不表示来源当前仍存在；角色卡本身仍可编辑，冻结的是人格起点与继承事实。
 
 ## 只读轮次历史
 
@@ -251,6 +253,42 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
   "observed_candidate_revision": null
 }
 ```
+
+## 共同设定、成员暂离与动态增减
+
+`PUT /group-sessions/{session_id}/shared-setting` 在运行中更新群聊共同设定或当前剧情备忘（最多 20000 字，去首尾空白后空白串归一为 `null`，拒绝未知字段）。仅更新 `sessions.shared_setting` 与 `updated_at`，不递增 `group_revision`，不改写各成员只读入群起点快照，仅影响后续新生成的导演与角色上下文；活动生成任务执行期间返回 409。返回 `{session_id, shared_setting, updated_at}`。
+
+<!-- request-example: PUT /group-sessions/{session_id}/shared-setting -->
+```json
+{
+  "shared_setting": "暴雪夜众人转移到山腰木屋"
+}
+```
+
+`PUT /group-sessions/{session_id}/members/{persona_id}/mute` 切换在场成员暂离（静音）状态（`is_muted` 为严格布尔值，拒绝未知字段）。暂离成员仍保留在场与个人历史可见性，但被排除出导演 `eligible_persona_ids` 与 `response_sources`（同时在导演上下文带 `is_muted: true`）；所有在场成员均暂离时，后续 `send` / `regenerate` / `resume` 将被拒绝；待发言成员暂离时不可 `resume`。已退场成员返回 422，活动生成任务执行期间返回 409。返回 `{session_id, persona_id, is_muted, updated_at}`。
+
+<!-- request-example: PUT /group-sessions/{session_id}/members/{persona_id}/mute -->
+```json
+{
+  "is_muted": true
+}
+```
+
+`POST /group-sessions/{session_id}/members` 在运行中邀请新角色加入群聊（上限 5 名在场成员，不支持再插入第 0 轮开场白）。支持 `origin.mode` 为 `card` 或 `single_snapshot`（单聊来源必须属于该角色卡且拒绝群聊 ID，否则返回 409/422）；单调分配新 `slot` 并递增 `group_revision`。若同角色仍在群内或已退场过，均返回 422（已退场角色请调用恢复归队接口）。成功后返回最新完整群聊详情（结构同 `GET /group-sessions/{session_id}`）。
+
+<!-- request-example: POST /group-sessions/{session_id}/members -->
+```json
+{
+  "character_id": 33,
+  "origin": {
+    "mode": "card"
+  }
+}
+```
+
+`POST /group-sessions/{session_id}/members/{persona_id}/leave` 将指定在场成员软退场（无需请求体）：设置 `left_at` 并清除 `is_muted`，保留全部历史发言、外键归属、记忆卡与关系印象，递增 `group_revision`；至少保留 2 名在场成员（不足时返回 422）。已退场成员不再参与新轮次可见性、调用快照、记忆提纯、立绘与角色状态修改，其群内本地记忆亦处于只读状态（编辑或删除返回 409）。返回最新完整群聊详情。
+
+`POST /group-sessions/{session_id}/members/{persona_id}/restore` 将已软退场成员恢复归队（无需请求体）：清除 `left_at` 与 `is_muted`，保留原 `persona_id` 与群内累积记忆/印象并递增 `group_revision`；当前在场成员已满 5 人时返回 422。成员增减或恢复归队后，之前与旧成员集合绑定的失败候选将不再允许续接（`can_resume=false`），需整轮重生成。返回最新完整群聊详情。
 
 ## 节奏、重命名、删除与错误
 

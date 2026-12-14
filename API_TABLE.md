@@ -7,7 +7,7 @@
 | 连接、鉴权、配置与语音 | [通用接口](docs/api/GENERAL.md) |
 | 角色卡、翻译、CHARX 与立绘 | [角色接口](docs/api/CHARACTERS.md) |
 | 故事分支、消息、状态与长期记忆 | [会话接口](docs/api/SESSIONS.md)、[记忆规则补充](docs/api/MEMORY_API.md) |
-| 固定成员群聊、来源快照与整群删除 | [群聊接口](docs/api/GROUP_SESSIONS.md) |
+| 群聊创建、动态成员管理、来源快照与整群删除 | [群聊接口](docs/api/GROUP_SESSIONS.md) |
 | 独立世界书、词条与绑定 | [世界书接口](docs/api/LOREBOOKS.md) |
 | 模型对话、SSE 与候选切换 | [聊天接口](docs/api/CHAT.md) |
 | 修改接口或排查文档漂移 | [维护与校验说明](docs/api/README.md) |
@@ -76,7 +76,7 @@
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| **POST** | `/group-sessions` | 原子创建固定成员群聊与来源快照 |
+| **POST** | `/group-sessions` | 原子创建群聊（2–5 名成员）与来源快照 |
 | **GET** | `/group-sessions` | 群聊摘要稳定分页 |
 | **GET** | `/group-sessions/{session_id}/members/{persona_id}/compile_prompt` | [成员提示词组装预览](docs/api/GROUP_SESSIONS.md) |
 | **GET** | `/group-sessions/{session_id}/members/{persona_id}/memories` | [按成员浏览群聊记忆](docs/api/GROUP_SESSIONS.md) |
@@ -99,6 +99,11 @@
 | **GET** | `/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}` | 读取指定候选前缀、成员状态及冻结范围内的个人认识 |
 | **PUT** | `/group-sessions/{session_id}/title` | 修改群聊标题（1–50 字） |
 | **PUT** | `/group-sessions/{session_id}/pacing` | 修改群聊软性聊天节奏档位（concise / balanced / lively） |
+| **PUT** | `/group-sessions/{session_id}/shared-setting` | [运行中更新共同设定 / 剧情备忘](docs/api/GROUP_SESSIONS.md) |
+| **PUT** | `/group-sessions/{session_id}/members/{persona_id}/mute` | [切换成员暂离（静音）状态](docs/api/GROUP_SESSIONS.md) |
+| **POST** | `/group-sessions/{session_id}/members` | [运行中邀请新成员加入群聊（上限 5 人）](docs/api/GROUP_SESSIONS.md) |
+| **POST** | `/group-sessions/{session_id}/members/{persona_id}/leave` | [软退场群聊成员并保留历史与记忆](docs/api/GROUP_SESSIONS.md) |
+| **POST** | `/group-sessions/{session_id}/members/{persona_id}/restore` | [将已退场成员恢复归队](docs/api/GROUP_SESSIONS.md) |
 | **POST** | `/group-sessions/{session_id}/delete` | 删除整个群聊并登记资源清理 |
 
 ### 会话、消息与记忆 API
