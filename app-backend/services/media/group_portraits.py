@@ -18,10 +18,11 @@ def _candidate_choices(candidate, members):
         values = json.loads(candidate.portrait_selections_json)
     except (ValueError, TypeError) as exc:
         raise GroupSessionValidationError('成员立绘快照无效') from exc
-    if (not isinstance(values, dict) or set(values) != {str(m.id) for m in members}
+    known_ids = {str(m.id) for m in members}
+    if (not isinstance(values, dict) or not set(values) <= known_ids
             or any(type(v) is not int or v < 0 for v in values.values())):
         raise GroupSessionValidationError('成员立绘快照无效')
-    return values
+    return {str(m.id): values.get(str(m.id), m.portrait_base or 0) for m in members}
 
 
 def _current_choices(session_id, db):
@@ -74,6 +75,8 @@ def _update(session_id, persona_id, portrait_id, expected, db):
         member = db.get(SessionPersona, persona_id)
         if member is None or member.session_id != session_id:
             raise GroupSessionNotFound('成员不属于本群或不存在')
+        if member.left_at is not None:
+            raise GroupSessionValidationError('已退场成员不能修改立绘')
         latest = operations._latest(session_id, db)
         selected = operations._observed(group, latest, expected, db)
         if latest and (latest.confirmed_at is not None or selected is None):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import uuid
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -20,7 +21,11 @@ class StaticAssetAuthContractTests(unittest.TestCase):
         settings.ACCESS_API_KEY = self.original_access_api_key
 
     def test_avatar_is_public_without_api_key(self):
-        avatar = next(Path("assets/avatars").glob("*"))
+        avatars_dir = Path("assets/avatars")
+        avatars_dir.mkdir(parents=True, exist_ok=True)
+        avatar = avatars_dir / f"contract-test-public-{uuid.uuid4().hex[:8]}.txt"
+        avatar.write_text("public-asset-contract", encoding="utf-8")
+        self.addCleanup(avatar.unlink, missing_ok=True)
 
         response = self.client.get(f"/assets/avatars/{avatar.name}")
 

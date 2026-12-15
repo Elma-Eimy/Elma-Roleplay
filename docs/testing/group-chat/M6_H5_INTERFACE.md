@@ -1,5 +1,7 @@
 # M6-D 首批 H5 联合验收
 
+> 阶段报告（历史记录）：以下为 2026-11-07 首批固定样本 H5 交互证据，最新进展与剩余待验收项见 [验收索引](README.md) 与 [实施入口](../../plans/group-chat/README.md)。
+
 [验收索引](README.md) · [M6 计划](../../plans/group-chat/M6_INTERFACE_AND_ACCEPTANCE.md) · [实施进度](../../plans/group-chat/README.md)
 
 ## 2026-11-07 固定样本与真实接口

@@ -97,10 +97,12 @@ test("failed storage writes preserve the previous collection and report failure"
   assert.equal(book.cards.value.length, 1);
 });
 
-test("useCharacterPalette reads saved palettes, shares state with keepsakes, and clears on server change", t => {
+test("useCharacterPalette reads saved palettes, shares state with keepsakes, supports clearPalette and clears on server change", t => {
   const storage = new Map();
   let endpoint = "https://one.test";
   let listener = null;
+  let failRemoves = false;
+  const notices = [];
   const character = ref(7);
   const load = createLoader({
     mocks: {
@@ -110,10 +112,16 @@ test("useCharacterPalette reads saved palettes, shares state with keepsakes, and
     globals: { uni: {
       getStorageSync: key => storage.get(key),
       setStorageSync: (key, value) => storage.set(key, value),
-      showToast() {},
+      removeStorageSync: key => { if (failRemoves) throw new Error("locked"); storage.delete(key); },
+      showToast: notice => notices.push(notice),
     } },
   });
   const mod = load("composables/useStoryKeepsakes.ts");
+  assert.equal(mod.STORY_PALETTES.length, 6);
+  assert.deepEqual(
+    [...mod.STORY_PALETTES.map(item => item.id)],
+    ["sage", "rose", "blue", "amber", "lilac", "ink"]
+  );
   assert.equal(mod.readSavedCharacterPaletteId(7, endpoint), null);
 
   const scope = effectScope();
@@ -128,12 +136,30 @@ test("useCharacterPalette reads saved palettes, shares state with keepsakes, and
   assert.equal(mod.readSavedCharacterPaletteId(7, endpoint), "blue");
   assert.equal(palette.paletteStyle.value["--story-accent"], "#496f9d");
 
+  palette.selectPalette("lilac");
+  assert.equal(palette.paletteId.value, "lilac");
+  assert.equal(palette.paletteStyle.value["--story-accent"], "#7c629c");
+
+  failRemoves = true;
+  palette.clearPalette();
+  assert.equal(palette.hasCustomPalette.value, true);
+  assert.equal(palette.paletteId.value, "lilac");
+  assert.equal(notices.at(-1).icon, "none");
+
+  failRemoves = false;
+  palette.clearPalette();
+  assert.equal(palette.hasCustomPalette.value, false);
+  assert.equal(palette.paletteId.value, "sage");
+  assert.equal(mod.readSavedCharacterPaletteId(7, endpoint), null);
+
+  palette.selectPalette("ink");
+  assert.equal(palette.hasCustomPalette.value, true);
   character.value = 8;
   assert.equal(palette.hasCustomPalette.value, false);
   assert.equal(palette.paletteId.value, "sage");
   character.value = 7;
   assert.equal(palette.hasCustomPalette.value, true);
-  assert.equal(palette.paletteId.value, "blue");
+  assert.equal(palette.paletteId.value, "ink");
 
   endpoint = "https://two.test";
   listener();

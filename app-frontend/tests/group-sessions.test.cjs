@@ -188,7 +188,7 @@ test("unsupported snapshot and invalid Mock creation never persist partial resul
   await assert.rejects(f.api.createGroupSession(duplicate), /重复/);
   const tooFew = cards();
   tooFew.members.pop();
-  await assert.rejects(f.api.createGroupSession(tooFew), /2–3/);
+  await assert.rejects(f.api.createGroupSession(tooFew), /2–5/);
   assert.equal(f.writes, 0);
 });
 
@@ -232,4 +232,189 @@ test("group rename and cancel operation APIs keep HTTP contract and Mock isolati
   assert.equal((await mock.api.getGroupSession(created.session_id)).title, "新的标题");
   await assert.rejects(mock.api.updateGroupSessionTitle(created.session_id, "   "), /标题需要/);
   await assert.rejects(mock.api.cancelGroupOperation(created.session_id, 1), /离线模式暂不支持群聊生成/);
+});
+
+test("group pacing API and Mock handle concise/balanced/lively and observe last_message preview", async () => {
+  const calls = [];
+  const f = fixture({ request: async (...args) => { calls.push(args); return { session_id: 21, pacing: "concise", updated_at: "2026-12-05" }; } });
+  const res = await f.api.updateGroupSessionPacing(21, "concise");
+  assert.equal(res.pacing, "concise");
+  assert.equal(calls[0][0], "/group-sessions/21/pacing");
+  assert.equal(calls[0][1].method, "PUT");
+  assert.deepEqual(JSON.parse(calls[0][1].body), { pacing: "concise" });
+
+  const mock = fixture({ mock: true });
+  const created = await mock.api.createGroupSession(cards());
+  assert.equal(created.pacing, "balanced");
+  const updated = await mock.api.updateGroupSessionPacing(created.session_id, "lively");
+  assert.equal(updated.pacing, "lively");
+  assert.equal((await mock.api.getGroupSession(created.session_id)).pacing, "lively");
+  await assert.rejects(mock.api.updateGroupSessionPacing(created.session_id, "invalid"), /节奏档位无效/);
+  mock.db.groupRounds = {
+    [created.session_id]: [
+      { round_id: 1, round_index: 1, candidate_id: 1, status: "awaiting_confirmation", confirmed: false,
+        user_mode: "observe", user_content: "", created_at: "2026-12-05T10:00:00", utterances: [] },
+    ],
+  };
+  assert.equal((await mock.api.getGroupSession(created.session_id)).last_message.content, "（旁观继续聊）");
+});
+
+test("group member role-state and memory edit/delete APIs enforce routes and reject in mock mode", async () => {
+  const requests = [];
+  const f = fixture({
+    mock: false,
+    request: async (path, options) => {
+      requests.push({ path, options });
+      return { ok: true };
+    },
+  });
+  await f.api.updateGroupMemberRoleState(11, 22, {
+    patch: { scene: "城墙" },
+    expected_group_revision: 3,
+    observed_round_id: 4,
+    observed_candidate_id: 5,
+    observed_candidate_revision: 6,
+  });
+  await f.api.updateGroupMemberMemory(11, 22, 33, "新记忆");
+  await f.api.deleteGroupMemberMemory(11, 22, 33);
+
+  assert.equal(requests[0].path, "/group-sessions/11/members/22/role-state");
+  assert.equal(requests[0].options.method, "PUT");
+  assert.equal(JSON.parse(requests[0].options.body).patch.scene, "城墙");
+  assert.equal(requests[1].path, "/group-sessions/11/members/22/memories/33");
+  assert.equal(requests[1].options.method, "PUT");
+  assert.deepEqual(JSON.parse(requests[1].options.body), { content: "新记忆" });
+  assert.equal(requests[2].path, "/group-sessions/11/members/22/memories/33/delete");
+  assert.equal(requests[2].options.method, "POST");
+
+  const mock = fixture({ mock: true });
+  const created = await mock.api.createGroupSession(cards());
+  await assert.rejects(
+    mock.api.updateGroupMemberRoleState(created.session_id, created.members[0].persona_id, {
+      patch: { scene: "城墙" },
+      expected_group_revision: 0,
+      observed_round_id: null,
+      observed_candidate_id: null,
+      observed_candidate_revision: null,
+    }),
+    /Mock|不支持/
+  );
+  await assert.rejects(mock.api.updateGroupMemberMemory(created.session_id, created.members[0].persona_id, 33, "x"), /Mock|不支持/);
+  await assert.rejects(mock.api.deleteGroupMemberMemory(created.session_id, created.members[0].persona_id, 33), /Mock|不支持/);
+});
+
+test("canEditGroupMemberState allows pre-round and latest unconfirmed awaiting candidate only when idle", () => {
+  const { canEditGroupMemberState } = createLoader()("utils/groupDetailView.ts");
+  const base = {
+    useMock: false,
+    operationBusy: false,
+    loading: false,
+    deleting: false,
+    historyStale: false,
+    hasAdoptedStateView: true,
+    current: null,
+    rounds: [],
+  };
+  assert.equal(canEditGroupMemberState(base), true);
+  assert.equal(canEditGroupMemberState({ ...base, operationBusy: true }), false);
+  assert.equal(canEditGroupMemberState({ ...base, useMock: true }), false);
+  assert.equal(canEditGroupMemberState({ ...base, hasAdoptedStateView: false }), false);
+  assert.equal(
+    canEditGroupMemberState({
+      ...base,
+      current: { group_revision: 1, latest: { round_id: 5, candidate_id: 9, candidate_revision: 1, confirmed: false }, capabilities: {} },
+      rounds: [{ round_id: 5, round_index: 1, candidate_id: 9, status: "awaiting_confirmation", confirmed: false, user_content: "u", utterances: [] }],
+    }),
+    true
+  );
+  assert.equal(
+    canEditGroupMemberState({
+      ...base,
+      current: { group_revision: 1, latest: { round_id: 5, candidate_id: 9, candidate_revision: 1, confirmed: true }, capabilities: {} },
+      rounds: [{ round_id: 5, round_index: 1, candidate_id: 9, status: "awaiting_confirmation", confirmed: true, user_content: "u", utterances: [] }],
+    }),
+    false
+  );
+  assert.equal(
+    canEditGroupMemberState({
+      ...base,
+      current: { group_revision: 1, latest: { round_id: 5, candidate_id: 9, candidate_revision: 1, confirmed: false }, capabilities: {} },
+      rounds: [{ round_id: 5, round_index: 1, candidate_id: 9, status: "generating", confirmed: false, user_content: "u", utterances: [] }],
+    }),
+    false
+  );
+  assert.equal(canEditGroupMemberState({ ...base, memberArchived: true }), false);
+});
+
+test("group shared setting, mute, dynamic add/leave/restore and 2-5 capacity work in API and Mock", async () => {
+  const requests = [];
+  const f = fixture({
+    mock: false,
+    request: async (path, options) => {
+      requests.push({ path, options });
+      return { ok: true };
+    },
+  });
+  await f.api.updateGroupSharedSetting(11, " 新共同设定 ");
+  await f.api.updateGroupMemberMute(11, 22, true);
+  await f.api.addGroupMember(11, { character_id: 3, origin: { mode: "card" } });
+  await f.api.leaveGroupMember(11, 22);
+  await f.api.restoreGroupMember(11, 22);
+
+  assert.equal(requests[0].path, "/group-sessions/11/shared-setting");
+  assert.equal(requests[0].options.method, "PUT");
+  assert.deepEqual(JSON.parse(requests[0].options.body), { shared_setting: " 新共同设定 " });
+  assert.equal(requests[1].path, "/group-sessions/11/members/22/mute");
+  assert.equal(requests[1].options.method, "PUT");
+  assert.deepEqual(JSON.parse(requests[1].options.body), { is_muted: true });
+  assert.equal(requests[2].path, "/group-sessions/11/members");
+  assert.equal(requests[2].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[2].options.body), { character_id: 3, origin: { mode: "card" } });
+  assert.equal(requests[3].path, "/group-sessions/11/members/22/leave");
+  assert.equal(requests[3].options.method, "POST");
+  assert.equal(requests[4].path, "/group-sessions/11/members/22/restore");
+  assert.equal(requests[4].options.method, "POST");
+
+  const mock = fixture({ mock: true });
+  for (const id of [4, 5, 6]) {
+    mock.db.characters.push({ id, name: `char${id}`, description: `desc${id}`, first_mes: `hi ${id}` });
+  }
+  const five = await mock.api.createGroupSession({
+    title: "五人组",
+    user_nickname: "旅人",
+    members: [1, 2, 3, 4, 5].map(id => ({ character_id: id, origin: { mode: "card" } })),
+  });
+  assert.equal(five.members.length, 5);
+  await assert.rejects(
+    mock.api.createGroupSession({
+      title: "六人组",
+      user_nickname: "旅人",
+      members: [1, 2, 3, 4, 5, 6].map(id => ({ character_id: id, origin: { mode: "card" } })),
+    }),
+    /2–5/
+  );
+
+  const two = await mock.api.createGroupSession(cards());
+  const settingUpdated = await mock.api.updateGroupSharedSetting(two.session_id, "  深夜酒馆  ");
+  assert.equal(settingUpdated.shared_setting, "深夜酒馆");
+  assert.equal((await mock.api.getGroupSession(two.session_id)).shared_setting, "深夜酒馆");
+
+  const p1 = two.members[0].persona_id;
+  const muted = await mock.api.updateGroupMemberMute(two.session_id, p1, true);
+  assert.equal(muted.is_muted, true);
+  await assert.rejects(mock.api.leaveGroupMember(two.session_id, p1), /至少需要保留 2/);
+  await assert.rejects(
+    mock.api.addGroupMember(two.session_id, { character_id: 3, origin: { mode: "single_snapshot", session_id: 10 } }),
+    /离线模式暂不支持/
+  );
+
+  const afterJoin = await mock.api.addGroupMember(two.session_id, { character_id: 3, origin: { mode: "card" } });
+  assert.equal(afterJoin.members.length, 3);
+  const p3 = afterJoin.members[2].persona_id;
+  const afterLeave = await mock.api.leaveGroupMember(two.session_id, p3);
+  assert.ok(afterLeave.members.find(m => m.persona_id === p3).left_at);
+  await assert.rejects(mock.api.updateGroupMemberMute(two.session_id, p3, true), /已退场/);
+  await assert.rejects(mock.api.addGroupMember(two.session_id, { character_id: 3, origin: { mode: "card" } }), /恢复归队/);
+  const afterRestore = await mock.api.restoreGroupMember(two.session_id, p3);
+  assert.equal(afterRestore.members.find(m => m.persona_id === p3).left_at, null);
 });

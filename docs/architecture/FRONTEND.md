@@ -18,7 +18,7 @@ src/main.ts + App.vue + pages.json
 
 | 位置（相对 `app-frontend/src/`） | 职责与阅读入口 |
 | --- | --- |
-| `pages/` | `index/` 故事首页、`character/` 角色与档案、`chat/` 聊天、`settings/` 设置与世界书 |
+| `pages/` | `index/` 故事首页、`character/` 角色与档案、`chat/` 单聊、`group/` 共同群聊、`settings/` 设置与世界书 |
 | `components/` | `chat/` 对话组件、`character/` 导入与档案组件、`common/` 通用 UI 和反馈 |
 | `composables/` | 导入、翻译、音频、记忆整理、状态与立绘选择等交互流程 |
 | `store/` | `chatStore.ts` 管理消息和请求失效，`personaStore.ts` 管理角色与当前故事的人格状态，`chatSettingsStore.ts` 管理聊天设置 |
@@ -27,11 +27,11 @@ src/main.ts + App.vue + pages.json
 | `App.vue` 与 `uni.scss` | 全局基础样式与语义设计变量；页面专属样式留在对应页面 |
 | `api/transports/` | App 流传输适配，配合 renderjs 桥接组件使用 |
 
-群聊详情复用 `ChatHeader.vue`、`ChatComposer.vue`、`ChatScrollShell.vue`（内置空态渲染）和 `useChatScroll.ts`，固定输入区，按时间顺序显示轮次。`ChatBubble.vue` 提供不绑定 Store/音频的纯渲染气泡（通过 `read-only` 禁用交互，通过 `ChatActionBar.vue` 统一单聊消息与群聊轮次的操作栏），将深度思考折叠计时区拆至 `ChatThoughtBlock.vue`、私有样式拆至 `chatBubble.css`，共用 `chatMessage.css` 和 `utils/markdown.ts` 的 Markdown 渲染。两种聊天共用 `ChatSceneBackground.vue`、`ChatReadingPreferences.vue`、`chatTheme.css` 聊天主题与布局样式；单聊抽屉与群聊抽屉通过 `ChatDrawer.vue` 复用 `chatDrawer.css` 抽屉样式；字号、行距、小说/气泡排版与色调沿用同一阅读设置。群聊背景使用当前采用的立绘，可跟随最后发言成员或固定成员，图片失败回退头像；候选预览不会改写背景。抽屉分成员、外观、起点和管理，整轮候选预览由独立弹窗 `GroupCandidateModal.vue` 承载；打开弹窗自动预览当前采用候选，整卡支持点击切换预览并在采用或继续接受后收起。
+群聊详情复用 `ChatHeader.vue`、`ChatComposer.vue`、`ChatScrollShell.vue`（内置空态渲染）和 `useChatScroll.ts`，固定输入区，按时间顺序显示轮次。`ChatBubble.vue` 提供不绑定 Store/音频的纯渲染气泡（通过 `read-only` 禁用交互，通过 `ChatActionBar.vue` 统一单聊消息与群聊轮次的操作栏），将深度思考折叠计时区拆至 `ChatThoughtBlock.vue`、私有样式拆至 `chatBubble.css`，共用 `chatMessage.css` 和 `utils/markdown.ts` 的 Markdown 渲染；重命名共用 `RenameSessionModal.vue`，未发草稿由 `utils/chatDrafts.ts` 按服务器和会话持久保存，头像缩略图回退由 `AvatarImage.vue` 与 `utils/avatarImage.ts` 协调。两种聊天共用 `ChatSceneBackground.vue`、`ChatPortraitStage.vue`（单聊宽屏双栏立绘舞台及群聊宽屏最多 3 人多立绘同台与焦点锁定）、`ChatReadingPreferences.vue`、`chatTheme.css` 聊天主题与布局样式（含浅色、深色与暖羊皮 `warm` 主题）；单聊抽屉与群聊抽屉通过 `ChatDrawer.vue` 复用 `chatDrawer.css` 抽屉样式；字号、行距、小说/气泡排版与色调沿用同一阅读设置。群聊背景使用当前采用的立绘，可跟随最后发言成员或固定成员，图片失败回退头像；候选预览不会改写背景。抽屉分成员、外观、起点和管理，整轮候选预览由独立弹窗 `GroupCandidateModal.vue` 承载；打开弹窗自动预览当前采用候选，整卡支持点击切换预览并在采用或继续接受后收起。
 
-群聊页面由 `pages/group/` 提供（`detail.vue` 样式外拆至 `detail.css`），继续由 `useGroupSessions.ts` 和 `useGroupRoundFlow.ts` 管理请求与候选生命周期。轮次列表、滚动容器（复用 `ChatScrollShell.vue`）、草稿/采用切换与等待提示拆至 `GroupRoundList.vue` 与 `GroupRoundWaiting.vue`，纯视图判定与动作装配集中到 `utils/groupDetailView.ts`；详情页在重新生成期间原地隐藏原采用发言并展示 `pending_candidate` 与流内等待指示，重生成暂停或失败时提供单轮分段切换而非上下堆叠两套发言；发送时即时展示乐观轮次与流内思考/接话占位，并在真实轮次落库后允许提前输入草稿，后台轮询刷新不再反复翻转 `loadingRounds`。`components/chat/GroupUtterances.vue` 只展示按 Persona 匹配头像的发言正文，共用于采用内容和候选预览，不负责提交、轮询或状态重放。入群资料与候选状态仍显式区分，完整界面批次见 [M6 计划](../plans/group-chat/M6_INTERFACE_AND_ACCEPTANCE.md)。
+群聊页面由 `pages/group/` 提供（`detail.vue` 样式外拆至 `detail.css`），继续由 `useGroupSessions.ts` 和 `useGroupRoundFlow.ts` 管理请求与候选生命周期。轮次列表、滚动容器（复用 `ChatScrollShell.vue`）、草稿/采用切换与等待提示拆至 `GroupRoundList.vue` 与 `GroupRoundWaiting.vue`，纯视图判定与动作装配集中到 `utils/groupDetailView.ts`；输入框上方常驻「先不插话 · 继续聊」旁观入口与三档节奏切换胶囊，生成期间提供主动停止按钮（`cancelGroupOperation`），并使用 `roundSyncStamp` 按需刷新轮次；重新生成期间原地隐藏原采用发言并展示 `pending_candidate` 与流内等待指示，暂停或失败时提供单轮分段切换而非上下堆叠两套发言；发送时即时展示乐观轮次与流内思考/接话占位，并在真实轮次落库后允许提前输入草稿，后台轮询刷新不再反复翻转 `loadingRounds`。`components/chat/GroupUtterances.vue` 只展示按 Persona 匹配头像的发言正文，共用于采用内容和候选预览，不负责提交、轮询或状态重放。入群资料与候选状态仍显式区分，完整界面批次见 [M6 计划](../plans/group-chat/M6_INTERFACE_AND_ACCEPTANCE.md)。
 
-`GroupMemberStates.vue` 共用于当前采用状态和候选预览，按成员展示状态、继承认知与候选可用的个人认识，不发起请求。`useGroupRoundFlow.loadAdoptedState()` 独立保存当前采用状态，按群版本、最新轮次/候选及 revision 校验读取结果；选择或确认变化、处理操作、离页和切服使旧数据与在途读取失效。读取不改变采用选择、不派发模型，也不影响原有候选预览。
+`GroupMemberStates.vue` 用于候选弹窗（`GroupCandidateModal.vue`）内的成员状态与成长预览，不发起请求；群聊详情的当前采用状态直接在 `GroupChatDrawer.vue` 中通过 `ChatDrawer` 与 `RoleStatePanel` 展示。`useGroupRoundFlow.loadAdoptedState()` 独立保存当前采用状态，按群版本、最新轮次/候选及 revision 校验读取结果；选择或确认变化、处理操作、离页和切服使旧数据与在途读取失效。读取不改变采用选择、不派发模型，也不影响原有候选预览。
 
 `useGroupPortraits.ts` 管理成员立绘查询、素材分页与一次性选择写入，复用群聊详情的页面/服务器代际。写入时暂停旧轮次视图并阻止聊天写操作，结束后通过 GET 重读；不自动重发 PUT，也不调用单聊选择接口。轮次发言和候选状态展示各自快照中的图像，缺失素材及旧响应回退头像。上传和素材管理仍由角色档案负责。
 
@@ -55,7 +55,7 @@ src/main.ts + App.vue + pages.json
 
 ## 接口与平台边界
 
-`pages/group/` 提供独立的群聊列表、创建和详情，入口位于故事首页。`composables/useGroupSessions.ts` 管理分页、成员来源、提交与删除；页面只负责展示和导航，不进入单聊聊天 Store。类型与领域 API 沿用 M1-C 的独立模块。
+`pages/group/` 提供群聊列表、创建和详情页面；故事首页通过 `utils/homeStories.ts` 将单聊与群聊按最近活动混排展示，并通过右上角 `+` 菜单跳转到 `/pages/group/create` 发起群聊（`pages/group/index.vue` 保留独立列表视图）。`composables/useGroupSessions.ts` 管理分页、成员来源、提交与删除；页面只负责展示和导航，不进入单聊聊天 Store。类型与领域 API 沿用 M1-C 的独立模块。
 
 M2-C 在详情增加只读轮次列表，独立的 GroupRound/GroupUtterance 类型保留作者 Persona ID 和轮内 sequence，界面通过成员位置区分同名角色。按整轮加载，保留失败前缀；刷新/翻页错误保留已有内容并重试原页。详情、历史读取各用请求版本，切故事、切服、离页或删除后失效，历史响应不能回填新目标。M4-D 在此基础上增加操作与恢复，Mock 仍仅从独立 groupRounds 集合读取虚构样本，不模拟生成。
 
@@ -63,7 +63,7 @@ M2-C 在详情增加只读轮次列表，独立的 GroupRound/GroupUtterance 类
 
 M3-D 的 `utils/groupRounds.ts` 负责候选状态和停止提示，缺少新增字段的旧响应仍可阅读，未知失败码不直接显示。专用 H5 构建 `VITE_GROUP_PREVIEW=true` 由 Vite 注入标记和构建常量；`api/config.ts` 只在该构建中固定当前页面来源、忽略已存地址/密钥并拒绝写请求。普通构建和 App/小程序继续使用原连接配置，M4-D 的操作入口不改变该只读预览保护。
 
-M4-C 扩展 `api/groupSessions.ts` 与 `types/groupSessions.ts`，提供发送、重生成、续接、选择、撤回以及请求/候选 GET；每次调用只发一次请求，不在 API 层轮询或自动重发。查询 UUID 按路径编码，current、操作 revision 与候选 revision 分开表达；旧 rounds 响应继续兼容。Mock 拒绝新增生成与恢复能力。
+`api/groupSessions.ts` 与 `types/groupSessions.ts` 提供发送（含 `observe` 旁观模式）、重生成、续接、选择、撤回、取消任务、标题重命名、聊天节奏档位、成员立绘、成员状态手动校正、成员 Prompt 预览、群内记忆读取与局部编辑/软删除，以及请求/候选查询；每次写调用只发一次请求，不在 API 层轮询或自动重发。查询 UUID 按路径编码，current、操作 revision 与候选 revision 分开表达；旧 rounds 响应继续兼容。Mock 仅支持原卡起步的创建/列表/详情/删除、标题与节奏更新及只读样本读取，拒绝生成、恢复与状态/立绘/记忆写能力。
 
 M4-D 的 `composables/useGroupRoundFlow.ts` 管理整轮读取、候选预览、一次 POST 与 GET 恢复，详情 composable 提供页面作用域和删除互斥。请求 ID 在发送前按服务器与群聊写入 uni 存储，终态补刷成功才清除；查询错误停止轮询并保留待确认状态，返回页面先恢复请求或服务端活动任务。较旧会话版本及同候选/操作的旧版本快照不能倒退当前状态。
 
@@ -81,4 +81,4 @@ M4-D 的 `composables/useGroupRoundFlow.ts` 管理整轮读取、候选预览、
 
 初评发现、已完成的边界修复和后续拆分原则见 [生命周期评估](../plans/CHAT_LIFECYCLE_REVIEW.md)。纯请求装配与候选快照同步已抽离至 `utils/chatRequest.ts`，其余流式状态与传输生命周期仍保留在 `chatStore.ts`。
 
-群聊成员状态与消息展示复用 `ChatDrawer`（通过 `GroupChatDrawer.vue` 组合成员切换、只读 `RoleStatePanel` 与 `GroupPortraitPicker.vue`；单聊通过 `SingleChatDrawer.vue` 组合可写能力）、`AffectionMeter`、`RoleStatePanel`、`ChatBubble`、`ChatActionBar` 和 `MemoryManagerModal`。群聊通过成员上下文及只读适配接入，不能调用单聊 Store 的候选修改、TTS 或单聊记忆写接口；成员记忆由 groupSessions API 独立读取。
+群聊成员状态与消息展示复用 `ChatDrawer`（通过 `GroupChatDrawer.vue` 组合成员切换、成员 `RoleStatePanel`、`GroupPortraitPicker.vue` 与聊天节奏控制；单聊通过 `SingleChatDrawer.vue` 组合可写能力）、`AffectionMeter`、`RoleStatePanel`、`ChatBubble`、`ChatActionBar` 和 `MemoryManagerModal`。其中成员角色状态校正（`updateGroupMemberRoleState`）和群内本地有效记忆的编辑/软删除（`updateGroupMemberMemory` / `deleteGroupMemberMemory`）通过 `groupSessions` 专用接口接入并受并发与版本校验保护；入群继承快照、历史原卡以及新增记忆/存量整理在群聊保持只读或关闭，群聊仍禁止调用单聊 Store 写能力、TTS 或单聊记忆写接口。

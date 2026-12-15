@@ -40,7 +40,7 @@ function fixture(initialStorage = []) {
   const scroll = Object.fromEntries(['scrollTop', 'scrollIntoViewId', 'scrollWithAnimation', 'keyboardHeight', 'hasUnreadBelow'].map(key => [key, vue.ref(0)]));
   const anchors = [];
   const focusScrolls = [], modelCalls = [], activations = [], lifecycle = {};
-  Object.assign(scroll, { isAndroid: false, resetPinState() {}, followNewContent() {}, triggerPhasedScroll: () => focusScrolls.push(true),
+  Object.assign(scroll, { isAndroid: false, resetPinState() {}, followNewContent() {}, pinToBottom() {}, triggerPhasedScroll: () => focusScrolls.push(true),
     maintainScrollPosition: (...args) => anchors.push(args) });
   const prefs = { fontScale: 'lg', lineSpacing: 'compact', bubbleStyle: 'novel', colorTheme: 'dark' };
   const settings = { readingPrefs: prefs, selection: { model: 'chosen-model', thinking_mode: 'enabled', reasoning_effort: 'high' },
@@ -349,5 +349,113 @@ test('opening round candidates automatically previews the adopted candidate whil
   resolveCandidates();
   await aborted;
   assert.deepEqual(viewCalls, [[1, 12]]);
+  f.scope.stop();
+});
+
+test('groupDetailView pacing & observe helpers plus detail.vue toolbar actions behave consistently', async () => {
+  const f = fixture();
+  const detailView = createLoader()('utils/groupDetailView.ts');
+  assert.equal(detailView.GROUP_PACING_OPTIONS.length, 3);
+  assert.equal(detailView.resolveGroupPacing(undefined), 'balanced');
+  assert.equal(detailView.resolveGroupPacing('lively'), 'lively');
+  assert.equal(detailView.resolveGroupPacingLabel('concise', true), '简短');
+  assert.equal(detailView.nextGroupPacing('concise'), 'balanced');
+  assert.equal(detailView.nextGroupPacing('balanced'), 'lively');
+  assert.equal(detailView.nextGroupPacing('lively'), 'concise');
+  assert.equal(detailView.canObserveGroupRound({ canSend: true, roundCount: 0, hasGreetings: false }), false);
+  assert.equal(detailView.canObserveGroupRound({ canSend: true, roundCount: 0, hasGreetings: true }), true);
+  assert.equal(detailView.isObserveGroupRound({ user_mode: 'observe', user_content: '' }), true);
+  assert.equal(detailView.isObserveGroupRound({ user_mode: 'message', user_content: 'hi' }), false);
+
+  const pacingCalls = [];
+  const observeCalls = [];
+  f.state.canSend.value = true;
+  f.state.updatePacing = async next => {
+    pacingCalls.push(next);
+    f.state.group.value = { ...f.state.group.value, pacing: next };
+    return true;
+  };
+  f.state.observeRound = async () => { observeCalls.push(true); };
+  f.scroll.pinToBottom = () => {};
+
+  assert.equal(f.view.canObserve.value, true);
+  assert.equal(f.view.pacingCompactLabel.value, '自然');
+  await f.view.cyclePacing();
+  assert.deepEqual(pacingCalls, ['lively']);
+  assert.equal(f.view.pacingCompactLabel.value, '热闹');
+  f.view.observe();
+  assert.equal(observeCalls.length, 1);
+  f.scope.stop();
+});
+
+test('liveUtterance and liveSpeakerEmotions dynamically drive activeSpeaker, backgroundMember, and stageMembers during relay', () => {
+  const f = fixture();
+  f.state.group.value = {
+    session_id: 1,
+    members: [
+      { persona_id: 1, slot: 1, character: { id: 11, name: '甲', avatar_path: 'a.png' }, state: { current_mood: '平静' } },
+      { persona_id: 2, slot: 2, character: { id: 12, name: '乙', avatar_path: 'b.png' }, state: { current_mood: '微醺' } },
+    ],
+  };
+  f.state.liveUtterance.value = {
+    round_id: 3, candidate_id: 10, sequence: 1,
+    speaker_persona_id: 2, speaker_name: '乙', content: '接话中…', reasoning: '思考',
+  };
+  f.state.liveSpeakerEmotions.value = { 2: '开心' };
+
+  assert.equal(f.view.activeSpeaker.value.persona_id, 2);
+  assert.equal(f.view.backgroundMember.value.persona_id, 2);
+  const stage = f.view.stageMembers.value;
+  assert.equal(stage.find(item => item.personaId === 2).isSpeaking, true);
+  assert.equal(stage.find(item => item.personaId === 2).isActive, true);
+  assert.equal(stage.find(item => item.personaId === 2).mood, '开心');
+  f.scope.stop();
+});
+
+test('archived members are excluded from header/stage while all-muted active members block send and show guidance', async () => {
+  const f = fixture();
+  const detailView = createLoader()('utils/groupDetailView.ts');
+  f.state.canGenerate.value = true;
+  f.state.canSend.value = true;
+  f.state.current.value = { group_revision: 1, latest: null, active_operation: null, capabilities: { can_send: true } };
+  f.state.group.value = {
+    session_id: 1,
+    members: [
+      { persona_id: 1, slot: 1, is_muted: true, left_at: null, character: { id: 11, name: '甲', avatar_path: 'a.png' }, state: {} },
+      { persona_id: 2, slot: 2, is_muted: true, left_at: null, character: { id: 12, name: '乙', avatar_path: 'b.png' }, state: {} },
+      { persona_id: 3, slot: 3, is_muted: false, left_at: '2026-12-09T10:00:00', character: { id: 13, name: '丙', avatar_path: 'c.png' }, state: {} },
+    ],
+  };
+  await vue.nextTick();
+
+  assert.equal(detailView.getActiveGroupMembers(f.state.group.value.members).length, 2);
+  assert.equal(detailView.getArchivedGroupMembers(f.state.group.value.members).length, 1);
+  assert.equal(detailView.areAllActiveGroupMembersMuted(f.state.group.value.members), true);
+  assert.equal(f.view.headerGroupAvatars.value.length, 2);
+  assert.equal(f.view.stageMembers.value.length, 2);
+  assert.equal(f.view.canSendEffective.value, false);
+  assert.equal(f.view.canObserve.value, false);
+  assert.equal(f.view.roundViewContext.value.canRegenerate, false);
+  assert.equal(f.view.roundViewContext.value.canGenerate, false);
+  assert.match(f.view.composerFeedback.value, /暂离/);
+
+  f.view.openMemberMemories(3);
+  assert.equal(f.view.memoryModalReadOnly.value, true);
+  f.view.openMemberMemories(1);
+  assert.equal(f.view.memoryModalReadOnly.value, false);
+
+  f.state.canRegenerate.value = true;
+  f.state.group.value = {
+    session_id: 1,
+    members: [
+      { persona_id: 1, slot: 1, is_muted: false, left_at: null, character: { id: 11, name: '甲', avatar_path: 'a.png' }, state: {} },
+      ...f.state.group.value.members.slice(1),
+    ],
+  };
+  await vue.nextTick();
+  assert.equal(f.view.canSendEffective.value, true);
+  assert.equal(f.view.roundViewContext.value.canRegenerate, true);
+  assert.equal(f.view.roundViewContext.value.canGenerate, true);
+  assert.equal(f.view.composerFeedback.value, '');
   f.scope.stop();
 });

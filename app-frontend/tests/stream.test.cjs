@@ -135,3 +135,71 @@ test("a failed mini-program stream is never replayed as a second chat POST", asy
   assert.equal(count, 1);
   assert.equal(result.errors.length, 1);
 });
+
+const groupWire = [
+  'data: {"event":"snapshot","operation_id":1,"round_id":2,"candidate_id":3,"kind":"send","stage":"director","call_count":1,"live_utterance":null,"saved_utterances":[]}\n\n',
+  'data: {"event":"speaker_start","round_id":2,"candidate_id":3,"sequence":1,"speaker_persona_id":10,"speaker_name":"甲"}\n\n',
+  'data: {"event":"reasoning_chunk","round_id":2,"candidate_id":3,"sequence":1,"speaker_persona_id":10,"reasoning_chunk":"想一想"}\n\n',
+  'data: {"event":"chunk","round_id":2,"candidate_id":3,"sequence":1,"speaker_persona_id":10,"chunk":"你好🙂"}\n\n',
+  'data: {"event":"utterance_saved","round_id":2,"candidate_id":3,"revision":3,"utterance":{"item_id":99,"sequence":1,"speaker_persona_id":10,"speaker_name":"甲","content":"你好🙂","created_at":"2026-12-06T12:00:00"}}\n\n',
+  'data: {"event":"done","operation_id":1,"round_id":2,"candidate_id":3,"status":"succeeded","finish_reason":"wait_user","error_code":null,"revision":4}\n\n',
+].join("");
+
+test("H5 receiveGroupStream uses GET without body and parses group relay events", async () => {
+  const bytes = new TextEncoder().encode(groupWire);
+  let index = 0;
+  let capturedInit = null;
+  const reader = {
+    read: async () => index < bytes.length ? { done: false, value: bytes.slice(index, index += 5) } : { done: true },
+    cancel: async () => {},
+    releaseLock: () => {},
+  };
+  const load = createLoader({
+    platform: "H5",
+    globals: {
+      fetch: async (url, init) => {
+        capturedInit = { url, method: init.method, body: init.body, headers: init.headers };
+        return { ok: true, body: { getReader: () => reader } };
+      },
+    },
+  });
+  const events = [];
+  const errors = [];
+  await load("api/chatStream.ts").receiveGroupStream(
+    "https://a.invalid/group-sessions/1/requests/uuid/stream",
+    { "X-API-Key": "k", Accept: "text/event-stream" },
+    { event: ev => events.push(ev), error: err => errors.push(err) }
+  );
+  assert.equal(capturedInit.method, "GET");
+  assert.equal(capturedInit.body, undefined);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(events.map(e => e.event), ["snapshot", "speaker_start", "reasoning_chunk", "chunk", "utterance_saved", "done"]);
+  assert.equal(events[3].chunk, "你好🙂");
+});
+
+test("mini-program receiveGroupStream uses GET uni.request without data and handles truncated stream error once", async () => {
+  let reqOptions = null;
+  const load = createLoader({
+    platform: "MP-WEIXIN",
+    globals: {
+      uni: {
+        request(options) {
+          reqOptions = options;
+          queueMicrotask(() => options.success({ statusCode: 200, data: 'data: {"event":"stage","round_id":1,"candidate_id":2,"stage":"director"}\n\n' }));
+          return { abort() {} };
+        },
+      },
+    },
+  });
+  const events = [];
+  const errors = [];
+  await load("api/chatStream.ts").receiveGroupStream(
+    "https://a.invalid/group-sessions/1/requests/uuid/stream",
+    { Accept: "text/event-stream" },
+    { event: ev => events.push(ev), error: err => errors.push(err) }
+  );
+  assert.equal(reqOptions.method, "GET");
+  assert.equal("data" in reqOptions, false);
+  assert.equal(events.length, 1);
+  assert.equal(errors.length, 1);
+});

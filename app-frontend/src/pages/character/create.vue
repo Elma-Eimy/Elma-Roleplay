@@ -181,13 +181,25 @@
     </view>
     <CharacterImportSheet v-model:isOpen="isImportOpen" :current="{ ...form, avatar_path: avatarPreview }" :character-id="editingCharId" @apply="applyImportedCard" @charx-imported="onCharxImported" />
     <NewSessionModal v-model:isOpen="isStoryPickerOpen" :character-name="form.name" :first-mes="form.first_mes" :alternate-greetings="alternateGreetings" @confirm="saveCharacter" />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
 import type { CharxImportResult } from "@/types/charx";
 import { ref, computed } from "vue";
-import { onLoad } from "@dcloudio/uni-app";
+import { onLoad, onHide } from "@dcloudio/uni-app";
 import { uploadAvatar, createCharacter, updateCharacter, getAvatarUrl, getCharacter } from "@/api/characters";
 import type { CharacterBase } from "@/api/characters";
 import { createSession } from "@/api/sessions";
@@ -197,9 +209,17 @@ import AvatarImage from "@/components/common/AvatarImage.vue";
 import CharacterImportSheet from "@/components/character/CharacterImportSheet.vue";
 import CharacterGreetings from "@/components/character/CharacterGreetings.vue";
 import NewSessionModal from "@/components/common/NewSessionModal.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { getCardGreetings, getCardMetadata, getEmbeddedEntries, cardImportError } from "@/utils/characterCard";
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+let isAndroid = false;
+// #ifdef APP-PLUS
+isAndroid = uni.getSystemInfoSync().platform === "android";
+// #endif
+onHide(() => { resetConfirm(); });
 type AdvancedSectionKey = "identity" | "dialogue" | "system" | "openings";
 
 const advancedSections = ref<Record<AdvancedSectionKey, boolean>>({
@@ -243,9 +263,20 @@ const selectedGreetingText = computed({
   },
 });
 const addGreeting = () => { const values = [...alternateGreetings.value, ""]; form.value.extensions = { ...form.value.extensions, alternate_greetings: values }; selectedGreetingIndex.value = values.length - 1; };
-const removeGreeting = () => {
-  const index = selectedGreetingIndex.value; if (index === null) return;
-  uni.showModal({ title: "删除备用开场？", content: "仅从角色设定移除，已有故事中的消息会保留。保存后生效。", success: result => { if (result.confirm) { const values = [...alternateGreetings.value]; values.splice(index, 1); form.value.extensions = { ...form.value.extensions, alternate_greetings: values }; selectedGreetingIndex.value = null; } } });
+const removeGreeting = async () => {
+  const index = selectedGreetingIndex.value;
+  if (index === null) return;
+  const confirmed = await confirm({
+    title: "删除备用开场？",
+    content: "仅从角色设定移除，已有故事中的消息会保留。保存后生效。",
+    confirmText: "移除开场",
+    tone: "danger",
+  });
+  if (!confirmed) return;
+  const values = [...alternateGreetings.value];
+  values.splice(index, 1);
+  form.value.extensions = { ...form.value.extensions, alternate_greetings: values };
+  selectedGreetingIndex.value = null;
 };
 const applyImportedCard = (card: CharacterBase) => { form.value = card; avatarPreview.value = card.avatar_path || ""; importedName.value = card.name; selectedGreetingIndex.value = null; isImportOpen.value = false; };
 
@@ -387,7 +418,15 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
         const response = await createCharacter(characterData);
         if (response.created === false) {
           uni.hideLoading();
-          uni.showModal({ title: "服务器未允许同名创建", content: "当前连接的服务器版本尚未放开同名角色新建。可以修改姓名、更新后端服务，或打开已有档案。", confirmText: "打开档案", cancelText: "继续编辑", success: result => { if (result.confirm) uni.navigateTo({ url: `/pages/character/detail?id=${response.character_id}` }); } });
+          const openExisting = await confirm({
+            title: "服务器未允许同名创建",
+            content: "当前连接的服务器版本尚未放开同名角色新建。可以修改姓名、更新后端服务，或打开已有档案。",
+            confirmText: "打开档案",
+            cancelText: "继续编辑",
+          });
+          if (openExisting) {
+            uni.navigateTo({ url: `/pages/character/detail?id=${response.character_id}` });
+          }
           return;
         }
         id = response.character_id; savedNewCharacterId.value = id;
@@ -399,7 +438,13 @@ const saveCharacter = async (story: { title: string; greeting_index: number | nu
       } else uni.redirectTo({ url: `/pages/character/detail?id=${id}` });
     }
   } catch (failure) {
-    uni.showModal({ title: savedNewCharacterId.value !== null ? "角色已保存，后续操作未完成" : "保存未完成", content: cardImportError(failure) + (savedNewCharacterId.value !== null ? " 可以重试，或点击存入画册查看角色。" : ""), showCancel: false });
+    uni.hideLoading();
+    await confirm({
+      title: savedNewCharacterId.value !== null ? "角色已保存，后续操作未完成" : "保存未完成",
+      content: cardImportError(failure) + (savedNewCharacterId.value !== null ? " 可以重试，或点击存入画册查看角色。" : ""),
+      confirmText: "知道了",
+      showCancel: false,
+    });
   } finally { uni.hideLoading(); isSaving.value = false; }
 };
 </script>

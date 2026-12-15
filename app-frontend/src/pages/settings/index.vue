@@ -212,6 +212,19 @@
       @save="saveBaseUrl"
     />
 
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
+
     <!-- 自定义底部导航栏 -->
     <TabBar activeTab="settings" />
   </view>
@@ -219,11 +232,13 @@
 
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onShow, onHide } from "@dcloudio/uni-app";
 import TabBar from "@/components/common/TabBar.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
 import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
 import AppStatusState from "@/components/common/AppStatusState.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { USE_MOCK, getSavedBaseUrl, setSavedBaseUrl, setSavedApiKey } from "@/api/config";
 import { getSettings, updateSettings, DEFAULT_SETTINGS, type AppSettings } from "@/api/settings";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
@@ -251,6 +266,11 @@ import ApiKeyModal from "./ApiKeyModal.vue";
 import ServerUrlModal from "./ServerUrlModal.vue";
 
 const chatSettingsStore = useChatSettingsStore();
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+let isAndroid = false;
+// #ifdef APP-PLUS
+isAndroid = uni.getSystemInfoSync().platform === "android";
+// #endif
 const isMock = ref(USE_MOCK);
 const activeSection = ref<SettingsSection>("models");
 
@@ -435,6 +455,10 @@ onShow(() => {
   void loadServerSettings({ silent: hasLoadedOnce.value });
 });
 
+onHide(() => {
+  resetConfirm();
+});
+
 function retryLoadSettings() {
   void loadServerSettings({ forceResetDraft: dirtyKeys.value.length === 0 });
   void chatSettingsStore.refreshModels();
@@ -461,9 +485,10 @@ async function saveDraftSettings() {
   if (isMock.value || isSavingSettings.value) return;
   const patch = buildSettingsPatch(savedSettings.value, draftSettings.value);
   if (Object.keys(patch).length === 0) {
-    uni.showModal({
+    await confirm({
       title: "请先完善模型选择",
       content: "对话、翻译、记忆与语音模型的 ID 不能为空，请检查后重试。",
+      confirmText: "知道了",
       showCancel: false,
     });
     return;
@@ -486,9 +511,10 @@ async function saveDraftSettings() {
   } catch (e) {
     uni.hideLoading();
     const detail = extractErrorDetail(e, "请检查连接或模型配置后重试。");
-    uni.showModal({
+    await confirm({
       title: "引擎设置未保存",
       content: detail,
+      confirmText: "知道了",
       showCancel: false,
     });
     console.error("Failed to save settings", e);
@@ -555,23 +581,20 @@ const saveBaseUrl = (url: string) => {
   }
 };
 
-const handleResetDatabase = () => {
-  uni.showModal({
+const handleResetDatabase = async () => {
+  const confirmed = await confirm({
     title: "重置本地数据",
     content: "确定要重置本地数据库吗？所有新创建的角色和会话记录将被清空，并恢复为初始默认示例数据。",
-    confirmColor: "#d9655d",
-    cancelColor: "#64716b",
-    success: (res) => {
-      if (res.confirm) {
-        try {
-          uni.removeStorageSync("ai_roleplay_mock_db");
-          uni.showToast({ title: "重置成功", icon: "success", duration: 1500 });
-        } catch {
-          uni.showToast({ title: "重置失败", icon: "none" });
-        }
-      }
-    },
+    confirmText: "确定重置",
+    tone: "danger",
   });
+  if (!confirmed) return;
+  try {
+    uni.removeStorageSync("ai_roleplay_mock_db");
+    uni.showToast({ title: "重置成功", icon: "success", duration: 1500 });
+  } catch {
+    uni.showToast({ title: "重置失败", icon: "none" });
+  }
 };
 
 const goToLorebooks = () => {

@@ -5,10 +5,12 @@ import { getBaseUrl } from "@/api/config";
 import { onServerChange } from "@/utils/connectionEvents";
 
 export const STORY_PALETTES = [
-  { id: "sage", name: "绿色", color: "#527c69", soft: "#e8f1ec", mist: "#b6d2c3" },
-  { id: "rose", name: "粉色", color: "#a4556e", soft: "#f7e9ee", mist: "#e0b8c5" },
-  { id: "blue", name: "蓝色", color: "#496f9d", soft: "#e8eff8", mist: "#b6cbe4" },
-  { id: "amber", name: "棕色", color: "#90652e", soft: "#f6eedf", mist: "#dfc9a4" },
+  { id: "sage", name: "青松", color: "#527c69", soft: "#e8f1ec", mist: "#b6d2c3" },
+  { id: "rose", name: "暮玫瑰", color: "#a4556e", soft: "#f7e9ee", mist: "#e0b8c5" },
+  { id: "blue", name: "雾蓝", color: "#496f9d", soft: "#e8eff8", mist: "#b6cbe4" },
+  { id: "amber", name: "琥珀", color: "#90652e", soft: "#f6eedf", mist: "#dfc9a4" },
+  { id: "lilac", name: "丁香", color: "#7c629c", soft: "#f1ecf7", mist: "#cec0e0" },
+  { id: "ink", name: "墨玉", color: "#3f5963", soft: "#e7eef0", mist: "#b2c6cd" },
 ] as const;
 export type StoryPaletteId = typeof STORY_PALETTES[number]["id"];
 export interface StoryKeepsake {
@@ -71,6 +73,16 @@ export function useCharacterPalette(
       uni.showToast({ title: "配色保存失败，请重试", icon: "none" });
     }
   };
+  const clearPalette = () => {
+    const cid = characterId();
+    if (!cid || endpoint !== getBaseUrl()) return;
+    try {
+      uni.removeStorageSync(`character_palette_v1:${endpoint}:${cid}`);
+      savedPaletteId.value = null;
+    } catch {
+      uni.showToast({ title: "恢复主题配色失败，请重试", icon: "none" });
+    }
+  };
   watch(characterId, reload, { immediate: true, flush: "sync" });
   if (options.registerServerChange !== false) {
     const unsubscribe = onServerChange(resetForServer);
@@ -79,7 +91,7 @@ export function useCharacterPalette(
   const paletteId = computed<StoryPaletteId>(() => savedPaletteId.value ?? "sage");
   const hasCustomPalette = computed(() => savedPaletteId.value !== null);
   const paletteStyle = computed(() => buildStoryPaletteStyle(paletteId.value));
-  return { savedPaletteId, paletteId, hasCustomPalette, paletteStyle, reload, resetForServer, selectPalette };
+  return { savedPaletteId, paletteId, hasCustomPalette, paletteStyle, reload, resetForServer, selectPalette, clearPalette };
 }
 
 export function useStoryKeepsakes(sessionId: Ref<number | null>, characterId: () => number | undefined) {
@@ -143,11 +155,13 @@ export function useStoryKeepsakes(sessionId: Ref<number | null>, characterId: ()
   return {
     cards,
     paletteId: paletteState.paletteId,
+    hasCustomPalette: paletteState.hasCustomPalette,
     paletteStyle: paletteState.paletteStyle,
     isOpen,
     save,
     rename,
     remove,
     selectPalette: paletteState.selectPalette,
+    clearPalette: paletteState.clearPalette,
   };
 }

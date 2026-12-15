@@ -18,6 +18,7 @@ from core.models.base import Base, MessageRole
 class Session(Base):
     __tablename__ = "sessions"
     __table_args__ = (CheckConstraint("kind IN ('single', 'group')", name="ck_sessions_kind"),
+                      CheckConstraint("group_pacing IN ('concise', 'balanced', 'lively')", name="ck_sessions_group_pacing"),
                       Index("uq_sessions_id_kind", "id", "kind", unique=True),
                       {"sqlite_autoincrement": True})
 
@@ -25,6 +26,7 @@ class Session(Base):
     kind = Column(String(10), nullable=False, default="single", server_default="single")
     group_revision = Column(Integer, CheckConstraint("group_revision >= 0", name="ck_group_revision"),
                             nullable=False, default=0, server_default="0")
+    group_pacing = Column(String(20), nullable=False, default="balanced", server_default="balanced")
     shared_setting = Column(Text, nullable=True)
     user_nickname = Column(String(50), nullable=True)
     parent_session_id = Column(
@@ -107,7 +109,7 @@ class ContextCheckpoint(Base):
 
 # ──────────────────────────────────────────────
 # 3. 子人格/动态状态表 (SessionPersona)
-#    单聊拥有 slot 0；群聊成员使用 slot 1–3。
+#    单聊拥有 slot 0；群聊成员使用 slot >= 1（活跃成员 2–5 名）。
 #
 #    parent_persona_id 构成继承链：
 #      session1.persona(id=1)
@@ -123,12 +125,18 @@ class SessionPersona(Base):
     __table_args__ = (
         UniqueConstraint("session_id", "member_slot", name="uq_personas_session_slot"),
         UniqueConstraint("session_id", "character_id", name="uq_personas_session_character"),
-        CheckConstraint("member_slot BETWEEN 0 AND 3", name="ck_personas_member_slot"),
+        CheckConstraint("member_slot >= 0", name="ck_personas_member_slot"),
+        CheckConstraint(
+            "member_slot > 0 OR (is_muted = 0 AND left_at IS NULL)",
+            name="ck_personas_single_active",
+        ),
         Index("uq_personas_session_id_id", "session_id", "id", unique=True),
     )
 
     id           = Column(Integer, primary_key=True, index=True)
     member_slot = Column(Integer, nullable=False, default=0, server_default="0")
+    is_muted    = Column(Boolean, nullable=False, default=False, server_default="0")
+    left_at     = Column(DateTime, nullable=True)
     session_id   = Column(
         Integer,
         ForeignKey("sessions.id", ondelete="CASCADE"),

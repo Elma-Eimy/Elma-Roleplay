@@ -5,11 +5,105 @@
 
 import type {
   GroupCurrentState,
+  GroupLiveStage,
+  GroupLiveUtterance,
   GroupOperationKind,
+  GroupPacing,
   GroupRound,
   GroupSessionMember,
   GroupUtterance,
 } from "../types/groupSessions";
+
+export const GROUP_MIN_MEMBERS = 2;
+export const GROUP_MAX_MEMBERS = 5;
+
+export function getActiveGroupMembers<T extends Pick<GroupSessionMember, "left_at">>(
+  members: ReadonlyArray<T>
+): T[] {
+  return members.filter((member) => !member.left_at);
+}
+
+export function getArchivedGroupMembers<T extends Pick<GroupSessionMember, "left_at">>(
+  members: ReadonlyArray<T>
+): T[] {
+  return members.filter((member) => !!member.left_at);
+}
+
+export function areAllActiveGroupMembersMuted(
+  members: ReadonlyArray<Pick<GroupSessionMember, "left_at" | "is_muted">>
+): boolean {
+  const active = getActiveGroupMembers(members);
+  return active.length > 0 && active.every((member) => !!member.is_muted);
+}
+
+export interface GroupPacingOption {
+  value: GroupPacing;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const GROUP_PACING_OPTIONS: ReadonlyArray<GroupPacingOption> = [
+  { value: "concise", label: "简短收口", shortLabel: "简短", description: "1–2 句精炼回应后尽快交还给你" },
+  { value: "balanced", label: "自然节奏", shortLabel: "自然", description: "按情境自然接话，不过早冷场也不拖沓" },
+  { value: "lively", label: "爱接茬多聊", shortLabel: "热闹", description: "鼓励角色多聊几回合，互相接茬补刀" },
+];
+
+export function resolveGroupPacing(pacing?: GroupPacing | string | null): GroupPacing {
+  if (pacing === "concise" || pacing === "balanced" || pacing === "lively") return pacing;
+  return "balanced";
+}
+
+export function resolveGroupPacingLabel(pacing?: GroupPacing | string | null, compact = false): string {
+  const normalized = resolveGroupPacing(pacing);
+  const found = GROUP_PACING_OPTIONS.find(item => item.value === normalized) || GROUP_PACING_OPTIONS[1];
+  return compact ? found.shortLabel : found.label;
+}
+
+export function nextGroupPacing(pacing?: GroupPacing | string | null): GroupPacing {
+  const current = resolveGroupPacing(pacing);
+  const index = GROUP_PACING_OPTIONS.findIndex(item => item.value === current);
+  return GROUP_PACING_OPTIONS[(index + 1) % GROUP_PACING_OPTIONS.length].value;
+}
+
+export function canObserveGroupRound(input: { canSend: boolean; roundCount: number; hasGreetings: boolean }): boolean {
+  return !!input.canSend && (input.roundCount > 0 || !!input.hasGreetings);
+}
+
+export function isObserveGroupRound(round: Pick<GroupRound, "user_mode" | "user_content">): boolean {
+  return round.user_mode === "observe" || !round.user_content.trim();
+}
+
+export function canEditGroupMemberState(input: {
+  useMock: boolean;
+  operationBusy: boolean;
+  loading: boolean;
+  deleting: boolean;
+  historyStale: boolean;
+  hasAdoptedStateView: boolean;
+  memberArchived?: boolean;
+  current: GroupCurrentState | null;
+  rounds: ReadonlyArray<GroupRound>;
+}): boolean {
+  if (
+    input.useMock
+    || input.operationBusy
+    || input.loading
+    || input.deleting
+    || input.historyStale
+    || !input.hasAdoptedStateView
+    || input.memberArchived
+  ) {
+    return false;
+  }
+  const latest = input.current?.latest;
+  if (!latest || !latest.candidate_id) return true;
+  if (latest.confirmed) return false;
+  const round = input.rounds.find(
+    item => item.round_id === latest.round_id && item.candidate_id === latest.candidate_id
+  );
+  return round?.status === "awaiting_confirmation";
+}
 
 export type GroupRoundTab = "pending" | "adopted";
 
@@ -87,10 +181,10 @@ export interface GroupHeaderAvatarItem {
 }
 
 export function buildGroupHeaderAvatars(
-  members: ReadonlyArray<Pick<GroupSessionMember, "character">>,
+  members: ReadonlyArray<Pick<GroupSessionMember, "character" | "left_at">>,
   resolveUrl: (avatarPath: string) => string
 ): GroupHeaderAvatarItem[] {
-  return members.slice(0, 3).map((member) => ({
+  return getActiveGroupMembers(members).slice(0, 3).map((member) => ({
     name: member.character?.name || "角",
     avatarUrl: member.character?.avatar_path ? resolveUrl(member.character.avatar_path) : "",
   }));
@@ -124,27 +218,28 @@ export interface BuildGroupStageMembersInput {
  * 主焦点优先级：手动锁定 > 当前正在发言 > 最近发言 > 首位成员。
  */
 export function buildGroupStageMembers(input: BuildGroupStageMembersInput): GroupStageMember[] {
-  if (!input.members.length) return [];
+  const activeMembers = getActiveGroupMembers(input.members);
+  if (!activeMembers.length) return [];
 
   const hasMember = (personaId: number | null | undefined): personaId is number =>
-    typeof personaId === "number" && input.members.some((member) => member.persona_id === personaId);
+    typeof personaId === "number" && activeMembers.some((member) => member.persona_id === personaId);
 
   const activeId =
     (hasMember(input.focusedPersonaId) && input.focusedPersonaId) ||
     (hasMember(input.activeSpeakerPersonaId) && input.activeSpeakerPersonaId) ||
     (hasMember(input.lastSpeakerPersonaId) && input.lastSpeakerPersonaId) ||
-    input.members[0].persona_id;
+    activeMembers[0].persona_id;
 
   let visibleMembers: ReadonlyArray<GroupSessionMember>;
-  if (input.members.length <= 3) {
-    visibleMembers = input.members;
+  if (activeMembers.length <= 3) {
+    visibleMembers = activeMembers;
   } else {
-    const firstThree = input.members.slice(0, 3);
+    const firstThree = activeMembers.slice(0, 3);
     if (firstThree.some((member) => member.persona_id === activeId)) {
       visibleMembers = firstThree;
     } else {
-      const activeMember = input.members.find((member) => member.persona_id === activeId);
-      visibleMembers = activeMember ? [...input.members.slice(0, 2), activeMember] : firstThree;
+      const activeMember = activeMembers.find((member) => member.persona_id === activeId);
+      visibleMembers = activeMember ? [...activeMembers.slice(0, 2), activeMember] : firstThree;
     }
   }
 
@@ -249,6 +344,65 @@ export function resolveDisplayedUtterances(round: GroupRound, tab: GroupRoundTab
   return tab === "pending" ? (round.pending_candidate?.utterances ?? []) : round.utterances;
 }
 
+export function mergeGroupRoundUtterances(
+  persisted: ReadonlyArray<GroupUtterance>,
+  streamed?: ReadonlyArray<GroupUtterance> | null
+): GroupUtterance[] {
+  if (!streamed || !streamed.length) return [...persisted];
+  const bySequence = new Map<number, GroupUtterance>();
+  for (const item of persisted) {
+    bySequence.set(item.sequence, item);
+  }
+  for (const item of streamed) {
+    const existing = bySequence.get(item.sequence);
+    if (!existing) {
+      bySequence.set(item.sequence, item);
+    }
+  }
+  return Array.from(bySequence.values()).sort((a, b) => a.sequence - b.sequence);
+}
+
+export function resolveTargetRoundCandidateId(
+  round: Pick<GroupRound, "candidate_id" | "pending_candidate">,
+  tab: GroupRoundTab,
+  activeCandidateId?: number | null
+): number | null {
+  if (tab === "pending") {
+    if (activeCandidateId && activeCandidateId !== round.candidate_id) {
+      return activeCandidateId;
+    }
+    return round.pending_candidate?.candidate_id ?? null;
+  }
+  return round.candidate_id ?? activeCandidateId ?? null;
+}
+
+export function resolveRoundLiveUtterance(
+  round: GroupRound,
+  tab: GroupRoundTab,
+  live: GroupLiveUtterance | null | undefined,
+  mergedUtterances: ReadonlyArray<GroupUtterance>,
+  activeCandidateId?: number | null
+): GroupLiveUtterance | null {
+  if (!live || live.round_id !== round.round_id) return null;
+  const targetCandidateId = resolveTargetRoundCandidateId(round, tab, activeCandidateId);
+  if (!targetCandidateId || live.candidate_id !== targetCandidateId) return null;
+  if (mergedUtterances.some(item => item.sequence === live.sequence)) return null;
+  return live;
+}
+
+export function buildGroupRelayCopy(
+  displayedCount: number,
+  activeSpeakerName: string | null,
+  liveStage?: GroupLiveStage | null
+): string {
+  if (activeSpeakerName) return `${activeSpeakerName} 正在接话…`;
+  if (liveStage === "finishing") return "本轮对话即将收尾…";
+  if (liveStage === "director") {
+    return displayedCount > 0 ? "正在倾听下文，准备下一位回应…" : "导演正在调度角色登场…";
+  }
+  return buildGroupContinuationCopy(displayedCount, activeSpeakerName);
+}
+
 export function buildGroupWaitingTitle(
   round: GroupRound | undefined,
   ctx: Pick<
@@ -351,6 +505,9 @@ export function resolveGroupComposerFeedback(ctx: GroupComposerFeedbackContext):
     return speaker ? `${speaker.character.name} 正在接话…` : "正在等角色回复…";
   }
   if (ctx.historyStale) return "剧情已有更新，刷新后继续。";
+  if (!ctx.operationBusy && areAllActiveGroupMembersMuted(ctx.members)) {
+    return "当前所有在场成员均已暂离，请在群聊抽屉恢复至少一位成员后再继续。";
+  }
   if (!ctx.operationBusy && ctx.notice && !ctx.notice.startsWith("操作已完成")
     && !ctx.notice.startsWith("请求已接受")) {
     return ctx.notice;

@@ -35,6 +35,7 @@ class GroupRuntimeOwner:
         self.tasks = set()
         self.executions = {}
         self.operation_tasks = {}
+        self.stream_hub = None
 
 
 class _GroupExecution:
@@ -81,6 +82,8 @@ async def group_execution(session_id, db_engine, owner):
 async def stop_group_executions(owner):
     """停止接收并等待已登记任务；调用方须在此后才释放文件运行权。"""
     owner.accepting = False
+    if owner.stream_hub is not None:
+        owner.stream_hub.close_all()
     tasks = tuple(task for task in owner.tasks if task is not asyncio.current_task())
     for task in tasks:
         task.cancel()

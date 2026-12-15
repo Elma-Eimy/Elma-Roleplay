@@ -1,8 +1,9 @@
 """个人历史的可见范围与不可变投影；调用方持有读写事务。"""
 import logging
 from dataclasses import dataclass
-from sqlalchemy import and_, or_
-from core.models import GroupRound, GroupRoundCandidate, GroupContentItem, GroupContentVisibility
+from sqlalchemy import and_, func, or_
+from core.models import (GroupRound, GroupRoundCandidate, GroupContentItem, GroupContentVisibility,
+                         GroupPersonaOrigin, Session, SessionPersona)
 from services.conversation.session_access import group_session_operation
 from .guards import require_group
 from .unit_protocol import ContentUnit
@@ -54,11 +55,64 @@ def member_history(session_id, persona_id, round_, candidate, before_sequence, l
         GroupContentVisibility.decision == "visible").exists()
     visible = query.filter(or_(and_(GroupRoundCandidate.protocol_version == 1, legacy_visible),
         and_(GroupRoundCandidate.protocol_version == 2, units._has_visible_unit(persona_id, db))))
-    # 缺行不兜底为公开；只向内部日志报告，不向个人 DTO 泄露隐藏项信息。
-    missing = query.outerjoin(GroupContentVisibility, and_(GroupContentVisibility.item_id == GroupContentItem.id,
-            GroupContentVisibility.recipient_persona_id == persona_id)).filter(GroupContentVisibility.item_id.is_(None)).first()
-    if missing:
-        logger.warning("群聊个人历史存在缺失知情记录，已按不可见处理")
+    # 缺行不兜底为公开；先走单次轻查询，仅在存在缺行时核对入群前/退场边界，不增加常规长历史查询次数。
+    has_any_missing = query.outerjoin(
+        GroupContentVisibility,
+        and_(
+            GroupContentVisibility.item_id == GroupContentItem.id,
+            GroupContentVisibility.recipient_persona_id == persona_id,
+        ),
+    ).filter(GroupContentVisibility.item_id.is_(None)).first()
+    if has_any_missing is not None:
+        first_visible_item_id = db.query(func.min(GroupContentVisibility.item_id)).filter(
+            GroupContentVisibility.recipient_persona_id == persona_id
+        ).scalar()
+        is_founding_member = False
+        if first_visible_item_id is None:
+            times = (
+                db.query(GroupPersonaOrigin.captured_at, Session.created_at)
+                .join(SessionPersona, SessionPersona.id == GroupPersonaOrigin.persona_id)
+                .join(Session, Session.id == SessionPersona.session_id)
+                .filter(GroupPersonaOrigin.persona_id == persona_id)
+                .first()
+            )
+            is_founding_member = times is None or times[0] <= times[1]
+        legacy_scope = (
+            GroupContentItem.id >= first_visible_item_id
+            if first_visible_item_id is not None
+            else is_founding_member
+        )
+        snapshot_mentions_member = or_(
+            GroupRoundCandidate.call_snapshot_json.contains(f'"persona_id":{persona_id}}}'),
+            GroupRoundCandidate.call_snapshot_json.contains(f'"persona_id": {persona_id}}}'),
+            GroupRoundCandidate.call_snapshot_json.contains(f'"persona_id":{persona_id},'),
+            GroupRoundCandidate.call_snapshot_json.contains(f'"persona_id": {persona_id},'),
+        )
+        missing_filters = [GroupContentVisibility.item_id.is_(None)]
+        if legacy_scope is False:
+            missing_filters.append(
+                and_(GroupRoundCandidate.call_snapshot_json.isnot(None), snapshot_mentions_member)
+            )
+        elif legacy_scope is True:
+            missing_filters.append(
+                or_(GroupRoundCandidate.call_snapshot_json.is_(None), snapshot_mentions_member)
+            )
+        else:
+            missing_filters.append(
+                or_(
+                    and_(GroupRoundCandidate.call_snapshot_json.is_(None), legacy_scope),
+                    and_(GroupRoundCandidate.call_snapshot_json.isnot(None), snapshot_mentions_member),
+                )
+            )
+        missing = query.outerjoin(
+            GroupContentVisibility,
+            and_(
+                GroupContentVisibility.item_id == GroupContentItem.id,
+                GroupContentVisibility.recipient_persona_id == persona_id,
+            ),
+        ).filter(*missing_filters).first()
+        if missing:
+            logger.warning("群聊个人历史存在缺失知情记录，已按不可见处理")
     rows = visible.with_entities(
             GroupContentItem, GroupRound, GroupRoundCandidate.protocol_version, GroupRoundCandidate.dispatch_version
         ).order_by(GroupRound.round_index.desc(), GroupContentItem.sequence.desc()).limit(limit).all()

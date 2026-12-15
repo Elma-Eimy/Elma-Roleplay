@@ -33,7 +33,7 @@ body,
   overflow: hidden;
   background-color: #f7f9f7;
   color: #26332e;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--app-font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -78,6 +78,18 @@ page {
   --app-glow-secondary: rgba(139, 184, 220, 0.13);
   --app-glow-warm: rgba(241, 201, 141, 0.12);
   --app-icon-filter: none;
+  --app-tab-active-icon-filter: none;
+  --app-focus-ring: rgba(66, 122, 106, 0.3);
+  --app-dirty-bar-bg: #21322c;
+  --app-dirty-bar-border: rgba(255, 255, 255, 0.12);
+  --app-dirty-bar-text: #f3f7f4;
+  --app-dirty-bar-accent: #70ae9b;
+  --app-dirty-bar-accent-text: #16231e;
+  --app-paper-grain-opacity: 0.036;
+  --app-paper-grain-dot: rgba(38, 51, 46, 0.42);
+  --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --app-font-serif: Georgia, "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
+  --app-font-narration: "Kaiti SC", "STKaiti", "LXGW WenKai", "Noto Serif SC", "Songti SC", Georgia, serif;
 
   --app-font-size-caption: 22rpx;
   --app-font-size-body-sm: 24rpx;
@@ -249,6 +261,15 @@ html.app-theme-warm #app {
   --app-glow-secondary: rgba(214, 172, 114, 0.14);
   --app-glow-warm: rgba(236, 198, 134, 0.16);
   --app-icon-filter: sepia(0.28) brightness(0.88);
+  --app-tab-active-icon-filter: sepia(0.82) saturate(1.15) hue-rotate(-14deg) brightness(0.86);
+  --app-focus-ring: rgba(150, 114, 76, 0.34);
+  --app-dirty-bar-bg: #3a2d22;
+  --app-dirty-bar-border: rgba(251, 247, 239, 0.16);
+  --app-dirty-bar-text: #fbf7ef;
+  --app-dirty-bar-accent: #d8ae76;
+  --app-dirty-bar-accent-text: #2a1e15;
+  --app-paper-grain-opacity: 0.048;
+  --app-paper-grain-dot: rgba(104, 76, 46, 0.52);
   background-color: #f5efe4;
   color: #332a22;
 }
@@ -286,6 +307,15 @@ html.app-theme-dark #app {
   --app-glow-secondary: rgba(94, 138, 152, 0.12);
   --app-glow-warm: rgba(176, 144, 102, 0.08);
   --app-icon-filter: brightness(0) invert(0.88);
+  --app-tab-active-icon-filter: brightness(1.62) saturate(0.85);
+  --app-focus-ring: rgba(154, 209, 191, 0.36);
+  --app-dirty-bar-bg: #23342e;
+  --app-dirty-bar-border: rgba(255, 255, 255, 0.14);
+  --app-dirty-bar-text: #e7efe9;
+  --app-dirty-bar-accent: #8ac7b4;
+  --app-dirty-bar-accent-text: #12201b;
+  --app-paper-grain-opacity: 0.018;
+  --app-paper-grain-dot: rgba(231, 239, 233, 0.24);
   background-color: #141c19;
   color: #e7efe9;
 }
@@ -323,6 +353,15 @@ html.app-theme-dark #app {
     --app-glow-secondary: rgba(94, 138, 152, 0.12);
     --app-glow-warm: rgba(176, 144, 102, 0.08);
     --app-icon-filter: brightness(0) invert(0.88);
+    --app-tab-active-icon-filter: brightness(1.62) saturate(0.85);
+    --app-focus-ring: rgba(154, 209, 191, 0.36);
+    --app-dirty-bar-bg: #23342e;
+    --app-dirty-bar-border: rgba(255, 255, 255, 0.14);
+    --app-dirty-bar-text: #e7efe9;
+    --app-dirty-bar-accent: #8ac7b4;
+    --app-dirty-bar-accent-text: #12201b;
+    --app-paper-grain-opacity: 0.018;
+    --app-paper-grain-dot: rgba(231, 239, 233, 0.24);
     background-color: #141c19;
     color: #e7efe9;
   }

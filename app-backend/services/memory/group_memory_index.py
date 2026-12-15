@@ -14,13 +14,16 @@ MAX_COSINE_DISTANCE = 0.50
 
 # 即使索引尚未清理，角色输入也必须重新检查采用候选和成员归属。
 CARD_ROWS = """
-SELECT d.id, d.persona_id, d.indexed, d.parts_json, s.importance_score, s.temporal_note, r.round_index,
+SELECT d.id, d.persona_id, d.indexed,
+       d.manual_content IS NOT NULL AS is_manual,
+       CASE WHEN d.manual_content IS NOT NULL THEN NULL ELSE d.parts_json END AS parts_json,
+       s.importance_score, s.temporal_note, r.round_index,
        json_extract(c.cards_json,'$[' || d.slot || '].claim_kind') AS claim_kind,
        json_extract(c.cards_json,'$[' || d.slot || '].replaces_part') AS revision_json,
        evidence.speaker_persona_id AS source_speaker, evidence.id IS NOT NULL AS source_known,
        coalesce(json_extract(c.cards_json,'$[' || d.slot || '].source_name'),
                 CASE WHEN evidence.id IS NOT NULL AND evidence.speaker_persona_id IS NULL THEN '用户' ELSE '旧资料' END) AS source_name,
-       coalesce(s.content, json_extract(c.cards_json,'$[' || d.slot || '].content')) AS content,
+       coalesce(d.manual_content, s.content, json_extract(c.cards_json,'$[' || d.slot || '].content')) AS content,
        coalesce(s.memory_type, json_extract(c.cards_json,'$[' || d.slot || '].memory_type')) AS memory_type,
        coalesce(s.temporal_status, json_extract(c.cards_json,'$[' || d.slot || '].temporal_status')) AS temporal_status
 FROM group_recall_cards d
@@ -30,7 +33,7 @@ LEFT JOIN group_rounds r ON r.id=c.round_id AND r.session_id=c.session_id
 LEFT JOIN group_round_candidates picked ON picked.id=c.candidate_id AND picked.round_id=r.id
 LEFT JOIN group_content_items evidence ON evidence.candidate_id=c.candidate_id AND evidence.id=
        CAST(json_extract(c.cards_json,'$[' || d.slot || '].ref') AS INTEGER)
-WHERE (s.id IS NOT NULL OR (r.confirmed_at IS NOT NULL AND r.discarded_at IS NULL
+WHERE d.deleted_at IS NULL AND (s.id IS NOT NULL OR (r.confirmed_at IS NOT NULL AND r.discarded_at IS NULL
        AND r.selected_candidate_id=c.candidate_id AND picked.status='awaiting_confirmation'))
 """
 
@@ -101,7 +104,7 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
     if not passages or not ceiling:
         return []
     if distances is None and db.execute(text("SELECT 1 FROM group_recall_cards WHERE persona_id=:pid "
-            "AND id<=:ceiling AND indexed=1 LIMIT 1"), {"pid": persona_id, "ceiling": ceiling}).first():
+            "AND id<=:ceiling AND deleted_at IS NULL AND indexed=1 LIMIT 1"), {"pid": persona_id, "ceiling": ceiling}).first():
         return SemanticQuery(persona_id, ceiling, _semantic_query_text(passages))
     terms = set().union(*(_terms(p) for p in passages))
     best = {}
@@ -167,7 +170,10 @@ def sync_group_card(card_id, session_factory):
     collection.upsert(ids=[key], documents=[row["content"]],
                       metadatas=[{"persona_id": row["persona_id"], "card_id": card_id}])
     with session_factory() as db:
-        exists = db.query(GroupRecallCard).filter_by(id=card_id).update({"indexed": True})
+        exists = db.query(GroupRecallCard).filter(
+            GroupRecallCard.id == card_id,
+            GroupRecallCard.deleted_at.is_(None),
+        ).update({"indexed": True})
         db.commit()
     if not exists:
         collection.delete(ids=[key])
@@ -181,7 +187,8 @@ def rebuild_group_index(session_factory):
     except NotFoundError:
         pass
     with session_factory() as db:
-        db.execute(text("UPDATE group_recall_cards SET indexed=0"))
+        db.execute(text("UPDATE group_recall_cards SET indexed=0 WHERE deleted_at IS NULL"))
         db.execute(text("INSERT INTO outbox_jobs(task_type,payload,status,attempts,max_attempts,run_after) "
-                        "SELECT 'sync_group_card',json_object('id',id),'pending',0,5,CURRENT_TIMESTAMP FROM group_recall_cards"))
+                        "SELECT 'sync_group_card',json_object('id',id),'pending',0,5,CURRENT_TIMESTAMP "
+                        "FROM group_recall_cards WHERE deleted_at IS NULL"))
         db.commit()

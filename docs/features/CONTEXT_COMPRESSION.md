@@ -24,9 +24,17 @@ SQLite `context_checkpoints` 保存摘要、模型、覆盖条数及来源前缀
 
 迁移 `c0d1e2f3a4b5` 增加可空分支基线和版本表，不改写旧消息，不在升级时调用模型。删除会话同时回收版本；降级移除压缩版本及基线，保留会话和聊天原文。
 
+## 共同群聊适配
+
+共同群聊（`shared_chat=true`）由 `services/conversation/group/context_compression.py` 复用 `context_checkpoints` 表（`source_message_id` 为 `null`，删除群聊时由外键级联清理）：
+
+- 仅压缩严格早于当前轮次的**已确认采纳轮次**（`confirmed_at IS NOT NULL`、`discarded_at IS NULL`、`status == "awaiting_confirmation"`），自动跳过 `user_mode="observe"` 的空用户文本；若前缀混有旧私密片段或 `thought` 单元则拒绝生成共享摘要。
+- 摘要除作为 `<context_summary>` 注入各成员 Prompt（并保持成员可见窗口不低于配置窗口与本轮序列之和，调大窗口自动回退原文）外，在 `reply_target=true` 模式下还会作为 `earlier_summary` 注入导演上下文（超出导演预算时自动回退省略）。
+- `GET /sessions/{session_id}/context-compression` 仅适用于单聊（传群聊 ID 返回 `409`）；群聊目前通过成员 Prompt 预览查看摘要注入结果，暂未提供独立的压缩状态接口。
+
 ## 验证与限制
 
-离线覆盖见 `app-backend/tests/conversation/test_context_compression.py`，迁移回归见 `app-backend/tests/infrastructure/test_context_compression_migration.py`。固定响应只能验证覆盖、隔离和事务，不证明摘要保真。真实模型仍可能遗漏细节，反复摘要也可能产生信息漂移；保留原文与历史版本便于定位，不把简单试跑当作长剧情质量验收。
+离线覆盖见 `app-backend/tests/conversation/test_context_compression.py`、群聊专项 `app-backend/tests/conversation/group/test_group_context_compression.py`，迁移回归见 `app-backend/tests/infrastructure/test_context_compression_migration.py`。固定响应只能验证覆盖、隔离和事务，不证明摘要保真。真实模型仍可能遗漏细节，反复摘要也可能产生信息漂移；保留原文与历史版本便于定位，不把简单试跑当作长剧情质量验收。
 
 2026-11-14 使用配置好的模型和独立临时库完成两次增量压缩。首次接续暴露摘要后置导致旧阶段干扰；改为摘要先于最近原文后，同一输入的两次真实复测均承接“明天再测试”的最新安排。原始失败、响应和代码指纹保存在 Git 忽略的 `docs/local/context-compression-tests/`，本次只覆盖一个虚构修表场景。
 

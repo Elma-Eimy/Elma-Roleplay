@@ -1,10 +1,13 @@
 """持有会话执行权完成一次群聊发言，复用单聊 XML 解析并原子保存。"""
 import asyncio
+import inspect
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
+from types import SimpleNamespace
 
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import text
@@ -133,15 +136,88 @@ async def generate_group_utterance(session_id, candidate_id, speaker_persona_id,
             db, execution=execution, decide_visibility=decide_visibility, model=model)
 
 
+def _error_reason(exc):
+    if isinstance(exc, asyncio.CancelledError):
+        return "cancelled"
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, str) and code else "execution_failed"
+
+
+async def _consume_role_response(response, *, deadline=None, on_chunk=None, on_reasoning=None):
+    if not hasattr(response, "__aiter__"):
+        return response, None
+    from services.conversation.reply_parser import extract_stream_reply_prefix
+
+    iterator = response.__aiter__()
+    accumulated_text = ""
+    emitted_reply = ""
+    finish_reason = None
+    stream_guard_chars = 24
+    try:
+        while True:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                try:
+                    chunk = await asyncio.wait_for(iterator.__anext__(), timeout=remaining)
+                except asyncio.TimeoutError:
+                    raise TimeoutError from None
+            else:
+                chunk = await iterator.__anext__()
+            choices = getattr(chunk, "choices", None)
+            if not choices:
+                continue
+            choice = choices[0]
+            chunk_finish = getattr(choice, "finish_reason", None)
+            if chunk_finish:
+                finish_reason = chunk_finish
+            delta = getattr(choice, "delta", None)
+            if delta is None:
+                continue
+            reasoning_delta = getattr(delta, "reasoning_content", None) or ""
+            if reasoning_delta and on_reasoning is not None:
+                on_reasoning(reasoning_delta)
+            content_delta = getattr(delta, "content", None) or ""
+            if not content_delta:
+                continue
+            accumulated_text += content_delta
+            parsed_so_far = extract_stream_reply_prefix(accumulated_text)
+            safe_length = max(0, len(parsed_so_far) - stream_guard_chars)
+            if parsed_so_far.startswith(emitted_reply) and safe_length > len(emitted_reply):
+                piece = parsed_so_far[len(emitted_reply):safe_length]
+                emitted_reply += piece
+                if on_chunk is not None:
+                    on_chunk(piece)
+    except StopAsyncIteration:
+        pass
+    finally:
+        close_fn = getattr(response, "aclose", None) or getattr(response, "close", None)
+        if callable(close_fn):
+            try:
+                closed = close_fn()
+                if inspect.isawaitable(closed):
+                    await closed
+            except Exception:
+                pass
+    normalized = SimpleNamespace(choices=[SimpleNamespace(finish_reason=finish_reason,
+                                                          message=SimpleNamespace(content=accumulated_text))])
+    return normalized, emitted_reply
+
+
 async def _generate_with_execution(session_id, candidate_id, speaker_persona_id, expected_revision,
                                    db, *, execution, decide_visibility, model=None, call_model=None,
-                                   generation_parameters_json=None, history_limit=None, fail_candidate=True, scope=None):
+                                   generation_parameters_json=None, history_limit=None, fail_candidate=True, scope=None,
+                                   stream_hub=None, stream_channel=None):
     require_group_execution(execution, session_id, db.get_bind())
     if scope is not None and scope.execution is not execution:
         raise RuntimeError("不能借用其他任务的持久目标")
     runtime = execution.owner
     failure_revision = expected_revision
     prepared = False
+    speaker_started = False
     try:
         context = await _database(build_member_context, session_id, speaker_persona_id,
             candidate_id, expected_revision, db, model=model, generation_parameters_json=generation_parameters_json,
@@ -152,12 +228,43 @@ async def _generate_with_execution(session_id, candidate_id, speaker_persona_id,
         parameters = json.loads(context.generation_json)
         if 'response_format' in parameters:
             raise GroupSessionValidationError("角色生成只支持单聊 XML，不能附加 JSON 格式参数")
-        response = await (get_llm_provider().generate_async(**parameters, _group_no_retry=True)
-                          if call_model is None else call_model(parameters))
+        if stream_hub is not None and stream_channel is not None:
+            stream_hub.publish_speaker_start(
+                stream_channel,
+                sequence=context.next_sequence,
+                speaker_persona_id=speaker_persona_id,
+                speaker_name=context.speaker_name,
+            )
+            speaker_started = True
+        emitted_reply = None
+
+        async def consume_stream(raw_response, call_deadline=None):
+            nonlocal emitted_reply
+            normalized, emitted_reply = await _consume_role_response(
+                raw_response,
+                deadline=call_deadline,
+                on_chunk=(lambda text: stream_hub.publish_chunk(stream_channel, text))
+                if stream_hub is not None and stream_channel is not None else None,
+                on_reasoning=(lambda text: stream_hub.publish_reasoning_chunk(stream_channel, text))
+                if stream_hub is not None and stream_channel is not None else None,
+            )
+            return normalized
+
+        if call_model is None:
+            raw_response = await get_llm_provider().generate_async(**parameters, _group_no_retry=True)
+            response = await consume_stream(raw_response)
+        elif getattr(call_model, "_accepts_stream_consumer", False):
+            response = await call_model(parameters, consume_stream)
+        else:
+            raw_response = await call_model(parameters)
+            response = await consume_stream(raw_response)
         choice = response.choices[0]
         if choice.finish_reason not in (None, "stop"):
             raise GroupGenerationError("incomplete_output")
         result = _parse(choice.message.content, context)
+        if (emitted_reply is not None and stream_hub is not None and stream_channel is not None
+                and result[0].startswith(emitted_reply) and len(result[0]) > len(emitted_reply)):
+            stream_hub.publish_chunk(stream_channel, result[0][len(emitted_reply):])
         audience = await decide_visibility(ProposedGroupUtterance(speaker_persona_id, result[0]))
         try:
             saved = await _database(_save, session_id, candidate_id, speaker_persona_id,
@@ -169,8 +276,26 @@ async def _generate_with_execution(session_id, candidate_id, speaker_persona_id,
                 failure_revision = exc.result["revision"]
                 exc.committed_revision = failure_revision
             raise
+        if stream_hub is not None and stream_channel is not None and speaker_started:
+            stream_hub.publish_utterance_saved(
+                stream_channel,
+                {
+                    "item_id": saved["item_id"],
+                    "sequence": saved["sequence"],
+                    "speaker_persona_id": speaker_persona_id,
+                    "speaker_name": context.speaker_name,
+                    "content": result[0],
+                    "created_at": saved.get("created_at") or datetime.utcnow().isoformat(),
+                },
+                revision=saved["revision"],
+                emotion_tag=result[1],
+                affection_change=result[2],
+            )
+            speaker_started = False
         return saved
     except BaseException as exc:
+        if speaker_started and stream_hub is not None and stream_channel is not None:
+            stream_hub.publish_utterance_aborted(stream_channel, reason=_error_reason(exc))
         # 参数或归属校验未通过时不结束其他成员正在使用的候选。
         if isinstance(exc, _DatabaseCancelled) and not prepared:
             prepared = hasattr(exc.result, "candidate_id")

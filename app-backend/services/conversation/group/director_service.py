@@ -70,7 +70,7 @@ def _json(raw, finish_reason):
 
 
 def _ids(values):
-    if (not isinstance(values, tuple) or not 2 <= len(values) <= 3
+    if (not isinstance(values, tuple) or not guards.GROUP_MIN_MEMBERS <= len(values) <= guards.GROUP_MAX_MEMBERS
             or any(type(pid) is not int or pid < 1 for pid in values) or len(set(values)) != len(values)):
         raise GroupDirectorError("invalid_members")
     return set(values)
@@ -180,8 +180,30 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
             '没有需要角色承接的新内容时返回 end，等待用户。只决定谁说、回应哪条和何时结束，不代写台词。'
             'members 中的 profile 与 current_mood 仅用于结合角色性格与当前情绪判断谁最适合自然接话，'
             '不得将未说出的设定当作已发生事实，也不代写台词。')
+    if payload.get("current_round_mode") == "observe":
+        contract += (
+            '\n本轮用户选择旁观不插话（current_round_mode=observe），希望看成员围绕最近对话或开场自然继续互动。'
+            '本轮尚无角色发言且存在可用依据时，不要因为用户未发言而直接返回 end，应先安排合适成员自然接话（使用 follow_up），'
+            '等这段互动自然告一段落后再返回 end 等待用户。'
+        )
+    pacing = payload.get("pacing")
+    if pacing == "concise":
+        contract += (
+            '\n当前聊天节奏为 concise（简短收口）：偏向 1–2 条精炼回应后尽快把话权交还用户；'
+            '本轮已有 2 条及以上角色发言时，除非用户明确指定了尚未完成的回应对象或次数，否则优先返回 end 等待用户。'
+        )
+    elif pacing == "lively":
+        contract += (
+            '\n当前聊天节奏为 lively（爱接茬多聊）：鼓励成员围绕当前话题多聊几句（约 3–6 条），'
+            '可以自然接茬、打趣或补充不同视角，不必在首条回应后过早结束；'
+            '若本轮已达到 6 条及以上角色发言，请寻找自然落点返回 end 等待用户，避免无限延续。'
+        )
     if payload.get("earlier_summary"):
         contract += '\nearlier_summary 是较早已确认轮次的压缩摘要，仅作背景参考；优先承接本轮和最近原文。'
+    if any(member.get("is_muted") for member in payload.get("members", [])):
+        contract += '\nmembers 中标记 is_muted=true 的成员当前处于暂离/静音状态，不会出现在 eligible_persona_ids 中，本轮不要安排其发言，也不要把沉默当作退群。'
+    if payload.get("former_members"):
+        contract += '\nformer_members 仅用于识别历史记录中已退场成员的发言归属，他们已不在当前群聊，不能安排发言。'
     return [{"role": "system", "content": contract}, {"role": "user", "content": encoded}]
 
 
@@ -324,6 +346,7 @@ def _serialize_director_rows(rows, ids, turn_policy, reply_target, db):
             serialized.append({
                 "kind": item.kind,
                 "speaker_persona_id": item.speaker_persona_id,
+                **({"mode": "observe"} if item.kind == "user" and getattr(owner, "user_mode", "message") == "observe" else {}),
                 "units": parts,
                 **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {}),
             })
@@ -332,6 +355,7 @@ def _serialize_director_rows(rows, ids, turn_policy, reply_target, db):
             serialized.append({
                 "kind": item.kind,
                 "speaker_persona_id": item.speaker_persona_id,
+                **({"mode": "observe"} if item.kind == "user" and getattr(owner, "user_mode", "message") == "observe" else {}),
                 "content": owner.user_content if item.kind == "user" else item.content,
                 "recipients": [{"persona_id": pid, "decision": visibility.get(pid, "hidden")} for pid in ids],
                 **({"reference": f"item:{item.id}"} if turn_policy or reply_target else {}),
@@ -351,15 +375,18 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
     db.execute(text("BEGIN"))
     try:
         group = guards.require_group(session_id, db)
-        members = (
+        all_members = (
             db.query(SessionPersona)
             .options(selectinload(SessionPersona.character), selectinload(SessionPersona.group_origin))
             .filter_by(session_id=session_id)
             .order_by(SessionPersona.member_slot)
             .all()
         )
+        members = [member for member in all_members if member.left_at is None]
+        archived_members = [member for member in all_members if member.left_at is not None]
         ids = tuple(member.id for member in members)
         _ids(ids)
+        unmuted_ids = {member.id for member in members if not member.is_muted}
         from .session_service import public_greetings
         greetings = public_greetings(group)
         response_sources = None
@@ -385,14 +412,17 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
             )
             if (turn_policy or reply_target) and candidate.checkpoint != "user_visibility":
                 from .turn_plan import _sources
-                sources = {str(pid): _sources(session_id, pid, round_, candidate, 2**63-1, db) for pid in ids}
+                sources = {
+                    str(pid): (_sources(session_id, pid, round_, candidate, 2**63 - 1, db) if pid in unmuted_ids else {})
+                    for pid in ids
+                }
                 eligible = tuple(pid for pid in ids if sources[str(pid)])
                 response_sources = {pid: {reference: {key: value for key, value in source.items() if key not in ("content", "units")}
                     for reference, source in values.items()} for pid, values in sources.items()}
             elif scope is not None and candidate.checkpoint == "user_visibility":
                 eligible = ()
             else:
-                eligible = tuple(pid for pid in ids if member_history(session_id, pid, round_, candidate, 2**63-1, 1, db))
+                eligible = tuple(pid for pid in ids if pid in unmuted_ids and member_history(session_id, pid, round_, candidate, 2**63-1, 1, db))
             if scope is not None and candidate.checkpoint == "user_visibility":
                 current = []
 
@@ -400,6 +430,8 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
         moods = _members_current_moods(session_id, members, round_, candidate, db) if reply_target else {}
         for member in members:
             entry = {"persona_id": member.id, "name": member.character.name}
+            if member.is_muted:
+                entry["is_muted"] = True
             if reply_target:
                 profile = _member_director_profile(member.character, group.user_nickname)
                 if profile:
@@ -412,8 +444,20 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
         payload = {"shared_setting": group.shared_setting, "user_nickname": group.user_nickname,
                    "members": member_rows,
                    "history": [], "eligible_persona_ids": list(eligible), "history_incomplete": False}
+        if reply_target and archived_members:
+            payload["former_members"] = [
+                {"persona_id": member.id, "name": member.character.name}
+                for member in archived_members
+            ]
         if greetings:
             payload["greetings"] = greetings
+        if reply_target:
+            snapshot_policy = json.loads(candidate.call_snapshot_json or "{}") if candidate is not None else {}
+            pacing = snapshot_policy.get("pacing") or group.group_pacing or "balanced"
+            if pacing != "balanced":
+                payload["pacing"] = pacing
+            if round_ is not None and getattr(round_, "user_mode", "message") == "observe":
+                payload["current_round_mode"] = "observe"
         if candidate_id is not None and reply_target:
             payload['current_turn_counts'] = [{'persona_id': pid,
                 'count': sum(item.kind == 'utterance' and item.speaker_persona_id == pid for item, _, _ in current)}

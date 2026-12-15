@@ -67,7 +67,7 @@ class UnitPlan:
 
 
 def recipients(rows, members, author=None):
-    if (not isinstance(members, tuple) or not 2 <= len(members) <= 3
+    if (not isinstance(members, tuple) or not 2 <= len(members) <= 5
             or any(type(pid) is not int or pid < 1 for pid in members) or len(set(members)) != len(members)
             or not isinstance(rows, list)):
         raise GroupUnitError()
@@ -88,6 +88,26 @@ def parse_user_units(raw, content, members, *, finish_reason="stop", require_mea
     if set(value) != {"units"} or not isinstance(value["units"], list) or not 1 <= len(value["units"]) <= 8:
         raise GroupUnitError()
     units, audiences, requests, cursor = [], [], [], 0
+    if content == "":
+        if len(value["units"]) != 1:
+            raise GroupUnitError()
+        row = value["units"][0]
+        if (not isinstance(row, dict) or set(row) not in ({"start", "end", "recipients"},
+                {"start", "end", "recipients", "meaning", "request_to"})
+                or type(row["start"]) is not int or type(row["end"]) is not int
+                or row["start"] != 0 or row["end"] != 0):
+            raise GroupUnitError()
+        meaning = row.get("meaning")
+        visible = recipients(row["recipients"], members)
+        targets = row.get("request_to", [])
+        if ((require_meaning or "meaning" in row) and meaning not in ("fact", "speech", "private", "uncertain")
+                or not isinstance(targets, list) or targets or (meaning == "private" and visible)):
+            raise GroupUnitError()
+        return UnitPlan(
+            (ContentUnit("user", start=0, end=0, meaning=meaning),),
+            (visible,),
+            ((),) if meaning else (),
+        )
     for row in value["units"]:
         if (not isinstance(row, dict) or set(row) not in ({"start", "end", "recipients"},
                 {"start", "end", "recipients", "meaning", "request_to"},

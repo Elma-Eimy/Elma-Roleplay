@@ -202,7 +202,7 @@ const handleInput = (event: Event) => {
 
 .reasoning-toggle-btn.is-reasoning {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  border-color: rgba(112, 174, 155, 0.2);
+  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .reasoning-icon {
@@ -240,10 +240,10 @@ const handleInput = (event: Event) => {
 
 .input-area.is-focused {
   background-color: var(--app-color-surface, #ffffff);
-  border-color: rgba(112, 174, 155, 0.28);
+  border-color: var(--app-color-primary, #70ae9b);
   box-shadow:
-    0 18rpx 46rpx rgba(45, 72, 62, 0.15),
-    0 0 0 4rpx rgba(112, 174, 155, 0.08);
+    var(--app-shadow-raised, 0 18rpx 46rpx rgba(45, 72, 62, 0.15)),
+    0 0 0 4rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.1));
 }
 
 .chat-input {
@@ -282,13 +282,13 @@ const handleInput = (event: Event) => {
 
 .send-btn:focus-visible,
 .reasoning-toggle-btn:focus-visible {
-  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline: 3rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.3));
   outline-offset: 3rpx;
 }
 
 .send-btn.is-active {
   background-color: var(--app-color-primary-strong, #427a6a);
-  box-shadow: 0 8rpx 20rpx rgba(79, 142, 124, 0.24);
+  box-shadow: var(--app-shadow-soft, 0 8rpx 20rpx rgba(45, 72, 62, 0.18));
 }
 
 .send-btn.is-active:active {

@@ -147,8 +147,8 @@ def group_context_snapshot(session_id: int, before_round_index: int, db, *,
         .filter_by(session_id=session_id)
         .all()
     )
-    member_ids = {member.id for member in members}
-    if not _all_members_visible(rows, member_ids, db):
+    member_ids = {member.id for member in members if member.left_at is None}
+    if not member_ids or not _all_members_visible(rows, member_ids, db):
         return GroupContextSnapshot(False, [], [""], None)
     speaker_names = {member.id: member.character.name for member in members}
     records = []
@@ -238,6 +238,8 @@ def group_compression_messages(group, member_names: list[str], previous_summary:
     dialogue = []
     for item in records:
         if item["kind"] == "user":
+            if not (item.get("content") or "").strip():
+                continue
             dialogue.append({"speaker": group.user_nickname or "用户", "role": "user", "content": item["content"]})
         else:
             dialogue.append({"speaker": item["speaker_name"] or "角色", "role": "member", "content": item["content"]})
@@ -275,7 +277,7 @@ def _prepare_plan(session_id: int, before_round_index: int, history_limit: int |
         members = (
             db.query(SessionPersona)
             .options(selectinload(SessionPersona.character))
-            .filter_by(session_id=session_id)
+            .filter(SessionPersona.session_id == session_id, SessionPersona.left_at.is_(None))
             .order_by(SessionPersona.member_slot)
             .all()
         )

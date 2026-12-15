@@ -44,6 +44,7 @@
                 class="portrait-img" 
                 :src="getAvatarUrl(character.avatar_path || '', 'original')"
                 :placeholder-src="character.avatar_path ? getAvatarUrl(character.avatar_path, 'card') : ''"
+                focal="portrait"
                 :lazy-load="false"
                 @tap="previewPortrait"
               />
@@ -66,15 +67,15 @@
                 v-for="item in STORY_PALETTES"
                 :key="item.id"
                 class="archive-palette-dot"
-                :class="{ 'is-active': paletteId === item.id }"
+                :class="{ 'is-active': hasCustomPalette && paletteId === item.id }"
                 :style="{ backgroundColor: item.color }"
                 role="button"
                 :aria-label="`使用${item.name}配色`"
-                :aria-pressed="paletteId === item.id"
+                :aria-pressed="hasCustomPalette && paletteId === item.id"
                 tabindex="0"
-                @tap="selectPalette(item.id)"
-                @keydown.enter.prevent="selectPalette(item.id)"
-                @keydown.space.prevent="selectPalette(item.id)"
+                @tap="toggleCharacterPalette(item.id)"
+                @keydown.enter.prevent="toggleCharacterPalette(item.id)"
+                @keydown.space.prevent="toggleCharacterPalette(item.id)"
               ></view>
             </view>
           </view>
@@ -124,6 +125,7 @@
             @tap="activeTab = 'profile'"
           >
             <text class="tab-label">档案</text>
+            <view class="tab-indicator"></view>
           </view>
           <view 
             class="tab-item" 
@@ -131,6 +133,7 @@
             @tap="activeTab = 'lorebook'"
           >
             <text class="tab-label">世界书</text>
+            <view class="tab-indicator"></view>
           </view>
           <view
             class="tab-item"
@@ -138,6 +141,7 @@
             @tap="openMemoryArchive"
           >
             <text class="tab-label">记忆</text>
+            <view class="tab-indicator"></view>
           </view>
           <view
             class="tab-item"
@@ -145,6 +149,7 @@
             @tap="activeTab = 'sessions'"
           >
             <text class="tab-label">故事线</text>
+            <view class="tab-indicator"></view>
           </view>
         </view>
 
@@ -425,6 +430,26 @@
       @close="cancelRename"
       @save="saveRename"
     />
+    <AppActionSheet
+      :is-open="branchActionTarget !== null"
+      :items="branchActionItems"
+      :title="branchActionTarget?.title || '故事线操作'"
+      :is-android="isAndroid"
+      @select="onBranchActionSelect"
+      @close="branchActionTarget = null"
+    />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
@@ -433,7 +458,7 @@ import type { CharxImportResult } from "@/types/charx";
 import type { BranchTreeSession } from "@/types/chat";
 import CharacterPortraitPanel from "@/components/character/CharacterPortraitPanel.vue";
 import { ref, computed } from "vue";
-import { onLoad, onShow } from "@dcloudio/uni-app";
+import { onLoad, onShow, onHide } from "@dcloudio/uni-app";
 import { getCharacter, updateCharacter, uploadAvatar, getAvatarUrl } from "@/api/characters";
 import type { CharacterBase, CharacterDetail } from "@/api/characters";
 import {
@@ -459,6 +484,9 @@ import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 // 引入重命名分支子组件
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
+import AppActionSheet, { type ActionSheetItem } from "@/components/common/AppActionSheet.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { STORY_PALETTES, useCharacterPalette } from "@/composables/useStoryKeepsakes";
 
 const personaStore = usePersonaStore();
@@ -488,7 +516,15 @@ const {
   paletteStyle: characterPaletteStyle,
   reload: reloadPalette,
   selectPalette,
+  clearPalette,
 } = useCharacterPalette(() => characterId.value ?? undefined);
+const toggleCharacterPalette = (id: (typeof STORY_PALETTES)[number]["id"]) => {
+  if (hasCustomPalette.value && paletteId.value === id) {
+    clearPalette();
+    return;
+  }
+  selectPalette(id);
+};
 const { translation, language, selectLanguage, translating, error: translationError, readingCard, translate } = useCharacterTranslation(() => character.value);
 const sessions = ref<CharacterSessionItem[]>([]);
 const isNewBranchModalOpen = ref(false);
@@ -527,6 +563,24 @@ const closeMemoryModal = () => {
 const renamingSessionId = ref<number | null>(null);
 const newSessionTitle = ref("");
 const activeParentSessionId = ref<number | null>(null);
+const branchActionTarget = ref<BranchTreeSession | null>(null);
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+
+let isAndroid = false;
+// #ifdef APP-PLUS
+isAndroid = uni.getSystemInfoSync().platform === "android";
+// #endif
+
+const branchActionItems: ReadonlyArray<ActionSheetItem> = [
+  { key: "branch", label: "从此分支分叉新世界", icon: "/static/icons/char_branch.svg" },
+  { key: "rename", label: "重命名分支", icon: "/static/icons/char_pencil.svg" },
+  { key: "delete", label: "删除分支", icon: "/static/icons/drawer_trash.svg", danger: true },
+];
+
+onHide(() => {
+  branchActionTarget.value = null;
+  resetConfirm();
+});
 const activeTab = ref<"profile" | "lorebook" | "memory" | "sessions">("profile");
 const viewMode = ref<"list" | "tree">("tree");
 
@@ -702,7 +756,14 @@ const applyImportedCard = async (data: CharacterBase) => {
     });
     await loadCharacterData(characterId.value);
     uni.showToast({ title: "角色设定已更新", icon: "success" });
-  } catch (failure) { uni.showModal({ title: "更新未完成", content: failure instanceof Error ? failure.message : "请检查连接后重试。", showCancel: false }); }
+  } catch (failure) {
+    await confirm({
+      title: "更新未完成",
+      content: failure instanceof Error ? failure.message : "请检查连接后重试。",
+      confirmText: "知道了",
+      showCancel: false,
+    });
+  }
   finally { isImportSaving.value = false; }
 };
 
@@ -788,41 +849,46 @@ const resumeSession = (session: BranchTreeSession) => {
 };
 
 const onSessionLongPress = (session: BranchTreeSession) => {
-  uni.vibrateShort({ success: () => {} });
-  uni.showActionSheet({
-    itemList: ['从此分支分叉新世界', '重命名分支', '删除分支'],
-    success: (res) => {
-      if (res.tapIndex === 0) {
-        activeParentSessionId.value = session.id;
-        isNewBranchModalOpen.value = true;
-      } else if (res.tapIndex === 1) {
-        renamingSessionId.value = session.id;
-        newSessionTitle.value = session.title;
-      } else if (res.tapIndex === 2) {
-        const charId = characterId.value;
-        uni.showModal({
-          title: '删除宇宙分支',
-          content: '确定要删除此平行世界故事线吗？该人格的所有记忆将被抹去。',
-          confirmColor: '#d9655d',
-          cancelColor: '#64716b',
-          success: async (mRes) => {
-            if (mRes.confirm && charId !== null) {
-              try {
-                await deleteSession(session.id);
-                useChatSettingsStore().removeSession(session.id);
-                await loadCharacterData(charId);
-                uni.showToast({ title: '删除成功', icon: 'success' });
-              } catch (e: unknown) {
-                console.error("Failed to delete branch", e);
-                const errMessage = e instanceof Error ? e.message : "删除失败，请检查网络与后端配置";
-                uni.showToast({ title: errMessage || '删除失败，请检查网络与后端配置', icon: 'none', duration: 3000 });
-              }
-            }
-          }
-        });
-      }
-    }
+  try {
+    uni.vibrateShort({ success: () => {} });
+  } catch (_) {}
+  branchActionTarget.value = session;
+};
+
+const onBranchActionSelect = async (key: string) => {
+  const session = branchActionTarget.value;
+  branchActionTarget.value = null;
+  if (!session) return;
+
+  if (key === "branch") {
+    activeParentSessionId.value = session.id;
+    isNewBranchModalOpen.value = true;
+    return;
+  }
+  if (key === "rename") {
+    renamingSessionId.value = session.id;
+    newSessionTitle.value = session.title;
+    return;
+  }
+  if (key !== "delete") return;
+  const charId = characterId.value;
+  const confirmed = await confirm({
+    title: "删除宇宙分支",
+    content: "确定要删除此平行世界故事线吗？该人格的所有记忆将被抹去。",
+    confirmText: "删除分支",
+    tone: "danger",
   });
+  if (!confirmed || charId === null) return;
+  try {
+    await deleteSession(session.id);
+    useChatSettingsStore().removeSession(session.id);
+    await loadCharacterData(charId);
+    uni.showToast({ title: "删除成功", icon: "success" });
+  } catch (e: unknown) {
+    console.error("Failed to delete branch", e);
+    const errMessage = e instanceof Error ? e.message : "删除失败，请检查网络与后端配置";
+    uni.showToast({ title: errMessage || "删除失败，请检查网络与后端配置", icon: "none", duration: 3000 });
+  }
 };
 
 const cancelRename = () => {

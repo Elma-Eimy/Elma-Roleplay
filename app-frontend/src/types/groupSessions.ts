@@ -1,6 +1,9 @@
 import type { TokenEstimate } from "./prompts";
 import type { RoleState } from "./roleState";
 
+export type GroupPacing = "concise" | "balanced" | "lively";
+export type GroupRoundUserMode = "message" | "observe";
+
 export interface GroupCharacterOption {
   id: number;
   name: string;
@@ -17,12 +20,15 @@ export interface CreateGroupSessionParams {
   title?: string;
   user_nickname?: string;
   shared_setting?: string | null;
+  pacing?: GroupPacing;
   members: { character_id: number; origin: GroupMemberOrigin; greeting_index?: number | null; greeting_content?: string | null }[];
 }
 
 export interface GroupSessionMember {
   persona_id: number;
   slot: number;
+  is_muted?: boolean;
+  left_at?: string | null;
   greeting_content?: string | null;
   character: { id: number; name: string; avatar_path: string | null };
   state: {
@@ -56,6 +62,7 @@ export interface GroupSessionDetail {
   title: string;
   user_nickname: string;
   shared_setting: string | null;
+  pacing?: GroupPacing;
   created_at: string;
   updated_at: string;
   can_generate: boolean;
@@ -96,6 +103,7 @@ export interface GroupRound {
   revision?: number | null;
   finish_reason?: "wait_user" | "no_visible_basis" | "step_limit" | null;
   error_code?: string | null;
+  user_mode?: GroupRoundUserMode;
   user_content: string;
   created_at: string;
   utterances: GroupUtterance[];
@@ -134,7 +142,10 @@ export interface GroupGenerationOptions {
   reasoning_effort?: string | null;
   max_steps?: number;
 }
-export interface SendGroupRoundParams extends GroupObservedCommand, GroupGenerationOptions { user_content: string }
+export interface SendGroupRoundParams extends GroupObservedCommand, GroupGenerationOptions {
+  mode?: GroupRoundUserMode;
+  user_content: string;
+}
 export interface RegenerateGroupRoundParams extends GroupRoundCommand, GroupGenerationOptions {}
 export interface GroupCandidateCommand extends GroupRoundCommand {
   target_candidate_id: number;
@@ -167,7 +178,7 @@ export interface GroupCandidateSummary {
   error_code: string | null; can_select: boolean; can_resume: boolean;
 }
 export interface GroupRoundSummary {
-  round_id: number; round_index: number; user_content: string; selected_candidate_id: number | null;
+  round_id: number; round_index: number; user_mode?: GroupRoundUserMode; user_content: string; selected_candidate_id: number | null;
   confirmed: boolean; discarded_at: string | null; created_at: string;
 }
 export interface GetGroupCandidatesResponse {
@@ -218,9 +229,137 @@ export interface UpdateGroupTitleResponse {
   updated_at: string;
 }
 
+export interface UpdateGroupPacingResponse {
+  session_id: number;
+  pacing: GroupPacing;
+  updated_at: string;
+}
+
+export interface UpdateGroupSharedSettingResponse {
+  session_id: number;
+  shared_setting: string | null;
+  updated_at: string;
+}
+
+export interface UpdateGroupMemberMuteResponse {
+  session_id: number;
+  persona_id: number;
+  is_muted: boolean;
+  updated_at: string;
+}
+
+export interface AddGroupMemberParams {
+  character_id: number;
+  origin: GroupMemberOrigin;
+}
+
+export type GroupRoleStateUpdateParams = Omit<GroupObservedCommand, "client_request_id"> & {
+  patch: import("./roleState").RoleStatePatch;
+};
+
+export interface GroupRoleStateUpdateResponse {
+  session_id: number;
+  persona_id: number;
+  state: RoleState;
+  group_revision: number;
+  candidate_revision: number | null;
+}
+
+export interface DeleteGroupMemoryResponse {
+  deleted_memory_id: number;
+  persona_id: number;
+}
+
 export interface GroupPromptPreview {
   messages: { role: string; content: string }[];
   token_estimate: TokenEstimate;
   candidate_id: number;
   revision: number;
 }
+
+export type GroupLiveStage = "queued" | "director" | "speaking" | "finishing" | "done";
+
+export interface GroupLiveUtterance {
+  round_id: number;
+  candidate_id: number;
+  sequence: number;
+  speaker_persona_id: number;
+  speaker_name: string;
+  content: string;
+  reasoning: string;
+}
+
+export type GroupStreamEvent =
+  | {
+      event: "snapshot";
+      operation_id: number;
+      round_id: number;
+      candidate_id: number;
+      kind: GroupOperationKind;
+      stage: GroupLiveStage;
+      call_count: number;
+      live_utterance: GroupLiveUtterance | null;
+      saved_utterances: GroupUtterance[];
+    }
+  | {
+      event: "stage";
+      round_id: number;
+      candidate_id: number;
+      stage: GroupLiveStage;
+      call_count?: number;
+    }
+  | {
+      event: "speaker_start";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      speaker_name: string;
+    }
+  | {
+      event: "chunk";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      chunk: string;
+    }
+  | {
+      event: "reasoning_chunk";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      reasoning_chunk: string;
+    }
+  | {
+      event: "utterance_saved";
+      round_id: number;
+      candidate_id: number;
+      revision: number;
+      utterance: GroupUtterance;
+      emotion_tag?: string | null;
+      affection_change?: number | null;
+    }
+  | {
+      event: "utterance_aborted";
+      round_id: number;
+      candidate_id: number;
+      sequence: number;
+      speaker_persona_id: number;
+      reason: string;
+    }
+  | {
+      event: "done";
+      operation_id: number;
+      round_id: number;
+      candidate_id: number;
+      status: GroupOperationStatus;
+      finish_reason?: GroupRound["finish_reason"] | null;
+      error_code?: string | null;
+      revision?: number | null;
+    }
+  | {
+      event: "fallback";
+      reason?: string;
+    };

@@ -45,7 +45,13 @@
       </template>
       <AppStatusState v-if="loadingRounds && !chronologicalRounds.length" kind="loading" title="正在读取发言" />
       <view v-for="round in chronologicalRounds" :id="`group-round-${round.round_id}`" :key="round.round_id" class="saved-round">
+        <view v-if="isObserve(round)" class="observe-round-divider" aria-label="旁观继续聊">
+          <view class="observe-divider-line" />
+          <text class="observe-divider-label">你在一旁静静听着</text>
+          <view class="observe-divider-line" />
+        </view>
         <ChatBubble
+          v-else
           :message="{ id: -round.round_id * 10 - 1, role: 'user', status: 'done', content: round.user_content }"
           :user-nickname="group.user_nickname"
           read-only
@@ -72,14 +78,15 @@
           </view>
         </view>
         <GroupUtterances
-          v-if="displayed(round).length"
+          v-if="displayed(round).length || roundLiveUtterance(round)"
           :utterances="displayed(round)"
           :members="group.members"
           :portraits="round.portraits"
           :user-nickname="group.user_nickname"
+          :live-utterance="roundLiveUtterance(round)"
         />
         <GroupRoundWaiting
-          v-if="isGenerating(round) && !displayed(round).length"
+          v-if="isGenerating(round) && !roundLiveUtterance(round) && !displayed(round).length"
           mode="card"
           :members="waitingMembers"
           :title="waitingTitle(round)"
@@ -87,7 +94,7 @@
           :immersive="immersive"
         />
         <GroupRoundWaiting
-          v-else-if="isGenerating(round)"
+          v-else-if="isGenerating(round) && !roundLiveUtterance(round)"
           mode="continuation"
           :members="waitingMembers"
           :copy="continuationCopy(round)"
@@ -99,18 +106,39 @@
           <ChatActionBar :items="actionItems(round)" @select="emit('round-action', $event, round)" />
         </view>
       </view>
-      <view v-if="optimisticUserContent" id="group-round-optimistic" class="saved-round is-optimistic-round">
+      <view v-if="optimisticUserContent || optimisticObserve" id="group-round-optimistic" class="saved-round is-optimistic-round">
+        <view v-if="optimisticObserve" class="observe-round-divider" aria-label="旁观继续聊">
+          <view class="observe-divider-line" />
+          <text class="observe-divider-label">你在一旁静静听着</text>
+          <view class="observe-divider-line" />
+        </view>
         <ChatBubble
+          v-else
           :message="{ id: -999999, role: 'user', status: 'sending', content: optimisticUserContent }"
           :user-nickname="group.user_nickname"
           animate-entry
           read-only
         />
+        <GroupUtterances
+          v-if="optimisticLiveUtterance || optimisticSavedUtterances.length"
+          :utterances="optimisticSavedUtterances"
+          :members="group.members"
+          :user-nickname="group.user_nickname"
+          :live-utterance="optimisticLiveUtterance"
+        />
         <GroupRoundWaiting
+          v-if="!optimisticLiveUtterance && !optimisticSavedUtterances.length"
           mode="card"
           :members="waitingMembers"
           :title="waitingTitle()"
           :subtitle="waitingSubtitle()"
+          :immersive="immersive"
+        />
+        <GroupRoundWaiting
+          v-else-if="!optimisticLiveUtterance"
+          mode="continuation"
+          :members="waitingMembers"
+          :copy="optimisticContinuationCopy"
           :immersive="immersive"
         />
       </view>
@@ -119,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import ChatBubble from "@/components/chat/ChatBubble.vue";
 import ChatActionBar from "@/components/chat/ChatActionBar.vue";
 import ChatScrollShell from "@/components/chat/ChatScrollShell.vue";
@@ -130,19 +158,30 @@ import { getAvatarUrl } from "@/api/characters";
 import { groupRoundNotice } from "@/utils/groupRounds";
 import type { ScrollMetrics } from "@/utils/chatDisplay";
 import {
-  buildGroupContinuationCopy,
+  buildGroupRelayCopy,
   buildGroupRoundActions,
   buildGroupWaitingSubtitle,
   buildGroupWaitingTitle,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
+  isObserveGroupRound,
+  mergeGroupRoundUtterances,
   resolveActiveRoundTab,
   resolveDisplayedUtterances,
   resolveGroupSpeakerAccent,
+  resolveRoundLiveUtterance,
+  resolveTargetRoundCandidateId,
   type GroupRoundTab,
   type GroupRoundViewContext,
 } from "@/utils/groupDetailView";
-import type { GroupRound, GroupSessionDetail, GroupSessionMember } from "@/types/groupSessions";
+import type {
+  GroupLiveStage,
+  GroupLiveUtterance,
+  GroupRound,
+  GroupSessionDetail,
+  GroupSessionMember,
+  GroupUtterance,
+} from "@/types/groupSessions";
 
 const props = withDefaults(defineProps<{
   group: GroupSessionDetail | null;
@@ -156,10 +195,15 @@ const props = withDefaults(defineProps<{
   deleting: boolean;
   operationBusy: boolean;
   optimisticUserContent: string;
+  optimisticObserve?: boolean;
   waitingMembers: GroupSessionMember[];
   immersive: boolean;
   pendingRoundTab: Record<number, GroupRoundTab>;
   viewContext: GroupRoundViewContext;
+  liveUtterance?: GroupLiveUtterance | null;
+  liveSavedUtterances?: Record<string, GroupUtterance[]>;
+  liveStage?: GroupLiveStage | null;
+  activeCandidateId?: number | null;
   scrollTop: number;
   scrollIntoViewId: string;
   scrollWithAnimation: boolean;
@@ -169,6 +213,10 @@ const props = withDefaults(defineProps<{
   emptyTitle?: string;
   emptyDescription?: string;
 }>(), {
+  liveUtterance: null,
+  liveSavedUtterances: () => ({}),
+  liveStage: null,
+  activeCandidateId: null,
   showJumpButton: false,
   hasUnread: false,
   isEmpty: false,
@@ -192,13 +240,59 @@ const measureViewport = () => scrollShellRef.value?.measureViewport();
 defineExpose({ measureViewport });
 
 const isGenerating = (round: GroupRound) => isGroupRoundGenerating(round, props.viewContext);
+const isObserve = (round: GroupRound) => isObserveGroupRound(round);
 const hasPausedOrFailed = (round: GroupRound) => hasPausedOrFailedPending(round, props.viewContext);
 const activeTab = (round: GroupRound) => resolveActiveRoundTab(round, props.pendingRoundTab, props.viewContext);
-const displayed = (round: GroupRound) => resolveDisplayedUtterances(round, activeTab(round));
+const targetCandidateId = (round: GroupRound, tab: GroupRoundTab) =>
+  resolveTargetRoundCandidateId(round, tab, isGenerating(round) ? props.activeCandidateId : null);
+const displayed = (round: GroupRound) => {
+  const tab = activeTab(round);
+  const cid = targetCandidateId(round, tab);
+  const stalePendingDraft =
+    tab === "pending"
+    && isGenerating(round)
+    && !!cid
+    && round.pending_candidate?.candidate_id !== cid;
+  const base = stalePendingDraft ? [] : resolveDisplayedUtterances(round, tab);
+  const streamed = cid ? props.liveSavedUtterances?.[`${round.round_id}:${cid}`] : undefined;
+  return mergeGroupRoundUtterances(base, streamed);
+};
+const roundLiveUtterance = (round: GroupRound) =>
+  resolveRoundLiveUtterance(
+    round,
+    activeTab(round),
+    props.liveUtterance,
+    displayed(round),
+    props.activeCandidateId
+  );
+const optimisticRoundId = computed(() => {
+  const opRoundId = props.viewContext.current?.active_operation?.round_id ?? props.liveUtterance?.round_id ?? null;
+  if (!opRoundId || props.chronologicalRounds.some(row => row.round_id === opRoundId)) return null;
+  return opRoundId;
+});
+const optimisticSavedUtterances = computed(() => {
+  const rid = optimisticRoundId.value;
+  const cid = props.activeCandidateId ?? props.liveUtterance?.candidate_id ?? null;
+  if (!rid || !cid) return [];
+  return props.liveSavedUtterances?.[`${rid}:${cid}`] ?? [];
+});
+const optimisticLiveUtterance = computed(() => {
+  const live = props.liveUtterance;
+  if (!live || props.chronologicalRounds.some(row => row.round_id === live.round_id)) return null;
+  if (optimisticSavedUtterances.value.some(item => item.sequence === live.sequence)) return null;
+  return live;
+});
+const optimisticContinuationCopy = computed(() =>
+  buildGroupRelayCopy(
+    optimisticSavedUtterances.value.length,
+    props.viewContext.activeSpeakerName,
+    props.liveStage
+  )
+);
 const waitingTitle = (round?: GroupRound) => buildGroupWaitingTitle(round, props.viewContext);
 const waitingSubtitle = (round?: GroupRound) => buildGroupWaitingSubtitle(round, props.viewContext);
 const continuationCopy = (round: GroupRound) =>
-  buildGroupContinuationCopy(displayed(round).length, props.viewContext.activeSpeakerName);
+  buildGroupRelayCopy(displayed(round).length, props.viewContext.activeSpeakerName, props.liveStage);
 const actionItems = (round: GroupRound) => buildGroupRoundActions(round, props.viewContext);
 </script>
 
@@ -224,6 +318,27 @@ button.group-action[disabled] { opacity: .45; }
 .is-immersive .history-pill-text { color: #d9e4df; }
 .round-actions { justify-content: flex-start; padding: 0 32rpx 16rpx 116rpx; }
 .round-notice { display: block; margin: 12rpx 28rpx; padding: 18rpx 24rpx; border-radius: 18rpx; background: var(--app-color-surface); font-size: 24rpx; line-height: 1.6; }
+.observe-round-divider {
+  display: flex; align-items: center; gap: 16rpx;
+  margin: 14rpx 36rpx 10rpx;
+}
+.observe-divider-line {
+  flex: 1; height: 1px;
+  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+}
+.observe-divider-label {
+  flex-shrink: 0; padding: 6rpx 20rpx; border-radius: 999rpx;
+  font-size: 22rpx; font-weight: 550; letter-spacing: 0.02em;
+  color: var(--app-color-text-muted, #7c8983);
+  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.72));
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+}
+.is-immersive .observe-divider-line { background-color: rgba(255, 255, 255, 0.2); }
+.is-immersive .observe-divider-label {
+  color: #d9e4df;
+  background-color: rgba(19, 31, 27, 0.72);
+  border-color: rgba(255, 255, 255, 0.18);
+}
 .round-candidate-switcher {
   display: flex; flex-direction: column; gap: 14rpx;
   margin: 10rpx 32rpx 14rpx; padding: 18rpx 22rpx;

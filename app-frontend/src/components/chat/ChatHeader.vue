@@ -73,6 +73,7 @@
       <view
         v-if="showKeepsake"
         class="header-keepsake-pill"
+        :class="{ 'is-compact': showPortraitToggle }"
         role="button"
         aria-label="打开回忆册"
         tabindex="0"
@@ -80,6 +81,7 @@
         @keydown.enter.prevent="emit('open-keepsake')"
         @keydown.space.prevent="emit('open-keepsake')"
       >
+        <text class="header-keepsake-mark" aria-hidden="true">❝</text>
         <text class="header-keepsake-text">回忆册</text>
         <text class="header-keepsake-count">{{ keepsakeCount ? String(keepsakeCount).padStart(2, '0') : '＋' }}</text>
       </view>
@@ -274,10 +276,33 @@ const emit = defineEmits<{
   font-weight: 600;
 }
 
+.header-keepsake-mark {
+  display: none;
+  color: var(--app-color-primary-strong, #4f8e7c);
+  font-family: Georgia, serif;
+  font-size: 24rpx;
+  line-height: 1;
+}
+
 .header-keepsake-count {
   color: var(--app-color-text-secondary, #64716b);
   font-size: 20rpx;
   font-weight: 650;
+}
+
+@media screen and (max-width: 520px) {
+  .header-keepsake-pill.is-compact {
+    padding: 0 14rpx;
+    gap: 6rpx;
+  }
+
+  .header-keepsake-pill.is-compact .header-keepsake-text {
+    display: none;
+  }
+
+  .header-keepsake-pill.is-compact .header-keepsake-mark {
+    display: inline;
+  }
 }
 
 .right-btn {

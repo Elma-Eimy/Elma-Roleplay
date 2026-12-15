@@ -8,6 +8,8 @@ M3 的内部执行、可见单元和只读展示已接通。以下入口只使�
 
 ## 重现只读预览
 
+> 历史复现记录：以下 9 个离线场景与 8 个在线场景对应 2026-11-05 旧 v2 裁决原型；2026-11-11 起 `scripts.group_chat_prototype` 已改为 5 个共同群聊离线场景（在线 4 个场景），现行用法见 [后端工具说明](../../../app-backend/scripts/README.md#群聊导演原型)。
+
 先在 `app-frontend/` 用 PowerShell 构建专用 H5：
 
 ```powershell

@@ -1,6 +1,6 @@
 # 群聊 M1–M5 阶段验收
 
-> 阶段报告：以下结果按各节记录的日期、版本和配置理解。最新验证汇总见 [验收索引](README.md)，当前开发任务见 [实施入口](../../plans/group-chat/README.md)。
+> 阶段报告：以下结果按各节记录的日期、版本和配置理解（文中旧角色 JSON 输出、知情裁决与格式重试机制已于 2026-11-11 废除，仅保留作历史记录）。最新验证汇总见 [验收索引](README.md)，当前开发任务见 [实施入口](../../plans/group-chat/README.md)。
 
 [文档导航](../../README.md) · [实施进度](../../plans/group-chat/README.md) · [M4 既有验收](M4_ROUNDS_AND_RECOVERY.md) · [M5 设计与边界](../../plans/group-chat/M5_MEMORY_AND_GROWTH.md)
 

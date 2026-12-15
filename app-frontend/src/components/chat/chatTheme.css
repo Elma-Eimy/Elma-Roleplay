@@ -79,7 +79,19 @@
   -webkit-backdrop-filter: none;
   box-shadow: 0 4px 18px rgba(0,0,0,.08);
 }
+.is-immersive:not(.is-android) :deep(.ai-bubble) {
+  background: rgba(16, 26, 23, 0.56);
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px) saturate(1.16);
+  -webkit-backdrop-filter: blur(12px) saturate(1.16);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
 .is-immersive :deep(.user-bubble) { background: rgba(51,83,69,.76); border-color: rgba(205,235,218,.24); box-shadow: none; }
+.is-immersive:not(.is-android) :deep(.user-bubble) {
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
 .is-immersive :deep(.name-tag) { color: #fff; text-shadow: 0 1px 5px rgba(0,0,0,.7); }
 .is-immersive :deep(.chat-bubble-wrapper.has-speaker-accent .name-tag) { color: var(--speaker-accent-dark, #fff); }
 .is-immersive :deep(.chat-bubble-wrapper.has-speaker-accent .name-dot) { background-color: var(--speaker-accent-dark, #fff); }
@@ -92,6 +104,12 @@
 .is-immersive :deep(.input-area-wrapper.is-android) { padding-top: 8rpx; background: transparent; }
 .is-immersive :deep(.input-area),
 .is-immersive :deep(.input-area.is-focused) { background: rgba(19,31,27,.78); border-color: rgba(255,255,255,.25); box-shadow: 0 6px 24px rgba(0,0,0,.12); }
+.is-immersive:not(.is-android) :deep(.input-area),
+.is-immersive:not(.is-android) :deep(.input-area.is-focused) {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
 .is-immersive :deep(.uni-textarea-placeholder) { color: #c0cfc8; }
 .is-immersive :deep(.reasoning-toggle-btn),
 .is-immersive :deep(.reasoning-toggle-btn.is-reasoning) { min-height: 40rpx; background: rgba(19,31,27,.72); border-color: rgba(255,255,255,.12); }
@@ -125,7 +143,7 @@
 .page-container.family-serif :deep(.markdown-content),
 .page-container.family-serif :deep(.plain-text),
 .page-container.family-serif :deep(.thought-markdown-content) {
-  font-family: Georgia, "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif;
+  font-family: var(--app-font-serif, Georgia, "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif);
 }
 
 /* 小说排版：AI 回复去气泡底，左侧细色条；用户消息保留右侧胶囊以区分说话人。 */
@@ -148,7 +166,11 @@
 .page-container.style-novel :deep(.saved-round + .saved-round) {
   margin-top: 14rpx;
   padding-top: 18rpx;
-  border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  border-top: 0;
+  background-image: linear-gradient(90deg, transparent, var(--app-color-border-strong, rgba(38, 51, 46, 0.14)) 22%, var(--app-color-border-strong, rgba(38, 51, 46, 0.14)) 78%, transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: top center;
 }
 .page-container.style-novel :deep(.chat-bubble-wrapper.has-speaker-accent .ai-bubble) {
   border-left-color: var(--speaker-accent, var(--story-mist));
@@ -236,6 +258,21 @@
 .page-container.theme-warm:not(.is-immersive) :deep(.input-area-wrapper),
 .page-container.theme-warm:not(.is-immersive) :deep(.input-area-wrapper.is-android) {
   background: linear-gradient(180deg, rgba(245, 239, 228, 0) 0%, rgba(245, 239, 228, 0.92) 24%, #f5efe4 100%);
+}
+.page-container.theme-warm:not(.is-immersive):not(.has-character-palette) :deep(.send-btn.is-active) {
+  background-color: #6d4e2e;
+  box-shadow: 0 8rpx 20rpx rgba(109, 78, 46, 0.24);
+}
+.page-container.theme-warm:not(.is-immersive):not(.has-character-palette) :deep(.input-area.is-focused) {
+  border-color: rgba(150, 114, 76, 0.34);
+  box-shadow: 0 18rpx 46rpx rgba(78, 59, 38, 0.14), 0 0 0 4rpx rgba(150, 114, 76, 0.1);
+}
+.page-container.theme-warm:not(.is-immersive):not(.has-character-palette) :deep(.status-dot) {
+  background-color: #96724c;
+  box-shadow: 0 0 0 5rpx rgba(150, 114, 76, 0.14);
+}
+.page-container.theme-warm.style-novel:not(.is-immersive):not(.has-character-palette) :deep(.ai-bubble) {
+  border-left-color: rgba(150, 114, 76, 0.45);
 }
 
 /* 夜间深色阅读色调（支持手动深色与跟随系统 prefers-color-scheme）。 */
@@ -347,30 +384,30 @@
   }
 }
 
-/* 角色配色只改变聊天强调色，阅读主题继续控制明暗。 */
-.page-container { --story-readable: var(--story-accent); }
-.page-container:not(.is-immersive) :deep(.custom-header),
-.page-container:not(.is-immersive) :deep(.input-area-wrapper),
-.page-container:not(.is-immersive) :deep(.chat-bubble-wrapper) {
+/* 角色配色只在显式选用时改变聊天强调色，阅读主题继续控制明暗。 */
+.page-container.has-character-palette { --story-readable: var(--story-accent); }
+.page-container.has-character-palette:not(.is-immersive) :deep(.custom-header),
+.page-container.has-character-palette:not(.is-immersive) :deep(.input-area-wrapper),
+.page-container.has-character-palette:not(.is-immersive) :deep(.chat-bubble-wrapper) {
   --app-color-primary: var(--story-accent);
   --app-color-primary-strong: var(--story-readable);
   --app-color-primary-soft: var(--story-soft);
 }
-.page-container:not(.is-immersive) :deep(.user-bubble) { background: var(--story-soft); }
-.page-container:not(.is-immersive) :deep(.input-area.is-focused) { border-color: var(--story-accent); }
-.page-container.style-novel :deep(.ai-bubble) { border-left-color: var(--story-mist); }
-.page-container :deep(.send-btn.is-active) { background: var(--story-accent); }
-.page-container.is-immersive :deep(.user-bubble) { background: rgba(20, 30, 28, .82); border-color: var(--story-mist); }
-.page-container.is-immersive :deep(.status-dot) { background: var(--story-mist); }
-.page-container.theme-dark { --story-readable: var(--story-mist); }
-.page-container.theme-dark:not(.is-immersive) :deep(.custom-header),
-.page-container.theme-dark:not(.is-immersive) :deep(.input-area-wrapper),
-.page-container.theme-dark:not(.is-immersive) :deep(.chat-bubble-wrapper) { --app-color-primary-soft: rgba(255, 255, 255, .08); }
-.page-container.theme-dark:not(.is-immersive) :deep(.user-bubble) { background: #293731; border-color: var(--story-mist); }
+.page-container.has-character-palette:not(.is-immersive) :deep(.user-bubble) { background: var(--story-soft); }
+.page-container.has-character-palette:not(.is-immersive) :deep(.input-area.is-focused) { border-color: var(--story-accent); }
+.page-container.has-character-palette.style-novel :deep(.ai-bubble) { border-left-color: var(--story-mist); }
+.page-container.has-character-palette :deep(.send-btn.is-active) { background: var(--story-accent); }
+.page-container.has-character-palette.is-immersive :deep(.user-bubble) { background: rgba(20, 30, 28, .82); border-color: var(--story-mist); }
+.page-container.has-character-palette.is-immersive :deep(.status-dot) { background: var(--story-mist); }
+.page-container.has-character-palette.theme-dark { --story-readable: var(--story-mist); }
+.page-container.has-character-palette.theme-dark:not(.is-immersive) :deep(.custom-header),
+.page-container.has-character-palette.theme-dark:not(.is-immersive) :deep(.input-area-wrapper),
+.page-container.has-character-palette.theme-dark:not(.is-immersive) :deep(.chat-bubble-wrapper) { --app-color-primary-soft: rgba(255, 255, 255, .08); }
+.page-container.has-character-palette.theme-dark:not(.is-immersive) :deep(.user-bubble) { background: #293731; border-color: var(--story-mist); }
 @media (prefers-color-scheme: dark) {
-  .page-container.theme-system { --story-readable: var(--story-mist); }
-  .page-container.theme-system:not(.is-immersive) :deep(.custom-header),
-  .page-container.theme-system:not(.is-immersive) :deep(.input-area-wrapper),
-  .page-container.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper) { --app-color-primary-soft: rgba(255, 255, 255, .08); }
-  .page-container.theme-system:not(.is-immersive) :deep(.user-bubble) { background: #293731; border-color: var(--story-mist); }
+  .page-container.has-character-palette.theme-system { --story-readable: var(--story-mist); }
+  .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.custom-header),
+  .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.input-area-wrapper),
+  .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper) { --app-color-primary-soft: rgba(255, 255, 255, .08); }
+  .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.user-bubble) { background: #293731; border-color: var(--story-mist); }
 }

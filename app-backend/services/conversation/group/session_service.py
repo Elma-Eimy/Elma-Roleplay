@@ -14,13 +14,16 @@ from core.models import (Session, SessionPersona, Character, CharacterPortrait, 
                          MemoryChunk, OutboxJob, GroupPersonaOrigin, GroupInheritedMemorySnapshot,
                          GroupRound, GroupContentItem)
 from services.conversation.session_access import (get_single_session, get_group_session,
-                                                 group_session_operation, SessionKindConflict)
+                                                 check_chat_arguments, group_session_operation, SessionKindConflict)
 from services.conversation.role_state_service import _resolve_state
 from services.conversation.role_state_schema import validate_patch, encode_state
 from services.conversation.role_state_schema import decode_state
 from services.media.character_portraits import _resolve_selection
 from services.memory.memory_extraction_service import get_confirmed_message_upper_bound
 from services.memory.memory_visibility import memory_view, memory_source_bound
+
+GROUP_MIN_MEMBERS = 2
+GROUP_MAX_MEMBERS = 5
 
 
 class GroupSessionNotFound(LookupError):
@@ -46,40 +49,49 @@ class GroupSessionDraft:
     title: str = "新的群聊"
     user_nickname: str = "用户"
     shared_setting: str | None = None
+    pacing: str = "balanced"
+
+
+def _validate_member_spec(member, *, allow_greeting=True):
+    if not isinstance(member, GroupMember) or type(member.character_id) is not int or member.character_id <= 0:
+        raise GroupSessionValidationError("成员角色 ID 必须是正整数")
+    if member.greeting_index is not None and (type(member.greeting_index) is not int or member.greeting_index < 0):
+        raise GroupSessionValidationError("开场索引必须为非负整数")
+    if member.greeting_content is not None and (not isinstance(member.greeting_content, str) or len(member.greeting_content) > 20000):
+        raise GroupSessionValidationError("开场白最多 20000 字")
+    if not allow_greeting and (member.greeting_index is not None or member.greeting_content is not None):
+        raise GroupSessionValidationError("运行时加入成员不能指定开场白")
+    if member.mode != "card" and (member.greeting_index is not None or member.greeting_content is not None):
+        raise GroupSessionValidationError("导入人格不能指定开场白")
+    if member.mode == "card":
+        if member.source_session_id is not None:
+            raise GroupSessionValidationError("原卡起步不能指定来源故事")
+    elif member.mode == "single_snapshot":
+        if type(member.source_session_id) is not int or member.source_session_id <= 0:
+            raise GroupSessionValidationError("导入快照需要有效的来源单聊 ID")
+    else:
+        raise GroupSessionValidationError("不支持的成员来源模式")
 
 
 def _draft(draft):
     if not isinstance(draft, GroupSessionDraft) or not isinstance(draft.members, tuple):
         raise GroupSessionValidationError("群聊创建需要固定的成员列表")
-    if not 2 <= len(draft.members) <= 3:
-        raise GroupSessionValidationError("群聊需要 2–3 个 AI 成员")
+    if not GROUP_MIN_MEMBERS <= len(draft.members) <= GROUP_MAX_MEMBERS:
+        raise GroupSessionValidationError(f"群聊需要 {GROUP_MIN_MEMBERS}–{GROUP_MAX_MEMBERS} 个 AI 成员")
     seen = set()
     for member in draft.members:
-        if not isinstance(member, GroupMember) or type(member.character_id) is not int or member.character_id <= 0:
-            raise GroupSessionValidationError("成员角色 ID 必须是正整数")
+        _validate_member_spec(member, allow_greeting=True)
         if member.character_id in seen:
             raise GroupSessionValidationError("同一角色卡不能重复加入群聊")
         seen.add(member.character_id)
-        if member.greeting_index is not None and (type(member.greeting_index) is not int or member.greeting_index < 0):
-            raise GroupSessionValidationError("开场索引必须为非负整数")
-        if member.greeting_content is not None and (not isinstance(member.greeting_content, str) or len(member.greeting_content) > 20000):
-            raise GroupSessionValidationError("开场白最多 20000 字")
-        if member.mode != "card" and (member.greeting_index is not None or member.greeting_content is not None):
-            raise GroupSessionValidationError("导入人格不能指定开场白")
-        if member.mode == "card":
-            if member.source_session_id is not None:
-                raise GroupSessionValidationError("原卡起步不能指定来源故事")
-        elif member.mode == "single_snapshot":
-            if type(member.source_session_id) is not int or member.source_session_id <= 0:
-                raise GroupSessionValidationError("导入快照需要有效的来源单聊 ID")
-        else:
-            raise GroupSessionValidationError("不支持的成员来源模式")
     for value, name in ((draft.title, "标题"), (draft.user_nickname, "用户昵称")):
         if not isinstance(value, str) or not 1 <= len(value.strip()) <= 50:
             raise GroupSessionValidationError(f"{name}需要 1–50 字")
     setting = draft.shared_setting
     if setting is not None and (not isinstance(setting, str) or len(setting) > 20000):
         raise GroupSessionValidationError("共同设定最多 20000 字")
+    if draft.pacing not in ("concise", "balanced", "lively"):
+        raise GroupSessionValidationError("聊天节奏档位无效")
     return replace(draft, title=draft.title.strip(), user_nickname=draft.user_nickname.strip(),
                    shared_setting=setting.strip() or None if setting is not None else None)
 
@@ -201,41 +213,47 @@ def public_greetings(group):
             if member.group_origin and member.group_origin.greeting_content]
 
 
+def _create_member_persona(group, slot, member, captured_at, db, *, allow_greeting=True):
+    character = db.get(Character, member.character_id)
+    if character is None:
+        raise GroupSessionNotFound("成员角色不存在")
+    source = None
+    if member.mode == "single_snapshot":
+        source = get_single_session(member.source_session_id, db)
+        if source is None or source.persona is None:
+            raise GroupSessionNotFound("来源故事或人格不存在")
+        if source.persona.character_id != member.character_id:
+            raise GroupSessionValidationError("来源单聊必须属于该成员的角色卡")
+    greeting = _greeting(member, character, group.user_nickname) if allow_greeting else None
+    state = _initial_state(character, source, db)
+    receiver = SessionPersona(session_id=group.id, character_id=member.character_id,
+        member_slot=slot, role_state_base=encode_state(state["role_state"]),
+        **{key: value for key, value in state.items() if key != "role_state"})
+    db.add(receiver)
+    db.flush()
+    confirmed_before = get_confirmed_message_upper_bound(source.id, db) if source else None
+    fingerprints = _freeze_memories(source.persona, receiver, confirmed_before, captured_at, db) if source else []
+    last_active = db.query(func.max(ChatMessage.id)).filter_by(session_id=source.id, is_active=True).scalar() if source else None
+    db.add(GroupPersonaOrigin(persona_id=receiver.id, mode=member.mode, captured_at=captured_at,
+        initial_state_json=encode_state(state), source_session_id=source.id if source else None,
+        source_persona_id=source.persona.id if source else None,
+        source_last_active_message_id=last_active, source_confirmed_before_id=confirmed_before,
+        greeting_content=greeting,
+        content_fingerprint=_fingerprint({"state": state, "memories": fingerprints, "greeting": greeting})))
+    return receiver
+
+
 def _create(draft, db):
     try:
         _begin_write(db)
         captured_at = datetime.utcnow()
         group = Session(kind="group", title=draft.title, user_nickname=draft.user_nickname,
-                        shared_setting=draft.shared_setting, created_at=captured_at, updated_at=captured_at)
+                        shared_setting=draft.shared_setting, group_pacing=draft.pacing,
+                        created_at=captured_at, updated_at=captured_at)
         db.add(group)
         db.flush()
         for slot, member in enumerate(draft.members, 1):
-            character = db.get(Character, member.character_id)
-            if character is None:
-                raise GroupSessionNotFound("成员角色不存在")
-            source = None
-            if member.mode == "single_snapshot":
-                source = get_single_session(member.source_session_id, db)
-                if source is None or source.persona is None:
-                    raise GroupSessionNotFound("来源故事或人格不存在")
-                if source.persona.character_id != member.character_id:
-                    raise GroupSessionValidationError("来源单聊必须属于该成员的角色卡")
-            greeting = _greeting(member, character, draft.user_nickname)
-            state = _initial_state(character, source, db)
-            receiver = SessionPersona(session_id=group.id, character_id=member.character_id,
-                member_slot=slot, role_state_base=encode_state(state["role_state"]),
-                **{key: value for key, value in state.items() if key != "role_state"})
-            db.add(receiver)
-            db.flush()
-            confirmed_before = get_confirmed_message_upper_bound(source.id, db) if source else None
-            fingerprints = _freeze_memories(source.persona, receiver, confirmed_before, captured_at, db) if source else []
-            last_active = db.query(func.max(ChatMessage.id)).filter_by(session_id=source.id, is_active=True).scalar() if source else None
-            db.add(GroupPersonaOrigin(persona_id=receiver.id, mode=member.mode, captured_at=captured_at,
-                initial_state_json=encode_state(state), source_session_id=source.id if source else None,
-                source_persona_id=source.persona.id if source else None,
-                source_last_active_message_id=last_active, source_confirmed_before_id=confirmed_before,
-                greeting_content=greeting,
-                content_fingerprint=_fingerprint({"state": state, "memories": fingerprints, "greeting": greeting})))
+            _create_member_persona(group, slot, member, captured_at, db, allow_greeting=True)
         db.flush()
         # 响应也在提交前构造，避免提交后查询失败诱发重复创建。
         result = _detail(group, db)
@@ -311,7 +329,7 @@ def _last_messages(session_ids, db):
             result[row.session_id] = {
                 "role": "user",
                 "speaker_name": None,
-                "content": row.user_content,
+                "content": "（旁观继续聊）" if getattr(row, "user_mode", "message") == "observe" and not (row.user_content or "").strip() else row.user_content,
                 "created_at": _iso(row.created_at),
             }
     return result
@@ -329,6 +347,7 @@ def _serialize(group, counts, last_messages=None):
     for persona in group.personas:
         origin, character = persona.group_origin, persona.character
         members.append({"persona_id": persona.id, "slot": persona.member_slot,
+            "is_muted": bool(persona.is_muted), "left_at": _iso(persona.left_at),
             "character": {"id": character.id, "name": character.name, "avatar_path": character.avatar_path},
             "state": {"affection_score": persona.affection_score, "current_mood": persona.current_mood,
                       "cognition_state": persona.cognition_state, "current_scenario_override": persona.current_scenario_override,
@@ -340,6 +359,7 @@ def _serialize(group, counts, last_messages=None):
                        "inherited_memory_count": counts.get(persona.id, 0)}})
     return {"kind": "group", "session_id": group.id, "title": group.title,
             "user_nickname": group.user_nickname, "shared_setting": group.shared_setting,
+            "pacing": group.group_pacing or "balanced",
             "created_at": _iso(group.created_at), "updated_at": _iso(group.updated_at),
             "can_generate": False, "group_revision": group.group_revision,
             "last_message": (last_messages or {}).get(group.id), "members": members}
@@ -394,6 +414,246 @@ def _rename(session_id, clean_title, db):
         group.title = clean_title
         group.updated_at = now
         result = {"session_id": group.id, "title": group.title, "updated_at": _iso(now)}
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def update_group_session_pacing(session_id: int, pacing: str, db):
+    """更新群聊软性聊天节奏档位；不递增 group_revision，不影响历史快照。"""
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    if pacing not in ("concise", "balanced", "lively"):
+        raise GroupSessionValidationError("聊天节奏档位无效")
+    return await _locked_write([session_id], _update_pacing, session_id, pacing, db)
+
+
+def _update_pacing(session_id, pacing, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能修改聊天节奏")
+        now = datetime.utcnow()
+        group.group_pacing = pacing
+        group.updated_at = now
+        result = {"session_id": group.id, "pacing": group.group_pacing, "updated_at": _iso(now)}
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def update_group_shared_setting(session_id: int, shared_setting: str | None, db):
+    """运行中更新共同设定 / 剧情备忘；不递增 group_revision，不影响历史起点快照。"""
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    if shared_setting is not None and (not isinstance(shared_setting, str) or len(shared_setting) > 20000):
+        raise GroupSessionValidationError("共同设定最多 20000 字")
+    clean_setting = shared_setting.strip() or None if shared_setting is not None else None
+    return await _locked_write([session_id], _update_shared_setting, session_id, clean_setting, db)
+
+
+def _update_shared_setting(session_id, clean_setting, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能修改共同设定")
+        now = datetime.utcnow()
+        group.shared_setting = clean_setting
+        group.updated_at = now
+        result = {"session_id": group.id, "shared_setting": group.shared_setting, "updated_at": _iso(now)}
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def set_group_member_muted(session_id: int, persona_id: int, is_muted: bool, db):
+    """切换群聊成员暂离（静音）状态；不递增 group_revision。"""
+    with db.no_autoflush:
+        check_chat_arguments({"session_id": session_id, "persona_id": persona_id}, db, kind="group")
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    if type(is_muted) is not bool:
+        raise GroupSessionValidationError("暂离开关必须是布尔值")
+    return await _locked_write([session_id], _set_member_muted, session_id, persona_id, is_muted, db)
+
+
+def _set_member_muted(session_id, persona_id, is_muted, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能修改成员暂离状态")
+        persona = db.get(SessionPersona, persona_id)
+        if persona is None or persona.session_id != session_id:
+            raise GroupSessionNotFound("成员不属于本群或不存在")
+        if persona.left_at is not None:
+            raise GroupSessionValidationError("已退场成员不能设置暂离状态")
+        now = datetime.utcnow()
+        persona.is_muted = is_muted
+        persona.updated_at = now
+        group.updated_at = now
+        result = {
+            "session_id": group.id,
+            "persona_id": persona.id,
+            "is_muted": bool(persona.is_muted),
+            "updated_at": _iso(now),
+        }
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def add_group_member(session_id: int, member: GroupMember, db):
+    """运行中邀请新成员加入群聊；单调分配槽位并递增 group_revision。"""
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    _validate_member_spec(member, allow_greeting=False)
+    locks = [session_id]
+    if member.source_session_id is not None:
+        locks.append(member.source_session_id)
+    return await _locked_write(locks, _add_member, session_id, member, db)
+
+
+def _add_member(session_id, member, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能加入新成员")
+        active_members = [p for p in group.personas if p.left_at is None]
+        if len(active_members) >= GROUP_MAX_MEMBERS:
+            raise GroupSessionValidationError(f"群聊最多容纳 {GROUP_MAX_MEMBERS} 名当前成员")
+        existing = next((p for p in group.personas if p.character_id == member.character_id), None)
+        if existing is not None:
+            if existing.left_at is None:
+                raise GroupSessionValidationError("该角色已在群聊中")
+            raise GroupSessionValidationError("该角色此前已退场，请从已退场成员中恢复归队")
+        next_slot = max((p.member_slot for p in group.personas), default=0) + 1
+        captured_at = datetime.utcnow()
+        _create_member_persona(group, next_slot, member, captured_at, db, allow_greeting=False)
+        group.group_revision += 1
+        group.updated_at = captured_at
+        db.flush()
+        db.refresh(group, ["personas"])
+        result = _detail(group, db)
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def archive_group_member(session_id: int, persona_id: int, db):
+    """软退场群聊成员；保留历史发言与记忆，至少保留 2 名在场成员。"""
+    with db.no_autoflush:
+        check_chat_arguments({"session_id": session_id, "persona_id": persona_id}, db, kind="group")
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    return await _locked_write([session_id], _archive_member, session_id, persona_id, db)
+
+
+def _archive_member(session_id, persona_id, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能操作成员退场")
+        persona = db.get(SessionPersona, persona_id)
+        if persona is None or persona.session_id != session_id:
+            raise GroupSessionNotFound("成员不属于本群或不存在")
+        if persona.left_at is not None:
+            raise GroupSessionValidationError("该成员已退场")
+        active_members = [p for p in group.personas if p.left_at is None]
+        if len(active_members) <= GROUP_MIN_MEMBERS:
+            raise GroupSessionValidationError(f"群聊至少需要保留 {GROUP_MIN_MEMBERS} 名当前成员")
+        now = datetime.utcnow()
+        persona.left_at = now
+        persona.is_muted = False
+        persona.updated_at = now
+        group.group_revision += 1
+        group.updated_at = now
+        db.flush()
+        db.refresh(group, ["personas"])
+        result = _detail(group, db)
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
+@group_session_operation
+async def restore_group_member(session_id: int, persona_id: int, db):
+    """将已软退场成员恢复归队；恢复原身份与群内记忆并递增 group_revision。"""
+    with db.no_autoflush:
+        check_chat_arguments({"session_id": session_id, "persona_id": persona_id}, db, kind="group")
+    group = get_group_session(session_id, db)
+    if group is None:
+        raise GroupSessionNotFound("群聊不存在")
+    return await _locked_write([session_id], _restore_member, session_id, persona_id, db)
+
+
+def _restore_member(session_id, persona_id, db):
+    try:
+        _begin_write(db)
+        group = get_group_session(session_id, db)
+        if group is None:
+            raise GroupSessionNotFound("群聊不存在")
+        from .execution_scope import has_active_operation
+        if has_active_operation(session_id, db):
+            raise SessionKindConflict("群聊存在活动操作，不能恢复成员归队")
+        persona = db.get(SessionPersona, persona_id)
+        if persona is None or persona.session_id != session_id:
+            raise GroupSessionNotFound("成员不属于本群或不存在")
+        if persona.left_at is None:
+            raise GroupSessionValidationError("该成员仍在群聊中")
+        active_members = [p for p in group.personas if p.left_at is None]
+        if len(active_members) >= GROUP_MAX_MEMBERS:
+            raise GroupSessionValidationError(f"群聊最多容纳 {GROUP_MAX_MEMBERS} 名当前成员")
+        now = datetime.utcnow()
+        persona.left_at = None
+        persona.is_muted = False
+        persona.updated_at = now
+        group.group_revision += 1
+        group.updated_at = now
+        db.flush()
+        db.refresh(group, ["personas"])
+        result = _detail(group, db)
         db.commit()
         return result
     except BaseException:

@@ -37,6 +37,8 @@ export function useChatStreamBridge() {
       return;
     }
 
+    if (payload.type === "group_event") return;
+
     if (payload.type === "chunk") {
       chatStore.appendStreamChunk(payload.placeholderId, payload.chunk);
       return;

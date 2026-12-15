@@ -127,7 +127,8 @@ class GroupSessionCreate(BaseModel):
     title: str = Field(default="新的群聊", min_length=1, max_length=50)
     user_nickname: str = Field(default="用户", min_length=1, max_length=50)
     shared_setting: Optional[str] = Field(default=None, max_length=20000)
-    members: list[GroupMemberCreate] = Field(min_length=2, max_length=3)
+    pacing: Literal["concise", "balanced", "lively"] = "balanced"
+    members: list[GroupMemberCreate] = Field(min_length=2, max_length=5)
 
     @field_validator("title", "user_nickname", mode="before")
     @classmethod
@@ -182,6 +183,28 @@ class GroupPortraitChange(BaseModel):
         return self
 
 
+class GroupRoleStateUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    patch: dict
+    expected_group_revision: int = Field(ge=0, le=SQLITE_INT_MAX, strict=True)
+    observed_round_id: Optional[int] = Field(None, gt=0, le=SQLITE_INT_MAX, strict=True)
+    observed_candidate_id: Optional[int] = Field(None, gt=0, le=SQLITE_INT_MAX, strict=True)
+    observed_candidate_revision: Optional[int] = Field(None, ge=0, le=SQLITE_INT_MAX, strict=True)
+
+    @field_validator("patch")
+    @classmethod
+    def valid_state_patch(cls, value):
+        from services.conversation.role_state_schema import validate_patch
+        return validate_patch(value, manual=True)
+
+    @model_validator(mode="after")
+    def complete_observation(self):
+        values = (self.observed_round_id, self.observed_candidate_id, self.observed_candidate_revision)
+        if any(value is None for value in values) and any(value is not None for value in values):
+            raise ValueError("所见轮次、候选及版本需要同时提供或同时为空")
+        return self
+
+
 class GroupGenerationOptions(BaseModel):
     model_config = {"extra": "forbid"}
     model: Optional[str] = Field(None, min_length=1, max_length=200)
@@ -198,14 +221,18 @@ class GroupGenerationOptions(BaseModel):
 
 
 class GroupRoundSend(GroupCommandBase, GroupGenerationOptions):
-    user_content: str = Field(min_length=1, max_length=20000)
+    mode: Literal["message", "observe"] = "message"
+    user_content: str = Field(default="", max_length=20000)
 
-    @field_validator("user_content")
-    @classmethod
-    def nonblank_content(cls, value):
-        if not value.strip():
+    @model_validator(mode="after")
+    def validate_mode_and_content(self):
+        if self.mode == "observe":
+            if self.user_content.strip():
+                raise ValueError("旁观继续聊不能携带用户输入正文")
+            self.user_content = ""
+        elif not self.user_content or not self.user_content.strip():
             raise ValueError("用户输入不能为空白")
-        return value
+        return self
 
 
 class GroupRoundMutation(GroupCommandBase):
@@ -238,6 +265,46 @@ class GroupSessionTitleUpdate(BaseModel):
             value = value.strip()
             if not value:
                 raise ValueError("群名称不能为空")
+        return value
+
+
+class GroupSessionPacingUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    pacing: Literal["concise", "balanced", "lively"]
+
+
+class GroupSharedSettingUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    shared_setting: Optional[str] = Field(default=None, max_length=20000)
+
+    @field_validator("shared_setting")
+    @classmethod
+    def normalize_setting(cls, value):
+        return value.strip() or None if value is not None else None
+
+
+class GroupMemberMuteUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    is_muted: bool = Field(strict=True)
+
+
+class GroupMemberAdd(BaseModel):
+    model_config = {"extra": "forbid"}
+    character_id: int = Field(gt=0, le=SQLITE_INT_MAX, strict=True)
+    origin: GroupMemberOrigin
+
+
+class GroupMemoryUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+    content: str = Field(min_length=1, max_length=500)
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def clean_content(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("记忆内容不能为空")
         return value
 
 class SessionTitleUpdate(BaseModel):

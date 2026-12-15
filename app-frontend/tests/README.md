@@ -1,59 +1,50 @@
 # 前端回归检查
 
-`chat-keyboard.test.cjs` 执行共享键盘逻辑，验证 App iOS、Android 与微信的原生高度字段、Android 不重复占位、H5 可见视口遮挡与布局已缩小时的差异，以及监听清理；不代替真实输入法验收。群聊轮次回归还覆盖模型参数进入发送/重生成、配置等待期间的重复提交和离页保护，以及续接不重读模型选择。
-
-`group-chat-display.test.cjs` 执行群聊详情页实际 setup，检查沿用阅读偏好、开场判定、采用立绘与候选预览隔离、跟随发言及固定成员、图片失败回退和迟到图片错误隔离。该回归不代表真实素材或真机验收。
-
-`chat-composer.test.cjs` 执行共享输入栏的模板事件，验证禁用或生成中时按钮与键盘确认均不能发送，群聊输入长度限制与隐藏模型入口生效；同时检查单聊和群聊共用的 Markdown 对话、状态卡与原始 HTML 转义。
-
-`group-round-status.test.cjs` 检查 M3-D 正常停止、失败前缀、旧响应和未知错误码的展示；连接配置专项验证专用 H5 预览固定当前来源、不携带已存密钥并在请求前拒绝写入。实际临时后端到详情页的方法见[群聊 M3 联通验收](../../docs/testing/group-chat/M3_DIRECTOR.md)，浏览器检查与 App/微信真机分别记录。
-
-`group-pages.test.cjs` 执行群聊 composable，覆盖三端重复提交保护、参数冻结、来源分页及中断恢复、相同模式保留选择、成员移除重加、创建结果不确定、A→B→A 切服、离页及过期删除确认；也检查只读历史分页、原页重试、详情刷新与翻页竞争，以及页面注册和首页入口。隔离 H5 浏览器流程另行检查实际页面，不替代 App/微信真机验收。
-
-`group-sessions.test.cjs` 验证群聊领域 API 的路径、方法和参数、创建失败不重发 POST，以及 Mock 原卡起步、稳定分页、数据与 ID 隔离、来源快照明确拒绝和角色删除保护。另覆盖 M4-C 操作路径、UUID 保留、查询编码、不重发及 Mock 无副作用拒绝。它不代表后端并发快照规则或页面流程验收。
-
-`group-round-flow.test.cjs` 执行 M4-D 实际 composable，使用可控计时器、本机存储和延迟响应，覆盖一次 POST、UUID 预存、未知提交与 404 只查询、终态补刷、页面重建/现有任务恢复、离页与切服隔离、候选分页/预览及版本冻结。该测试不使用真实模型；隔离 H5 和真机边界见[群聊 M4 交接](../../docs/testing/group-chat/M4_ROUNDS_AND_RECOVERY.md)。
-
-该专项也覆盖 M6-B 当前采用状态的独立读取：三端的预览隔离、采用与确认后清空、失败重试、返回版本不符、迟到响应及换故事/服务器 A→B→A 隔离。没有用 Mock 数据推断后端成长上界或状态重放，后端边界由 `conversation/group/test_group_member_state_query.py` 验证。
-
-`group-portraits.test.cjs` 执行成员立绘 composable，检查冻结版本、一次 PUT、未知提交不重发、刷新失败后的阻止选择、候选切换、离页/切服和旧写不能解锁新上下文，以及素材分页失败重试和跨成员隔离。领域 API 回归核对新路由和 Mock 无副作用拒绝；数据库快照、资源归属、候选恢复和迁移由后端专项验证。
-
-`memory-processing.test.cjs` 使用实际 composable 和可控计时器，验证只读轮询、任务结束通知、重复提交保护、提交结果不确定后的查询恢复、查询失败保留状态，以及关闭、换故事和 A→B→A 切服后的迟到结果隔离。API 测试核对统一请求与 Mock 不虚构完成时间，不连接真实服务。
-
-`charx.test.cjs` 覆盖 H5/微信文件选择与 20 MiB 前置校验、App 明确提示、认证上传、确认重试、新角色与已有角色的头像默认策略、退出/切换目标后的迟到预览清理、服务器切换后的令牌隔离。压缩包验证、临时资源生命周期、确认事务、幂等回执与数据库迁移由后端隔离测试覆盖。
-
-多立绘回归见 `portraits.test.cjs`：接口路径与版本参数、带认证头的跨端上传调用、离线模式明确拒绝，以及故事切换、并发刷新、退出和服务器变更后的迟到响应隔离。图片内容、资源回收与候选/分支恢复由后端隔离回归覆盖；H5 模拟接口交互不替代 App/小程序真机上传验收。
-
-该文件还执行立绘面板的实际 setup 脚本，验证剧情变化替代旧读取、写入期间排队补刷、失败写入后的刷新与错误反馈，以及旧故事写入结束后不能解锁新故事。
-
-在 `app-frontend/` 中执行：
+在 `app-frontend/` 目录执行离线自动测试与类型检查：
 
 ```bash
 npm test
 npm run type-check
 ```
 
-测试使用 Node.js 内置测试器和项目已有的 TypeScript 转译器，不新增测试框架依赖，也不会连接真实后端。
+测试使用 Node.js 内置测试器与项目已有的 TypeScript 转译器，通过 `tests/helpers/load-ts.cjs` 在内存中加载实际 TypeScript 源码与 Vue/Pinia Store（以替身注入网络和平台存储接口，按需筛选条件编译块），不新增测试框架依赖，也不连接真实后端。
 
-- `chat-mutations.test.cjs`：消息编辑、删除、候选切换在换故事、重置和切服后的成功/失败隔离；当前失败不清除其他加载状态；编辑失败保留草稿、重复保存拦截、取消后新编辑的独立状态、旧操作面板与确认回调失效；三端恢复在切服后停止且不重发聊天 POST。
-- `connection-lifecycle.test.cjs`：执行实际连接保存逻辑，验证同地址和存储失败不重置，地址变化后同步清空聊天与人物状态；历史、人物详情和角色列表在 A→B→A 后仍拒绝旧结果，作用域销毁释放订阅。构建器环境变量在加载测试模块时替换，不加载真实配置或连接后端。
+---
 
-- `character-card.test.cjs`：导入关闭/换卡后的旧响应隔离、字段替换与空项补充、第三方扩展保留、开场原始索引及三端文件选择。
-- `character-translation.test.cjs`：中英文阅读切换、原卡及隐藏 Prompt 隔离、手动翻译、缓存与生成竞态、换卡失效、失败保留译文和在线 API / 离线 Mock 边界。
-- `memory-consolidation.test.cjs`：手动预览、逐组选择、应用/撤销刷新、重复点击保护、分批游标、关闭/换故事/换服务器的旧响应隔离，以及整理请求和离线边界。
+## 分类覆盖清单
 
-- `stream.test.cjs`：跨字节 UTF-8、SSE 帧边界、错误与截断响应、H5 取消、小程序分块与整包接收、取消请求及禁止重复 POST。
-- `app-stream.test.cjs`：App XHR 分块与收尾、HTTP/协议/网络错误、取消与旧连接回调隔离、桥接实例隔离，以及逻辑层同步失效和终态去重。
-- `entry-case.test.cjs`：入口文件与导入的精确大小写。
-- `chat-display.test.cjs`：聊天展示纯函数（置底阈值、入场动画筛选、最新回复定位、思考计时文案、沉浸式头部滚动淡化、30 分钟时间分隔线、长会话渲染窗口与有界 LRU 缓存）、上翻阅读时不强制置底、失败消息回填、本机阅读/色调偏好归一化与持久化，以及自定义操作面板在换故事/切服后的失效隔离。
-- `story-keepsakes.test.cjs`：收藏时原文快照、相同候选去重、编辑后分别收藏、标题与移除持久化、服务器与故事隔离、角色配色范围，以及存储损坏和写入失败时保留旧数据。
-- `session-lifecycle.test.cjs`：历史请求乱序、分页失效、切换会话后的旧回调，以及人物详情的异步隔离。
-- `generation-settings.test.cjs`：模型偏好的故事与服务器隔离、配置等待与失败，以及 H5/微信/App 发送和重新生成的实际参数、零值保留、空值省略和用户消息不重复。
-- `chat-stream-buffer.test.cjs`：可控计时器验证分块合并、单次定时刷新、立即刷新与丢弃、实例隔离；执行三端 Store，核对完成前尾字保留、最终候选覆盖、迟到分块拒绝及切故事、重置、失败和占位替换的清理。
-- `session-api.test.cjs`：领域拆分后的请求方法、路径、参数与兼容导出；完整会话分页、错误传递，以及离线分支继承、消息候选和记忆筛选/修改。
-- `helpers/load-ts.cjs`：内存加载实际 TypeScript 源码，以替身注入网络和平台接口。Store 使用实际 Vue/Pinia；测试加载器只筛选本次涉及的条件编译块。
+### 1. 网络传输、流式缓冲与会话生命周期
+- `stream.test.cjs`：H5/小程序跨字节 UTF-8、SSE 帧边界、错误与截断响应、取消请求与禁止重复 POST。
+- `app-stream.test.cjs`：App renderjs/XHR 分块与收尾、HTTP/协议/网络错误、桥接实例隔离、取消与逻辑层终态去重。
+- `chat-stream-buffer.test.cjs`：48 ms 定时器分块合并、立即刷新/丢弃、完成前尾字保留、最终候选覆盖及切故事/重置清理。
+- `chat-request.test.cjs` & `generation-settings.test.cjs`：请求装配与采样参数（零值保留、空值省略）、模型偏好的故事与服务器隔离、配置等待与失败处理。
+- `session-lifecycle.test.cjs` & `session-api.test.cjs`：历史请求乱序、分页失效、领域拆分与兼容导出，以及离线分支继承、候选和记忆筛选。
+- `chat-mutations.test.cjs`：消息编辑、删除、候选切换在换故事/重置/切服后的成功与失败隔离、草稿保留与恢复轮询停止。
+- `connection-lifecycle.test.cjs`：服务器地址保存逻辑、地址变化后同步清空聊天与人物状态，以及 `A→B→A` 切服后拒绝旧回调和作用域释放。
 
-这些测试不模拟完整的 uni-app 编译器或手机运行环境。修改跨端网络逻辑后，还需要执行：
+### 2. 共同群聊流程与复用界面
+- `group-sessions.test.cjs`：群聊领域 API 路径/方法/参数、创建失败不重发、UUID 保留、Mock 原卡起步隔离与来源快照/生成明确拒绝。
+- `group-round-flow.test.cjs`：M4-D/M6-B 轮次 composable、一次 POST 与 UUID 预存、404 只查询恢复、终态补刷、页面重建恢复、当前采用状态读取隔离与版本冻结（见 [群聊 M4 交接](../../docs/testing/group-chat/M4_ROUNDS_AND_RECOVERY.md)）。
+- `group-round-status.test.cjs`：正常停止/资源暂停/失败前缀展示、旧响应与未知错误码兼容，以及 `VITE_GROUP_PREVIEW=true` 专用 H5 预览固定当前来源与只读拦截（见 [群聊 M3 联通验收](../../docs/testing/group-chat/M3_DIRECTOR.md)）。
+- `group-pages.test.cjs`：群聊页面 composable 的重复提交保护、成员增删/重加、创建结果不确定、只读历史分页、首页混排入口与页面注册。
+- `group-portraits.test.cjs`：成员立绘查询、素材分页失败重试、冻结版本一次 PUT、候选切换与跨成员/切服隔离。
+- `group-chat-display.test.cjs` & `chat-group-shared.test.cjs`：群聊详情 setup、采用立绘与候选预览隔离、宽屏多立绘同台视图、旁观/节奏工具条与单/群聊共用组件边界。
+
+### 3. 角色卡、立绘、记忆与交互细节
+- `character-card.test.cjs` & `character-translation.test.cjs`：导入关闭/换卡旧响应隔离、字段替换与补充、开场原始索引、中文双语切换竞态与失败保留译文。
+- `charx.test.cjs`：H5/微信文件选择与 20 MiB 前置校验、App 缺失选择器提示、认证上传、回执恢复、类型/引用/关键词筛选、缩略图增量缓存、设定与独立世界书同步选项，以及切服令牌隔离。
+- `portraits.test.cjs` & `avatar-gallery.test.cjs`：多立绘路径/认证上传、写操作排队与切故事解锁隔离，以及画册作者筛选与按需 WebP 缩略图回退逻辑。
+- `role-state.test.cjs`：单聊与群聊角色状态读取、手动校正与版本冲突保护。
+- `memory-processing.test.cjs` & `memory-consolidation.test.cjs`：后台提纯只读轮询、重复提交保护、存量整理预览/逐组编辑/应用撤销及切换隔离。
+- `chat-display.test.cjs`、`chat-drafts.test.cjs`、`chat-composer.test.cjs`、`chat-keyboard.test.cjs`：滚动置底阈值、长会话渲染窗口、暖羊皮等阅读主题偏好、未发草稿本机持久化、输入禁用态、Markdown 与原生键盘高度计算。
+- `story-keepsakes.test.cjs`、`prompt-preview.test.cjs`、`lorebook-display.test.cjs`、`settings-draft.test.cjs`：本机回忆册收藏与角色配色隔离、Prompt 分段预览、世界书展示与五分区设置页草稿差量。
+- `entry-case.test.cjs`：校验入口文件与导入路径的精确大小写一致。
+
+---
+
+## 跨端构建与真机边界
+
+离线测试不模拟完整的 uni-app 编译器或手机运行环境。修改跨端网络、流式传输、平台适配或共享 UI 后，需补充执行三端生产构建：
 
 ```bash
 npm run build:h5
@@ -61,6 +52,4 @@ npx --no-install uni build -p app-plus
 npm run build:mp-weixin
 ```
 
-三个平台共用 `utils/chatStreamProtocol.ts` 解析 SSE 消息和终态。App 的 `ChatStreamBridge.vue` 通过 renderjs/XHR 接收字符文本，由 `ownerInstance.callMethod` 回传逻辑层；字节解码器用于 H5 和 uni 请求任务。真机上的分块回调、页面退出和网络中断仍需按目标平台验收。
-
-CHARX 回归还覆盖：保存响应丢失后的回执恢复、未知结果下冻结原请求、校验失败后解锁修改、过期状态和服务器切换后的旧回调丢弃；素材类型/正文引用/关键词筛选与批量选择、缩略图增量缓存、加载期间改变筛选及初次上传的忙碌状态、设定同步参数和显式关闭世界书同步。App 测试覆盖缺少文件选择器时的提示，不代表已验收真机文件选择。
+三端共用 `utils/chatStreamProtocol.ts` 解析 SSE 消息和终态；App 的 `ChatStreamBridge.vue` 通过 renderjs/XHR 接收字符文本并经 `ownerInstance.callMethod` 回传逻辑层，H5 与微信小程序使用字节解码器。构建通过不代替目标平台真机上的输入法键盘、文件选择、动图播放、分块回调与后台切服恢复验收。

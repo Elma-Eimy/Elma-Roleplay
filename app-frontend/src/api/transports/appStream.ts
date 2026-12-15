@@ -1,4 +1,4 @@
-import { createChatStreamProtocol } from "../../utils/chatStreamProtocol";
+import { createChatStreamProtocol, createGroupStreamProtocol } from "../../utils/chatStreamProtocol";
 import type { ActiveStreamRequest, StreamPayload } from "../../types/chatStream";
 
 export function createAppStreamTransport(
@@ -22,16 +22,34 @@ export function createAppStreamTransport(
       const run = { requestId: request.requestId, cancel: () => xhr?.abort() };
       current = run;
       const live = () => current === run;
+      const isGroup = request.mode === "group";
       const identity = {
-        requestId: request.requestId, placeholderId: request.placeholderId,
+        requestId: request.requestId,
+        placeholderId: request.placeholderId ?? "",
         userMessageTempId: request.userMessageTempId,
       };
-      const protocol = createChatStreamProtocol({
-        chunk: (chunk) => emit({ ...identity, type: "chunk", chunk }),
-        reasoning: (reasoning_chunk) => emit({ ...identity, type: "reasoning_chunk", reasoning_chunk }),
-        done: (meta) => emit({ ...identity, type: "done", meta }),
-        error: (error) => emit({ ...identity, type: "error", error: error.message }),
-      }, () => !live());
+      const protocol = isGroup
+        ? createGroupStreamProtocol(
+            {
+              event: (event) => emit({ type: "group_event", requestId: request.requestId, event }),
+              error: (error) =>
+                emit({
+                  type: "group_event",
+                  requestId: request.requestId,
+                  event: { event: "fallback", reason: error.message },
+                }),
+            },
+            () => !live()
+          )
+        : createChatStreamProtocol(
+            {
+              chunk: (chunk) => emit({ ...identity, type: "chunk", chunk }),
+              reasoning: (reasoning_chunk) => emit({ ...identity, type: "reasoning_chunk", reasoning_chunk }),
+              done: (meta) => emit({ ...identity, type: "done", meta }),
+              error: (error) => emit({ ...identity, type: "error", error: error.message }),
+            },
+            () => !live()
+          );
       const close = () => {
         if (!live()) return;
         current = null;
@@ -51,8 +69,14 @@ export function createAppStreamTransport(
       };
       try {
         xhr = createXHR();
-        xhr.open("POST", `${request.baseUrl.replace(/\/$/, "")}/chat/stream`, true);
-        xhr.setRequestHeader("Content-Type", "application/json");
+        const method = request.method || (isGroup ? "GET" : "POST");
+        const path = request.path || "/chat/stream";
+        xhr.open(method, `${request.baseUrl.replace(/\/$/, "")}${path}`, true);
+        if (isGroup) {
+          xhr.setRequestHeader("Accept", "text/event-stream");
+        } else {
+          xhr.setRequestHeader("Content-Type", "application/json");
+        }
         if (request.apiKey) xhr.setRequestHeader("X-API-Key", request.apiKey);
         xhr.onprogress = () => {
           if (!live()) return;
@@ -73,7 +97,11 @@ export function createAppStreamTransport(
         xhr.onerror = () => fail(new Error("网络连接失败，请重试"));
         xhr.ontimeout = () => fail(new Error("连接超时，请重试"));
         xhr.onabort = () => fail(new Error("连接已中断，请重试"));
-        xhr.send(JSON.stringify(request.params));
+        if (method === "GET") {
+          xhr.send();
+        } else {
+          xhr.send(JSON.stringify(request.params));
+        }
       } catch (error) { fail(error); }
     },
   };

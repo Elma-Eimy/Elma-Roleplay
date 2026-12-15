@@ -1,7 +1,7 @@
 """读取可见来源和已冻结回应目标，旧候选通过兼容层读取审计。"""
 import json
 
-from core.models import GroupContentItem
+from core.models import GroupContentItem, GroupPersonaOrigin, SessionPersona
 from .legacy_protocol import _user_plan, _planning, _pending_requests, _current_basis as _legacy_basis
 from . import dispatch_service as dispatches
 from .history_projection import member_history
@@ -19,7 +19,12 @@ def _sources(session_id, persona_id, round_, candidate, before_sequence, db):
         limit = max(limit, current_count)
     rows = member_history(session_id, persona_id, round_, candidate, before_sequence, limit, db)
     sources = {}
+    observe_current_item_id = None
     for row in rows:
+        if row.kind == "user" and not row.content.strip():
+            if row.round_id == round_.id and getattr(round_, "user_mode", "message") == "observe":
+                observe_current_item_id = row.item_id
+            continue
         if row.kind == "user" and row.visible_units and all(unit.meaning == "request" for unit in row.visible_units):
             continue
         source = "user" if row.kind == "user" else "self" if row.speaker_persona_id == persona_id else "group_member"
@@ -36,6 +41,26 @@ def _sources(session_id, persona_id, round_, candidate, before_sequence, db):
         sources[f"item:{row.item_id}"] = entry
     for request in _pending_requests(round_, candidate, persona_id, before_sequence, db):
         sources[request["reference"]] = {key: value for key, value in request.items() if key != "reference"}
+    if not sources and observe_current_item_id is not None:
+        has_opening = (
+            db.query(GroupPersonaOrigin.persona_id)
+            .join(SessionPersona, SessionPersona.id == GroupPersonaOrigin.persona_id)
+            .filter(
+                SessionPersona.session_id == session_id,
+                GroupPersonaOrigin.greeting_content.isnot(None),
+                GroupPersonaOrigin.greeting_content != "",
+            )
+            .first()
+            is not None
+        )
+        if has_opening:
+            sources[f"item:{observe_current_item_id}"] = {
+                "source": "observe_opening",
+                "speaker_persona_id": None,
+                "meanings": [],
+                "turn": "current",
+                "content": "",
+            }
     return sources
 
 

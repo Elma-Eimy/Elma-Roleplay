@@ -143,12 +143,24 @@
         加载更多立绘
       </button>
     </template>
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onScopeDispose } from "vue";
+import { reactive, ref, watch, onScopeDispose } from "vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
 import { getAvatarUrl } from "@/api/characters";
 import { cardImportError } from "@/utils/characterCard";
 import { getBaseUrl } from "@/api/config";
@@ -162,6 +174,38 @@ const hasMore = ref(false);
 const selection = ref<PortraitSelection | null>(null);
 const busy = ref(false), error = ref("");
 const editingId = ref<number | null>(null), editingName = ref("");
+const confirmState = reactive({
+  isOpen: false,
+  title: "",
+  content: "",
+  confirmText: "确定",
+  cancelText: "取消",
+  showCancel: true,
+  tone: "primary" as "primary" | "danger",
+});
+let pendingConfirmResolver: ((confirmed: boolean) => void) | null = null;
+const resolveConfirm = (confirmed: boolean) => {
+  const resolver = pendingConfirmResolver;
+  pendingConfirmResolver = null;
+  confirmState.isOpen = false;
+  if (resolver) resolver(confirmed);
+};
+const confirm = (options: { title: string; content?: string; confirmText?: string; tone?: "primary" | "danger" }) => {
+  resolveConfirm(false);
+  confirmState.title = options.title;
+  confirmState.content = options.content ?? "";
+  confirmState.confirmText = options.confirmText ?? "确定";
+  confirmState.cancelText = "取消";
+  confirmState.showCancel = true;
+  confirmState.tone = options.tone ?? "primary";
+  confirmState.isOpen = true;
+  return new Promise<boolean>((resolve) => {
+    pendingConfirmResolver = resolve;
+  });
+};
+const handleConfirm = () => resolveConfirm(true);
+const handleCancel = () => resolveConfirm(false);
+const resetConfirm = () => resolveConfirm(false);
 let version = 0, disposed = false;
 let writing = false, refreshAfterWrite = false;
 let loadedServer = getBaseUrl();
@@ -239,14 +283,21 @@ function saveName() {
   const id = editingId.value, cid = props.characterId, name = editingName.value.trim();
   if (id !== null && name) void mutate(() => renamePortrait(cid, id, name));
 }
-function remove(portrait: CharacterPortrait) {
+async function remove(portrait: CharacterPortrait) {
   const ctx = context();
-  uni.showModal({ title: "删除立绘？", content: "所有故事共用此素材。删除后，使用它的故事会回退角色头像。", success: result => {
-    if (result.confirm && ctx.valid()) void mutate(() => deletePortrait(ctx.cid, portrait.id));
-  } });
+  const confirmed = await confirm({
+    title: "删除立绘？",
+    content: "所有故事共用此素材。删除后，使用它的故事会回退角色头像。",
+    confirmText: "删除立绘",
+    tone: "danger",
+  });
+  if (confirmed && ctx.valid()) {
+    void mutate(() => deletePortrait(ctx.cid, portrait.id));
+  }
 }
 watch(() => [props.characterId, props.sessionId, getBaseUrl()], () => {
   writing = false; refreshAfterWrite = false;
+  resetConfirm();
   portraits.value = []; hasMore.value = false; selection.value = null; editingId.value = null; void load();
 }, { immediate: true });
 watch(() => props.timeline, () => {
@@ -255,7 +306,7 @@ watch(() => props.timeline, () => {
   selection.value = null;
   void load();
 });
-onScopeDispose(() => { disposed = true; version++; });
+onScopeDispose(() => { disposed = true; version++; resetConfirm(); });
 </script>
 
 <style scoped>

@@ -1,29 +1,47 @@
 <template>
-  <view class="page-container app-motion-enter" :class="`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`">
+  <view class="page-container app-motion-enter" :class="[`app-theme-${chatSettingsStore.readingPrefs.colorTheme || 'system'}`, { 'is-android': isAndroid }]">
     <AppSoftGlow />
     <AppPageHeader
       title="角色画册"
       eyebrow="CHARACTERS"
       subtitle="收藏每一位故事主角"
-    />
+    >
+      <template #action>
+        <view
+          class="plus-btn app-icon-button"
+          :class="{ 'is-active': isMenuOpen }"
+          role="button"
+          aria-label="新建或导入角色"
+          tabindex="0"
+          @tap="toggleMenu"
+          @keydown.enter.prevent="toggleMenu"
+          @keydown.space.prevent="toggleMenu"
+        >
+          <image class="plus-icon" src="/static/icons/header_plus.svg" mode="aspectFit" />
+        </view>
+
+        <view v-if="isMenuOpen" class="dropdown-menu">
+          <view class="menu-item" @tap="handleMenuAction('create')">
+            <image class="menu-icon" src="/static/icons/menu_user_plus.svg" mode="aspectFit" />
+            <text class="menu-text">创建新角色</text>
+          </view>
+          <view class="menu-divider"></view>
+          <view class="menu-item" @tap="handleMenuAction('import')">
+            <image class="menu-icon" src="/static/icons/char_list.svg" mode="aspectFit" />
+            <text class="menu-text">导入角色卡</text>
+          </view>
+        </view>
+
+        <view v-if="isMenuOpen" class="menu-backdrop" @tap="isMenuOpen = false"></view>
+      </template>
+    </AppPageHeader>
 
     <scroll-view scroll-y class="character-scroll" :lower-threshold="360" @scrolltolower="loadNextPage">
       <view class="gallery-content">
         <view v-if="personaStore.characterList.length > 0" class="gallery-toolbar">
           <view class="gallery-toolbar-left">
             <text class="gallery-toolbar-label">你收藏的故事主角</text>
-            <text v-if="personaStore.characterList.length > 0" class="gallery-toolbar-count">{{ filteredCharacters.length }}</text>
-          </view>
-          <view
-            class="gallery-import-pill"
-            role="button"
-            aria-label="导入角色卡"
-            tabindex="0"
-            @tap="goToImport"
-            @keydown.enter.prevent="goToImport"
-            @keydown.space.prevent="goToImport"
-          >
-            <text class="gallery-import-pill-text">+ 导入角色卡</text>
+            <text class="gallery-toolbar-count">{{ filteredCharacters.length }}</text>
           </view>
         </view>
 
@@ -99,6 +117,7 @@
             <AvatarImage
               class="character-art"
               :src="getAvatarUrl(char.avatar_path || '', 'card')"
+              focal="portrait"
             />
             <view class="card-content-gradient"></view>
 
@@ -166,18 +185,26 @@
       </view>
     </scroll-view>
 
-    <view
-      v-if="personaStore.characterList.length > 0"
-      class="create-fab"
-      role="button"
-      aria-label="创建角色"
-      tabindex="0"
-      @tap="goToCreate"
-      @keydown.enter.prevent="goToCreate"
-      @keydown.space.prevent="goToCreate"
-    >
-      <image class="create-fab-icon" src="/static/icons/header_plus.svg" mode="aspectFit" />
-    </view>
+    <AppActionSheet
+      :is-open="characterActionTarget !== null"
+      :items="characterActionItems"
+      :title="characterActionTarget?.name || '角色操作'"
+      :is-android="isAndroid"
+      @select="onCharacterActionSelect"
+      @close="characterActionTarget = null"
+    />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
 
     <TabBar activeTab="character" />
   </view>
@@ -186,7 +213,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { plainCardText } from "@/utils/characterCard";
-import { onShow } from "@dcloudio/uni-app";
+import { onShow, onHide } from "@dcloudio/uni-app";
 import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import TabBar from "@/components/common/TabBar.vue";
@@ -195,6 +222,9 @@ import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
+import AppActionSheet, { type ActionSheetItem } from "@/components/common/AppActionSheet.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { getAvatarUrl } from "@/api/characters";
 import type { CharacterSummary } from "@/api/characters";
 
@@ -202,6 +232,32 @@ const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
 const searchQuery = ref("");
 const selectedCreator = ref("__all__");
+const isMenuOpen = ref(false);
+const characterActionTarget = ref<CharacterSummary | null>(null);
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+
+const characterActionItems: ReadonlyArray<ActionSheetItem> = [
+  { key: "edit", label: "编辑人设", icon: "/static/icons/char_pencil.svg" },
+  { key: "delete", label: "删除角色", icon: "/static/icons/drawer_trash.svg", danger: true },
+];
+
+let isAndroid = false;
+// #ifdef APP-PLUS
+isAndroid = uni.getSystemInfoSync().platform === "android";
+// #endif
+
+const toggleMenu = () => {
+  isMenuOpen.value = !isMenuOpen.value;
+};
+
+const handleMenuAction = (action: "create" | "import") => {
+  isMenuOpen.value = false;
+  if (action === "create") {
+    goToCreate();
+  } else {
+    goToImport();
+  }
+};
 
 const creatorFilterOptions = computed(() => {
   const counts = new Map<string, number>();
@@ -273,6 +329,12 @@ onShow(() => {
   void personaStore.ensureCharactersLoaded(CHARACTER_PAGE_SIZE);
 });
 
+onHide(() => {
+  isMenuOpen.value = false;
+  characterActionTarget.value = null;
+  resetConfirm();
+});
+
 const goToDetail = (char: CharacterSummary) => {
   uni.navigateTo({
     url: `/pages/character/detail?id=${char.id}`
@@ -292,38 +354,40 @@ const goToImport = () => {
 };
 
 const onCharacterLongPress = (char: CharacterSummary) => {
-  uni.vibrateShort({ success: () => {} });
-  uni.showActionSheet({
-    itemList: ['编辑人设', '删除角色'],
-    success: (res) => {
-      if (res.tapIndex === 0) {
-        uni.navigateTo({
-          url: `/pages/character/create?id=${char.id}`
-        });
-      } else if (res.tapIndex === 1) {
-        uni.showModal({
-          title: '删除角色',
-          content: `确定要删除"${char.name}"吗？此角色关联的所有会话故事及记忆都将无法找回。`,
-          confirmColor: '#D9655D',
-          cancelColor: '#7C8983',
-          success: async (modalRes) => {
-            if (modalRes.confirm) {
-              try {
-                uni.showLoading({ title: '正在删除...' });
-                await personaStore.removeCharacterFromList(char.id);
-                uni.hideLoading();
-                uni.showToast({ title: '角色已删除', icon: 'success' });
-              } catch (e) {
-                uni.hideLoading();
-                uni.showToast({ title: '删除失败，请重试', icon: 'none' });
-                console.error('Failed to delete character', e);
-              }
-            }
-          }
-        });
-      }
-    }
+  try {
+    uni.vibrateShort({ success: () => {} });
+  } catch (_) {}
+  characterActionTarget.value = char;
+};
+
+const onCharacterActionSelect = async (key: string) => {
+  const char = characterActionTarget.value;
+  characterActionTarget.value = null;
+  if (!char) return;
+  if (key === "edit") {
+    uni.navigateTo({
+      url: `/pages/character/create?id=${char.id}`
+    });
+    return;
+  }
+  if (key !== "delete") return;
+  const confirmed = await confirm({
+    title: "删除角色",
+    content: `确定要删除“${char.name}”吗？此角色关联的所有会话故事及记忆都将无法找回。`,
+    confirmText: "删除角色",
+    tone: "danger",
   });
+  if (!confirmed) return;
+  try {
+    uni.showLoading({ title: "正在删除..." });
+    await personaStore.removeCharacterFromList(char.id);
+    uni.hideLoading();
+    uni.showToast({ title: "角色已删除", icon: "success" });
+  } catch (e) {
+    uni.hideLoading();
+    uni.showToast({ title: "删除失败，请重试", icon: "none" });
+    console.error("Failed to delete character", e);
+  }
 };
 </script>
 
@@ -351,8 +415,98 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 28rpx var(--app-page-gutter, 36rpx) 212rpx;
+  padding: 28rpx var(--app-page-gutter, 36rpx) 188rpx;
   box-sizing: border-box;
+}
+
+/* ===== 顶部操作与下拉菜单 ===== */
+.plus-btn {
+  position: relative;
+  width: 72rpx;
+  height: 72rpx;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  transition: transform var(--app-motion-normal, 240ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.plus-btn::after {
+  content: "";
+  position: absolute;
+  inset: -8rpx;
+}
+
+.plus-btn:active {
+  transform: scale(0.94);
+}
+
+.plus-btn.is-active {
+  transform: rotate(45deg);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.22));
+}
+
+.plus-icon {
+  width: 32rpx;
+  height: 32rpx;
+  filter: var(--app-icon-filter, none);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.menu-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 40;
+}
+
+.dropdown-menu {
+  position: absolute;
+  top: calc(var(--app-header-height, 112rpx) + env(safe-area-inset-top, 40rpx));
+  right: 28rpx;
+  width: 280rpx;
+  background-color: var(--app-color-surface-translucent, rgba(255, 255, 255, 0.88));
+  backdrop-filter: blur(20px);
+  border-radius: var(--app-radius-md, 24rpx);
+  box-shadow: var(--app-shadow-raised, 0 20rpx 52rpx rgba(45, 72, 62, 0.12));
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  z-index: 100;
+  padding: 8rpx 0;
+}
+
+.is-android .dropdown-menu {
+  backdrop-filter: none !important;
+  background-color: var(--app-color-surface, #ffffff) !important;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 28rpx;
+  gap: 16rpx;
+  transition: background-color 0.2s;
+}
+
+.menu-item:active {
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+}
+
+.menu-icon {
+  width: 34rpx;
+  height: 34rpx;
+  filter: var(--app-icon-filter, none);
+}
+
+.menu-text {
+  font-size: 26rpx;
+  color: var(--app-color-text-primary, #26332e);
+  font-weight: 500;
+}
+
+.menu-divider {
+  height: 1px;
+  background-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
+  margin: 0 20rpx;
 }
 
 .gallery-toolbar {
@@ -360,7 +514,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   justify-content: space-between;
   align-items: center;
   gap: 20rpx;
-  margin-bottom: 20rpx;
+  margin-bottom: 18rpx;
 }
 
 .gallery-toolbar-left {
@@ -406,10 +560,9 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   transform: scale(0.97);
 }
 
-.gallery-import-pill:focus-visible,
-.create-fab:focus-visible,
+.plus-btn:focus-visible,
 .gallery-search-clear:focus-visible {
-  outline: 3rpx solid rgba(66, 122, 106, 0.3);
+  outline: 3rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.3));
   outline-offset: 3rpx;
 }
 
@@ -518,7 +671,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   overflow: hidden;
   border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 34rpx;
-  background-color: #1f2e28;
+  background-color: var(--app-color-surface-muted, #eff4f1);
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
   transform: translateZ(0);
   transition:
@@ -532,7 +685,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
 }
 
 .character-card:focus-visible {
-  outline: 4rpx solid rgba(66, 122, 106, 0.36);
+  outline: 4rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.36));
   outline-offset: 4rpx;
 }
 
@@ -541,7 +694,7 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   inset: 0;
   width: 100%;
   height: 100%;
-  background-color: #1f2e28;
+  background-color: var(--app-color-surface-muted, #eff4f1);
   transition: transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -600,15 +753,16 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   height: 8rpx;
   border-radius: 50%;
   flex-shrink: 0;
-  background-color: #9ad1bf;
+  background-color: var(--app-color-primary, #70ae9b);
 }
 
 .character-name {
   overflow: hidden;
   color: #ffffff;
-  font-size: 31rpx;
+  font-family: var(--app-font-serif, Georgia, serif);
+  font-size: 32rpx;
   font-weight: 700;
-  letter-spacing: -0.3rpx;
+  letter-spacing: 0.2rpx;
   text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -624,34 +778,6 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   line-height: 1.42;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-/* ===== 悬浮创建按钮 ===== */
-.create-fab {
-  position: fixed;
-  right: var(--app-page-gutter, 36rpx);
-  bottom: calc(env(safe-area-inset-bottom, 24rpx) + 146rpx);
-  z-index: 98;
-  display: flex;
-  width: 96rpx;
-  height: 96rpx;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--app-color-border-strong, rgba(255, 255, 255, 0.35));
-  border-radius: 50%;
-  background-color: var(--app-color-primary, #70ae9b);
-  box-shadow: 0 18rpx 38rpx rgba(79, 142, 124, 0.3);
-  transition: transform var(--app-motion-fast, 160ms) ease;
-}
-
-.create-fab:active {
-  transform: scale(0.92);
-}
-
-.create-fab-icon {
-  width: 38rpx;
-  height: 38rpx;
-  filter: brightness(0) invert(1);
 }
 
 /* ===== 空状态 ===== */
@@ -771,18 +897,11 @@ const onCharacterLongPress = (char: CharacterSummary) => {
   }
 }
 
-@media screen and (min-width: 1240px) {
-  .create-fab {
-    right: calc((100vw - 1180px) / 2 + 28px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .character-card,
   .character-art,
   .creator-filter-pill,
-  .gallery-import-pill,
-  .create-fab {
+  .plus-btn {
     transition: none;
   }
 

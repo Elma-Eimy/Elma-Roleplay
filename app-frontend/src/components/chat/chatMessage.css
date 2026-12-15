@@ -141,15 +141,17 @@
 }
 
 .markdown-content :deep(.md-em) {
-  font-style: italic;
+  font-style: normal;
+  font-family: var(--app-font-narration, "Kaiti SC", "STKaiti", "LXGW WenKai", "Noto Serif SC", "Songti SC", Georgia, serif);
   color: var(--chat-narration-color, var(--app-color-text-secondary, #64716b));
+  letter-spacing: 0.3rpx;
   padding: 0 4rpx;
   font-weight: normal;
 }
 
 .markdown-content :deep(.md-dialogue) {
   color: var(--chat-dialogue-color, var(--app-color-text-primary, #26332e));
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .markdown-content :deep(.md-status-card),

@@ -169,18 +169,33 @@
       @close="closeModal"
       @save="onSaveEntry"
     />
+    <AppConfirmModal
+      :is-open="confirmState.isOpen"
+      :title="confirmState.title"
+      :content="confirmState.content"
+      :confirm-text="confirmState.confirmText"
+      :cancel-text="confirmState.cancelText"
+      :show-cancel="confirmState.showCancel"
+      :tone="confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="handleConfirm"
+      @cancel="handleCancel"
+    />
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { onLoad } from "@dcloudio/uni-app";
+import { onLoad, onHide } from "@dcloudio/uni-app";
 import { getLorebook, updateLorebook } from "@/api/lorebooks";
 import type { LorebookDetail, LorebookEntry } from "@/api/lorebooks";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import LorebookEntryModal from "./LorebookEntryModal.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 
 const chatSettingsStore = useChatSettingsStore();
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
 const lorebookId = ref<number | null>(null);
 const lorebook = ref<LorebookDetail | null>(null);
 const showAdvanced = ref(false);
@@ -212,6 +227,10 @@ onLoad((options) => {
     lorebookId.value = parseInt(options.id, 10);
     fetchDetail();
   }
+});
+
+onHide(() => {
+  resetConfirm();
 });
 
 const fetchDetail = async () => {
@@ -260,19 +279,22 @@ const toggleEntryEnabled = (entry: LorebookEntry) => {
   }
 };
 
-const deleteEntry = (entry: LorebookEntry) => {
+const deleteEntry = async (entry: LorebookEntry) => {
   if (!lorebook.value) return;
   const originalIndex = lorebook.value.entries.indexOf(entry);
   if (originalIndex !== -1) {
-    uni.showModal({
+    const confirmed = await confirm({
       title: "删除条目",
       content: "确定要删除此条设定词条吗？",
-      success: (res) => {
-        if (res.confirm && lorebook.value) {
-          lorebook.value.entries.splice(originalIndex, 1);
-        }
-      }
+      confirmText: "删除条目",
+      tone: "danger",
     });
+    if (confirmed && lorebook.value) {
+      const latestIndex = lorebook.value.entries.indexOf(entry);
+      if (latestIndex !== -1) {
+        lorebook.value.entries.splice(latestIndex, 1);
+      }
+    }
   }
 };
 

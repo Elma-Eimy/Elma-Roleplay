@@ -37,7 +37,8 @@ async def prepare_group_round(session_id, user_content, visible_to, db):
     return await _locked_write([session_id], _prepare, session_id, user_content, visible_to, db)
 
 
-def _prepare(session_id, user_content, visible_to, db, *, unit_plan=None, model=None, call_snapshot_json=None):
+def _prepare(session_id, user_content, visible_to, db, *, unit_plan=None, model=None, call_snapshot_json=None,
+             user_mode="message"):
     try:
         _begin_write(db)
         group = _require_group(session_id, db)
@@ -48,7 +49,7 @@ def _prepare(session_id, user_content, visible_to, db, *, unit_plan=None, model=
         index = (db.query(func.max(GroupRound.round_index)).filter_by(session_id=session_id).scalar() or 0) + 1
         from services.media.group_portraits import _freeze_current_choices
         portrait_snapshot = _freeze_current_choices(session_id, db)
-        round_ = GroupRound(session_id=session_id, round_index=index, user_content=user_content)
+        round_ = GroupRound(session_id=session_id, round_index=index, user_mode=user_mode, user_content=user_content)
         db.add(round_)
         db.flush()
         candidate = GroupRoundCandidate(round_id=round_.id, session_id=session_id,
@@ -122,7 +123,8 @@ def _append(session_id, candidate_id, speaker, content, visible_to, revision, db
             dispatches.complete(candidate, sequence, speaker, db)
         candidate_state.utterance_saved(candidate, completed_steps=count)
         _require_group(session_id, db).updated_at = datetime.utcnow()
-        result = {"item_id": item.id, "sequence": sequence, "revision": candidate.revision}
+        result = {"item_id": item.id, "sequence": sequence, "revision": candidate.revision,
+                  "created_at": item.created_at.isoformat()}
         db.commit()
         return result
     except BaseException:
@@ -169,8 +171,11 @@ def _accept_action(session_id, candidate_id, revision, action, model, db, *, sco
         round_, candidate = _writable(session_id, candidate_id, revision, db, scope=scope)
         if (scope is not None or candidate.dispatch_version == 1) and candidate.checkpoint != "next_action":
             raise SessionKindConflict("调度检查点已变化")
-        if action.speaker_persona_id not in _members(session_id, db):
+        speaker = db.get(SessionPersona, action.speaker_persona_id)
+        if speaker is None or speaker.session_id != session_id or speaker.left_at is not None:
             raise GroupSessionValidationError("调度成员不属于本群")
+        if speaker.is_muted:
+            raise GroupSessionValidationError("暂离成员不能被调度发言")
         from .turn_plan import _planning, _validate_basis
         if action.basis is not None or _planning(candidate, db) or json.loads(candidate.call_snapshot_json or '{}').get('reply_target'):
             before = (db.query(func.max(GroupContentItem.sequence)).filter_by(candidate_id=candidate_id).scalar() or 0) + 1
@@ -203,7 +208,8 @@ def get_member_history(session_id, persona_id, candidate_id, before_sequence, db
     db.execute(text("BEGIN"))
     try:
         round_, candidate = _target(session_id, candidate_id, db)
-        if persona_id not in _members(session_id, db):
+        from .guards import all_member_ids
+        if persona_id not in all_member_ids(session_id, db):
             raise GroupSessionValidationError("成员不属于本群")
         return _member_history(session_id, persona_id, round_, candidate, before_sequence, limit, db)
     finally:
@@ -258,6 +264,7 @@ def list_group_rounds(session_id, db, *, limit=20, offset=0):
                 "finish_reason": candidate.finish_reason if candidate else None,
                 "error_code": candidate.error_code if candidate else None,
                 "portraits": _candidate_portraits(session_id, candidate, db) if candidate else [],
+                "user_mode": row.user_mode or "message",
                 "user_content": row.user_content, "created_at": row.created_at.isoformat(),
                 "utterances": by_candidate.get(row.selected_candidate_id, [])})
             preview = pending.get(row.id)

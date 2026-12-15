@@ -387,3 +387,56 @@ class GroupOperationRoutesTests(unittest.TestCase):
             self.assertEqual(503, self.client.post(f"/group-sessions/{self.sid}/operations/1/cancel").status_code)
         finally:
             self.app.state.group_runtime_owner = old_owner
+
+    def test_stream_group_request_route_streams_active_completed_and_validates_scope(self):
+        with patch("routers.group_sessions.submit_group_operation") as patched:
+            async def streaming_dispatch(session_id, request_id, kind, revision, db, **options):
+                from types import SimpleNamespace
+                from services.conversation.group import history_service as history
+                with self.sessions() as read:
+                    ids = tuple(sorted(history._members(session_id, read)))
+                model = models.Model(ids, steps=1, user=options.get("user_content", "hello"))
+
+                async def fake_stream():
+                    text = '<reply>这是路由接口返回的流式测试台词，长度足够安全展示。</reply><status emotion="开心" affection_change="2"/>'
+                    for i in range(0, len(text), 6):
+                        await asyncio.sleep(0.005)
+                        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text[i:i + 6], reasoning_content=None), finish_reason=None)])
+                    yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="", reasoning_content=None), finish_reason="stop")])
+
+                async def shared(stage, parameters):
+                    if stage == "role_generation":
+                        model.calls.append((stage, parameters))
+                        model.saved += 1
+                        return fake_stream()
+                    return await model(stage, parameters)
+
+                return await background.submit_group_operation(session_id, request_id, kind, revision, db, call_model=shared, **options)
+
+            patched.side_effect = streaming_dispatch
+            body, _ = self.send()
+            events = []
+            with self.client.stream("GET", f"/group-sessions/{self.sid}/requests/{body['client_request_id']}/stream") as response:
+                self.assertEqual(200, response.status_code)
+                self.assertIn("text/event-stream", response.headers["content-type"])
+                for line in response.iter_lines():
+                    if line.startswith("data: "):
+                        events.append(json.loads(line[6:]))
+
+            self.assertTrue(any(ev.get("event") in ("snapshot", "done") for ev in events))
+            self.assertEqual("done", events[-1]["event"])
+            self.assertEqual("succeeded", events[-1]["status"])
+
+            # 已完成后再次订阅立即返回终态 done 并关闭。
+            replay = []
+            with self.client.stream("GET", f"/group-sessions/{self.sid}/requests/{body['client_request_id']}/stream") as response:
+                self.assertEqual(200, response.status_code)
+                for line in response.iter_lines():
+                    if line.startswith("data: "):
+                        replay.append(json.loads(line[6:]))
+            self.assertEqual(1, len(replay))
+            self.assertEqual("done", replay[0]["event"])
+            self.assertEqual("succeeded", replay[0]["status"])
+
+        self.assertEqual(404, self.client.get(f"/group-sessions/{self.sid}/requests/{uuid4()}/stream").status_code)
+        self.assertEqual(409, self.client.get(f"/group-sessions/10/requests/{uuid4()}/stream").status_code)

@@ -15,7 +15,7 @@
         </view>
         <AppStatusState v-if="loading && !groups.length" kind="loading" title="正在读取群聊" />
         <AppStatusState v-else-if="error && !groups.length" kind="error" title="群聊加载失败" :description="error" action-label="重新加载" @action="refresh" />
-        <AppStatusState v-else-if="!groups.length" kind="empty" title="还没有群聊故事" description="选择 2–3 名角色，设定他们共同的起点。" action-label="创建群聊" @action="create" />
+        <AppStatusState v-else-if="!groups.length" kind="empty" title="还没有群聊故事" description="选择 2–5 名角色，设定他们共同的起点。" action-label="创建群聊" @action="create" />
         <template v-else>
           <view class="group-toolbar">
             <text class="group-caption">共 {{ total }} 个群聊</text>
@@ -32,12 +32,12 @@
             @keydown.enter.prevent="open(group.session_id)"
             @keydown.space.prevent="open(group.session_id)"
           >
-            <view class="group-collage" :class="`count-${Math.min(group.members.length, 3)}`">
+            <view class="group-collage" :class="`count-${Math.min(activeMembers(group).length, 3)}`">
               <view
-                v-for="(member, idx) in group.members.slice(0, 3)"
+                v-for="(member, idx) in activeMembers(group).slice(0, 3)"
                 :key="member.persona_id"
                 class="collage-tile"
-                :class="{ 'is-lead': group.members.length === 3 && idx === 0 }"
+                :class="{ 'is-lead': activeMembers(group).length >= 3 && idx === 0 }"
               >
                 <AvatarImage
                   v-if="member.character.avatar_path"
@@ -85,6 +85,7 @@ import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import { useGroupSessionList } from "@/composables/useGroupSessions";
 import { readAllChatDrafts } from "@/utils/chatDrafts";
 import { resolveGroupPreview } from "@/utils/homeStories";
+import { getActiveGroupMembers } from "@/utils/groupDetailView";
 import type { GroupSessionDetail } from "@/types/groupSessions";
 
 const chatSettingsStore = useChatSettingsStore();
@@ -112,7 +113,8 @@ const create = () => uni.navigateTo({ url: "/pages/group/create" });
 const open = (id: number) => {
   if (groups.value.some(group => group.session_id === id)) uni.navigateTo({ url: `/pages/group/detail?sessionId=${id}` });
 };
-const memberNames = (group: GroupSessionDetail) => group.members.map(member => member.character.name).join(" · ");
+const activeMembers = (group: GroupSessionDetail) => getActiveGroupMembers(group.members);
+const memberNames = (group: GroupSessionDetail) => activeMembers(group).map(member => member.character.name).join(" · ");
 const draftText = (sessionId: number) => (drafts.value[`group:${sessionId}`] || "").replace(/\s+/g, " ").trim();
 
 const formatDate = (dateString: string | null | undefined) => {

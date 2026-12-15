@@ -1,7 +1,7 @@
 <template>
   <view
     class="page-container app-motion-enter"
-    :style="paletteStyle"
+    :style="hasCustomPalette ? paletteStyle : undefined"
     :class="[
       `font-${chatSettingsStore.readingPrefs.fontScale}`,
       `family-${chatSettingsStore.readingPrefs.fontFamily || 'sans'}`,
@@ -14,6 +14,7 @@
         'is-immersive': isImmersive && !isSplitStage,
         'is-split-stage': isSplitStage,
         'is-portrait-only': isImmersive && isPortraitOnly,
+        'has-character-palette': hasCustomPalette,
       },
     ]"
   >
@@ -108,7 +109,9 @@
     </view>
 
     <StoryKeepsakeSheet v-if="isKeepsakeOpen" :cards="keepsakes" :character-name="personaStore.characterName"
-      :avatar-url="characterAvatarUrl" :palette-id="paletteId" @close="isKeepsakeOpen = false" @palette="selectPalette" @rename="renameKeepsake" @remove="removeKeepsake" />
+      :avatar-url="characterAvatarUrl" :palette-id="paletteId" :has-custom-palette="hasCustomPalette"
+      @close="isKeepsakeOpen = false" @palette="selectPalette" @clear-palette="clearPalette"
+      @rename="renameKeepsake" @remove="removeKeepsake" />
     <GenerationSettingsSheet :is-open="isModelSettingsOpen" @close="isModelSettingsOpen = false" />
 
     <EditMessageModal
@@ -128,6 +131,38 @@
       title="消息操作"
       @select="selectActionSheetItem"
       @close="closeActionSheet"
+    />
+
+    <AppActionSheet
+      :is-open="branchActionTarget !== null"
+      :items="branchActionItems"
+      :is-android="isAndroid"
+      :title="branchActionTarget?.title || '分支操作'"
+      @select="onBranchActionSelect"
+      @close="branchActionTarget = null"
+    />
+
+    <RenameSessionModal
+      :is-open="renamingBranchTarget !== null"
+      :title="renamingBranchTarget?.title || ''"
+      heading="重命名分支"
+      placeholder="请输入新标题..."
+      :saving="isRenamingBranch"
+      @close="renamingBranchTarget = null"
+      @save="submitBranchRename"
+    />
+
+    <AppConfirmModal
+      :is-open="pendingConfirm !== null || confirmState.isOpen"
+      :title="pendingConfirm ? pendingConfirm.title : confirmState.title"
+      :content="pendingConfirm ? pendingConfirm.content : confirmState.content"
+      :confirm-text="pendingConfirm ? pendingConfirm.confirmText : confirmState.confirmText"
+      :cancel-text="pendingConfirm ? '取消' : confirmState.cancelText"
+      :show-cancel="pendingConfirm ? true : confirmState.showCancel"
+      :tone="pendingConfirm ? pendingConfirm.tone : confirmState.tone"
+      :is-android="isAndroid"
+      @confirm="onChatConfirm"
+      @cancel="onChatCancel"
     />
 
     <!-- 记忆与微观认知状态右侧抽屉面板 -->
@@ -195,7 +230,7 @@
 import ChatStreamBridge from "@/components/chat/ChatStreamBridge.vue";
 // #endif
 import { ref, computed, watch } from "vue";
-import { onLoad, onUnload, onShow, onResize } from "@dcloudio/uni-app";
+import { onLoad, onUnload, onShow, onHide, onResize } from "@dcloudio/uni-app";
 import { useChatStore } from "@/store/chatStore";
 import { usePersonaStore } from "@/store/personaStore";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
@@ -218,7 +253,10 @@ import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 import PromptPreviewModal from "@/components/chat/PromptPreviewModal.vue";
 import BranchTreePanel from "@/components/chat/BranchTreePanel.vue";
 import NewSessionModal from "@/components/common/NewSessionModal.vue";
-import AppActionSheet from "@/components/common/AppActionSheet.vue";
+import AppActionSheet, { type ActionSheetItem } from "@/components/common/AppActionSheet.vue";
+import AppConfirmModal from "@/components/common/AppConfirmModal.vue";
+import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
+import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { getAvatarUrl, DEFAULT_AVATAR_URL } from "@/api/characters";
 import { shouldFadeHeaderOnScroll, type ScrollMetrics } from "@/utils/chatDisplay";
 import { useChatScroll } from "@/composables/useChatScroll";
@@ -266,8 +304,8 @@ const {
 // 状态变量与视图状态
 const currentSessionId = ref<number | null>(null);
 const {
-  cards: keepsakes, paletteId, paletteStyle, isOpen: isKeepsakeOpen,
-  save: saveKeepsake, rename: renameKeepsake, remove: removeKeepsake, selectPalette,
+  cards: keepsakes, paletteId, hasCustomPalette, paletteStyle, isOpen: isKeepsakeOpen,
+  save: saveKeepsake, rename: renameKeepsake, remove: removeKeepsake, selectPalette, clearPalette,
 } = useStoryKeepsakes(currentSessionId, () => personaStore.activeCharacter?.id);
 const { selection: portraitSelection, refresh: refreshPortrait, dispose: disposePortrait } = usePortraitSelection(
   () => currentSessionId.value,
@@ -345,9 +383,12 @@ const {
   isSavingEdit,
   actionSheetMessage,
   actionSheetItems,
+  pendingConfirm,
   onMessageLongPress,
   selectActionSheetItem,
   closeActionSheet,
+  confirmPendingAction,
+  cancelPendingConfirm,
   copyMessageContent,
   regenerateLatestReply,
   cancelEdit,
@@ -390,6 +431,38 @@ const isBranchTreeLoading = ref(false);
 const sessionsList = ref<BranchSession[]>([]);
 const isNewBranchModalOpen = ref(false);
 const activeParentSessionId = ref<number | null>(null);
+const branchActionTarget = ref<BranchTreeSession | null>(null);
+const renamingBranchTarget = ref<BranchTreeSession | null>(null);
+const isRenamingBranch = ref(false);
+const { confirmState, confirm, handleConfirm, handleCancel, resetConfirm } = useConfirmDialog();
+
+const branchActionItems: ReadonlyArray<ActionSheetItem> = [
+  { key: "rename", label: "重命名分支", icon: "/static/icons/char_pencil.svg" },
+  { key: "delete", label: "删除分支", icon: "/static/icons/drawer_trash.svg", danger: true },
+];
+
+const onChatConfirm = () => {
+  if (pendingConfirm.value) {
+    void confirmPendingAction();
+    return;
+  }
+  handleConfirm();
+};
+
+const onChatCancel = () => {
+  if (pendingConfirm.value) {
+    cancelPendingConfirm();
+    return;
+  }
+  handleCancel();
+};
+
+onHide(() => {
+  branchActionTarget.value = null;
+  renamingBranchTarget.value = null;
+  cancelPendingConfirm();
+  resetConfirm();
+});
 
 // 提示词预览状态
 const isPromptPreviewOpen = ref(false);
@@ -500,63 +573,66 @@ const startNewBranch = async (payload: { title: string; greeting_index: number |
 };
 
 const handleTreeNodeLongpress = (session: BranchTreeSession) => {
-  uni.vibrateShort({ success: () => {} });
-  uni.showActionSheet({
-    itemList: ['重命名分支', '删除分支'],
-    success: async (actionRes) => {
-      if (actionRes.tapIndex === 0) {
-        // 重命名
-        uni.showModal({
-          title: '重命名分支',
-          editable: true,
-          placeholderText: '请输入新标题',
-          content: session.title,
-          success: async (modalRes) => {
-            if (modalRes.confirm && modalRes.content?.trim()) {
-              try {
-                await updateSessionTitle(session.id, modalRes.content.trim());
-                await loadSessionsList();
-                uni.showToast({ title: '重命名成功', icon: 'success' });
-              } catch (e) {
-                uni.showToast({ title: '重命名失败', icon: 'none' });
-              }
-            }
-          }
-        });
-      } else if (actionRes.tapIndex === 1) {
-        // 删除
-        uni.showModal({
-          title: '删除宇宙分支',
-          content: '确定要删除此平行世界故事线吗？该人格的所有记忆将被抹去。',
-          confirmColor: '#d9655d',
-          cancelColor: '#64716b',
-          success: async (modalRes) => {
-            if (modalRes.confirm) {
-              try {
-                await deleteSession(session.id);
-                clearBackgroundMode(session.id);
-                clearChatDraft('single', session.id);
-                chatSettingsStore.removeSession(session.id);
-                // 如果删除的是当前会话，需要退回到会话列表首页
-                if (session.id === currentSessionId.value) {
-                  uni.showToast({ title: '当前会话已删除', icon: 'none' });
-                  setTimeout(() => {
-                    uni.switchTab({ url: "/pages/index/index" });
-                  }, 1500);
-                } else {
-                  await loadSessionsList();
-                  uni.showToast({ title: '删除成功', icon: 'success' });
-                }
-              } catch (error) {
-                const message = error instanceof Error ? error.message : "删除失败";
-                uni.showToast({ title: message, icon: 'none' });
-              }
-            }
-          }
-        });
-      }
-    }
+  try {
+    uni.vibrateShort({ success: () => {} });
+  } catch (_) {}
+  branchActionTarget.value = session;
+};
+
+const onBranchActionSelect = async (key: string) => {
+  const session = branchActionTarget.value;
+  branchActionTarget.value = null;
+  if (!session) return;
+
+  if (key === "rename") {
+    renamingBranchTarget.value = session;
+    return;
+  }
+  if (key !== "delete") return;
+  const confirmed = await confirm({
+    title: "删除宇宙分支",
+    content: "确定要删除此平行世界故事线吗？该人格的所有记忆将被抹去。",
+    confirmText: "删除分支",
+    tone: "danger",
   });
+  if (!confirmed) return;
+  try {
+    await deleteSession(session.id);
+    clearBackgroundMode(session.id);
+    clearChatDraft("single", session.id);
+    chatSettingsStore.removeSession(session.id);
+    // 如果删除的是当前会话，需要退回到会话列表首页
+    if (session.id === currentSessionId.value) {
+      uni.showToast({ title: "当前会话已删除", icon: "none" });
+      setTimeout(() => {
+        uni.switchTab({ url: "/pages/index/index" });
+      }, 1500);
+    } else {
+      await loadSessionsList();
+      uni.showToast({ title: "删除成功", icon: "success" });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "删除失败";
+    uni.showToast({ title: message, icon: "none" });
+  }
+};
+
+const submitBranchRename = async (nextTitle: string) => {
+  const target = renamingBranchTarget.value;
+  if (!target || isRenamingBranch.value) return;
+  const trimmed = nextTitle.trim();
+  if (!trimmed) return;
+  isRenamingBranch.value = true;
+  try {
+    await updateSessionTitle(target.id, trimmed);
+    renamingBranchTarget.value = null;
+    await loadSessionsList();
+    uni.showToast({ title: "重命名成功", icon: "success" });
+  } catch {
+    uni.showToast({ title: "重命名失败", icon: "none" });
+  } finally {
+    isRenamingBranch.value = false;
+  }
 };
 
 // 监听输入框焦点以触底滚动
@@ -601,6 +677,10 @@ onLoad(async (options) => {
 onUnload(() => {
   activeDraftSessionId = null;
   activeDraftServer = '';
+  branchActionTarget.value = null;
+  renamingBranchTarget.value = null;
+  cancelPendingConfirm();
+  resetConfirm();
   disposePortrait();
   console.log("[chat.vue] onUnload page - resetting chatStore");
   chatStore.$reset();
@@ -670,7 +750,7 @@ const onSend = async () => {
 };
 
 // 失败消息“编辑后重发”：只回填输入框，不自动重新提交。
-const onRetryFailed = (message: ChatMessage) => {
+const onRetryFailed = async (message: ChatMessage) => {
   if (chatStore.isLoading) {
     uni.showToast({ title: "请等待当前回复结束", icon: "none" });
     return;
@@ -687,14 +767,12 @@ const onRetryFailed = (message: ChatMessage) => {
     restore();
     return;
   }
-  uni.showModal({
+  const confirmed = await confirm({
     title: "替换草稿",
     content: "输入框中已有内容，是否用失败的消息替换？",
-    confirmColor: "#70AE9B",
-    success: (res) => {
-      if (res.confirm) restore();
-    },
+    confirmText: "替换",
   });
+  if (confirmed) restore();
 };
 
 const characterAvatarUrl = computed(() =>
@@ -746,33 +824,30 @@ const onPortraitUnavailable = (event: Event) => {
 
 
 // 删除当前会话
-const deleteCurrentSession = () => {
+const deleteCurrentSession = async () => {
   if (currentSessionId.value === null) return;
-  uni.showModal({
-    title: '删除会话',
-    content: '确定要删除此会话吗？所有聊天记录与记忆数据将无法找回。',
-    confirmColor: '#d9655d',
-    cancelColor: '#64716b',
-    success: async (res) => {
-      if (res.confirm) {
-        try {
-          uni.showLoading({ title: '正在删除...' });
-          const targetSessionId = currentSessionId.value!;
-          await deleteSession(targetSessionId);
-          clearBackgroundMode(targetSessionId);
-          clearChatDraft('single', targetSessionId);
-          chatSettingsStore.removeSession(targetSessionId);
-          uni.hideLoading();
-          isStatusPanelOpen.value = false;
-          uni.navigateBack();
-        } catch (e) {
-          uni.hideLoading();
-          uni.showToast({ title: '删除失败，请重试', icon: 'none' });
-          console.error(e);
-        }
-      }
-    }
+  const targetSessionId = currentSessionId.value;
+  const confirmed = await confirm({
+    title: "删除会话",
+    content: "确定要删除此会话吗？所有聊天记录与记忆数据将无法找回。",
+    confirmText: "删除会话",
+    tone: "danger",
   });
+  if (!confirmed || currentSessionId.value !== targetSessionId) return;
+  try {
+    uni.showLoading({ title: "正在删除..." });
+    await deleteSession(targetSessionId);
+    clearBackgroundMode(targetSessionId);
+    clearChatDraft("single", targetSessionId);
+    chatSettingsStore.removeSession(targetSessionId);
+    uni.hideLoading();
+    isStatusPanelOpen.value = false;
+    uni.navigateBack();
+  } catch (e) {
+    uni.hideLoading();
+    uni.showToast({ title: "删除失败，请重试", icon: "none" });
+    console.error(e);
+  }
 };
 
 const onLoadMore = async () => {

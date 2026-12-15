@@ -71,6 +71,7 @@ class GroupRound(Base):
         UniqueConstraint("id", "session_id", name="uq_group_round_identity"),
         UniqueConstraint("session_id", "round_index", name="uq_group_round_index"),
         CheckConstraint("session_kind = 'group' AND round_index >= 1", name="ck_group_round_scope"),
+        CheckConstraint("user_mode IN ('message', 'observe')", name="ck_group_round_user_mode"),
         Index("uq_group_round_pending", "session_id", unique=True,
               sqlite_where=text("confirmed_at IS NULL AND discarded_at IS NULL")),
         {"sqlite_autoincrement": True},
@@ -79,6 +80,7 @@ class GroupRound(Base):
     session_id = Column(Integer, nullable=False)
     session_kind = Column(String(10), nullable=False, default="group", server_default="group")
     round_index = Column(Integer, nullable=False)
+    user_mode = Column(String(20), nullable=False, default="message", server_default="message")
     user_content = Column(Text, nullable=False)
     selected_candidate_id = Column(Integer, nullable=True)
     confirmed_at = Column(DateTime, nullable=True)
@@ -131,6 +133,8 @@ class GroupRecallCard(Base):
     replaces_id = Column(Integer)
     indexed = Column(Boolean, nullable=False, server_default="0")
     parts_json = Column(Text)
+    manual_content = Column(Text, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
 
 
 class GroupMemberInsight(Base):
@@ -173,6 +177,7 @@ class GroupRoundCandidate(Base):
         name="ck_group_checkpoint"))
     insight_watermark = Column(Integer)
     portrait_selections_json = Column(Text)
+    role_state_manual_json = Column(Text)
     call_snapshot_json = Column(Text)
     provider_fingerprint = Column(String(64))
     dispatch_version = Column(Integer, CheckConstraint("dispatch_version IN (0, 1)", name="ck_group_dispatch_version"),

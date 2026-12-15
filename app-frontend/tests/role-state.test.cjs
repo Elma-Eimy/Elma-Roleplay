@@ -107,3 +107,94 @@ test("API uses authenticated request boundary and offline Mock explicitly reject
   const offline = createLoader({ mocks: { "./config": { USE_MOCK: true } } })("api/roleStates.ts");
   await assert.rejects(offline.updateRoleState(3, "r1", {}), /离线模式/);
 });
+
+test("external group mode uses onSave with null tombstones and resets draft on stateKey change", async () => {
+  const saved = [];
+  let singleCalls = 0;
+  const { ref, effectScope } = require("vue");
+  const sessionId = ref(9);
+  const memberKey = ref("p1");
+  const current = ref({
+    scene: "酒馆",
+    characters: { "角色A": { posture: "坐姿", mood: "平静" } },
+  });
+  const loader = createLoader({
+    mocks: {
+      "@/api/config": { getBaseUrl: () => "http://127.0.0.1:8000", USE_MOCK: false },
+      "@/api/roleStates": {
+        getRoleState: async () => { singleCalls += 1; return {}; },
+        updateRoleState: async () => { singleCalls += 1; return {}; },
+      },
+    },
+  });
+  const { useRoleState } = loader("composables/useRoleState.ts");
+  const scope = effectScope();
+  const state = scope.run(() =>
+    useRoleState(() => sessionId.value, () => false, {
+      externalState: () => current.value,
+      stateKey: () => memberKey.value,
+      onSave: async (patch) => {
+        saved.push(patch);
+        current.value = { scene: patch.scene ?? current.value.scene, characters: {} };
+        return current.value;
+      },
+    })
+  );
+  state.beginEdit();
+  assert.equal(state.editing.value, true);
+  assert.equal(state.scene.value, "酒馆");
+  assert.equal(state.actors.value[0].posture, "坐姿");
+  state.scene.value = "钟楼";
+  state.actors.value[0].posture = "";
+  await state.save();
+  assert.equal(singleCalls, 0);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].scene, "钟楼");
+  assert.equal(saved[0].characters["角色A"].posture, null);
+  assert.equal(state.editing.value, false);
+
+  state.beginEdit();
+  assert.equal(state.editing.value, true);
+  memberKey.value = "p2";
+  await Promise.resolve();
+  assert.equal(state.editing.value, false);
+  scope.stop();
+});
+
+test("external mode stays active when externalState resolves asynchronously from undefined", async () => {
+  const saved = [];
+  let singleCalls = 0;
+  const { ref, effectScope } = require("vue");
+  const external = ref(undefined);
+  const loader = createLoader({
+    mocks: {
+      "@/api/config": { getBaseUrl: () => "http://127.0.0.1:8000", USE_MOCK: false },
+      "@/api/roleStates": {
+        getRoleState: async () => { singleCalls += 1; return {}; },
+        updateRoleState: async () => { singleCalls += 1; return {}; },
+      },
+    },
+  });
+  const { useRoleState } = loader("composables/useRoleState.ts");
+  const scope = effectScope();
+  const state = scope.run(() =>
+    useRoleState(() => null, () => false, {
+      externalState: () => external.value,
+      stateKey: () => "p1",
+      onSave: async (patch) => {
+        saved.push(patch);
+        return { scene: patch.scene || "异步酒馆", characters: {} };
+      },
+    })
+  );
+  external.value = { scene: "初始驿站", characters: {} };
+  await Promise.resolve();
+  state.beginEdit();
+  assert.equal(state.editing.value, true);
+  state.scene.value = "异步酒馆";
+  await state.save();
+  assert.equal(singleCalls, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), [{ scene: "异步酒馆" }]);
+  assert.equal(state.editing.value, false);
+  scope.stop();
+});

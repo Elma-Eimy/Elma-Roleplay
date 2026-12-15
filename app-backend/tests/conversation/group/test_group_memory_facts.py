@@ -288,3 +288,13 @@ class GroupMemoryFactsTests(unittest.TestCase):
         self.assertEqual(6,len([row for row in evidence['prior_facts'] if '门锁记录' in row['content']]))
         self.assertEqual([],unified_memories(self.b,3,ceiling,['门锁'],self.db,{},facts=True,limit=12))
         self.assertEqual([],unified_memories(self.a,1,ceiling,['门锁'],self.db,{},facts=True,limit=12))
+
+    def test_character_narration_classification_downgrades_to_statement_keeping_speaker(self):
+        sources=[dict(ref='2:0',text='（她蹲在木箱旁。）我没见过钥匙。',speaker_id=1,speaker='甲',kind='speech')]
+        result=classified_records(sources,{'units':[{'ref':'2:0','segments':[
+            {'text':'（她蹲在木箱旁。）','kind':'narration'},{'text':'我没见过钥匙。','kind':'statement'}]}]},1)
+        self.assertEqual(1,len(result))
+        self.assertEqual('speech',result[0]['kind'])
+        self.assertEqual('statement',result[0]['assertion_kind'])
+        self.assertEqual(1,result[0]['speaker_id'])
+        self.assertEqual('（她蹲在木箱旁。）我没见过钥匙。',result[0]['text'])

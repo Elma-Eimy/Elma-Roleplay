@@ -1,5 +1,7 @@
 # 亲历审查与混合更正回归
 
+> 阶段报告（历史记录）：文中亲历审查（`experience_guard`）及 `test_group_experience_guard.py` 已于 2026-11-11 从代码库移除，仅保留作当时证据；混合分段更正与断言分类仍沿用（2026-12-05 已补充台词动作描写误判 `narration` 降级为 `statement` 保护）。最新状态见 [验收索引](README.md)。
+
 [验收索引](README.md) · [当前架构](../../architecture/GROUP_CHAT.md) · [实施进度](../../plans/group-chat/README.md)
 
 ## 2026-11-07 修复范围
