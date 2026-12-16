@@ -45,6 +45,28 @@
         </view>
       </view>
 
+      <!-- 标签页：总览 -->
+      <view
+        class="tab-item"
+        :class="{ 'is-active': activeTab === 'dashboard' }"
+        role="button"
+        aria-label="总览"
+        :aria-current="activeTab === 'dashboard' ? 'page' : undefined"
+        tabindex="0"
+        @tap="switchTab('/pages/dashboard/index')"
+        @keydown.enter.prevent="switchTab('/pages/dashboard/index')"
+        @keydown.space.prevent="switchTab('/pages/dashboard/index')"
+      >
+        <view class="tab-pill">
+          <image
+            class="tab-icon"
+            :src="activeTab === 'dashboard' ? '/static/icons/tab_dashboard_active.svg' : '/static/icons/tab_dashboard.svg'"
+            mode="aspectFit"
+          />
+          <text class="tab-label">总览</text>
+        </view>
+      </view>
+
       <!-- 标签页：设置 -->
       <view
         class="tab-item"
@@ -72,15 +94,17 @@
 
 <script setup lang="ts">
 const props = defineProps<{
-  activeTab: "index" | "character" | "settings";
+  activeTab: "index" | "character" | "dashboard" | "settings";
 }>();
 
 const switchTab = (url: string) => {
   const targetTab = url.includes("/character/")
     ? "character"
-    : url.includes("/settings/")
-      ? "settings"
-      : "index";
+    : url.includes("/dashboard/")
+      ? "dashboard"
+      : url.includes("/settings/")
+        ? "settings"
+        : "index";
 
   if (targetTab === props.activeTab) return;
 
@@ -110,8 +134,8 @@ const switchTab = (url: string) => {
   display: flex;
   justify-content: space-around;
   align-items: center;
-  width: 90vw;
-  max-width: 600rpx;
+  width: 92vw;
+  max-width: 680rpx;
   height: 110rpx;
   background-color: var(--app-color-surface-translucent, rgba(255, 255, 255, 0.88));
   backdrop-filter: blur(24px);

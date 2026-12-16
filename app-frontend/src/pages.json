@@ -25,6 +25,12 @@
 			}
 		},
 		{
+			"path": "pages/dashboard/index",
+			"style": {
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/settings/index",
 			"style": {
 				"navigationStyle": "custom"
@@ -85,6 +91,10 @@
 			{
 				"pagePath": "pages/character/index",
 				"text": "角色"
+			},
+			{
+				"pagePath": "pages/dashboard/index",
+				"text": "总览"
 			},
 			{
 				"pagePath": "pages/settings/index",
