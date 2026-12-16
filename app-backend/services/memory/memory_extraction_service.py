@@ -23,6 +23,7 @@ from services.memory.graph_evidence import (
 import services.memory.cognition_service as cognition_service
 from core.config import settings
 from services.infrastructure.model_capabilities import auxiliary_controls
+from services.infrastructure.token_usage import usage_context
 
 
 logger = logging.getLogger("uvicorn.error.memory_extraction")
@@ -676,15 +677,16 @@ def summarize_and_store_memory(session_id: int, db: DBSession, *, flush_events: 
         try:
             db.rollback()
             provider = get_llm_provider()
-            response = _generate_with_event_reference_check(
-                provider, event_ids={item["id"] for item in event_snapshot if item["valid"]},
-                model=settings.LLM_MEMORY_MODEL,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"请提取以下对话中的重要记忆与图谱三元组：\n{chat_text}"},
-                ],
-                **auxiliary_controls("memory", settings.LLM_MEMORY_TEMPERATURE),
-            )
+            with usage_context("memory", session_id):
+                response = _generate_with_event_reference_check(
+                    provider, event_ids={item["id"] for item in event_snapshot if item["valid"]},
+                    model=settings.LLM_MEMORY_MODEL,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": f"请提取以下对话中的重要记忆与图谱三元组：\n{chat_text}"},
+                    ],
+                    **auxiliary_controls("memory", settings.LLM_MEMORY_TEMPERATURE),
+                )
 
             content = response.choices[0].message.content.strip()
             # 暴力清洗可能存在的 markdown 标记

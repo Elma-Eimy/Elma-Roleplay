@@ -24,7 +24,7 @@ from core.models.group import (
     GroupUnitVisibility,
     _install_group_recall_triggers,
 )
-from core.models.infra import OutboxJob, OutboxJobStatus
+from core.models.infra import LlmUsageLog, OutboxJob, OutboxJobStatus
 from core.models.lorebook import Lorebook, character_lorebooks
 from core.models.memory import (
     GraphEntity,
@@ -68,6 +68,7 @@ __all__ = [
     "GroupRoundCandidate",
     "GroupRoundOperation",
     "GroupUnitVisibility",
+    "LlmUsageLog",
     "Lorebook",
     "MemoryChunk",
     "MemoryConsolidation",

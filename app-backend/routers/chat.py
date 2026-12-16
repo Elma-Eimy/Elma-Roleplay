@@ -30,6 +30,7 @@ from core.locking import get_session_lock
 from application.session_routes import SessionAPIRouter
 from application.chat_maintenance import schedule_post_turn_maintenance
 from services.infrastructure.logging_context import diagnostic_task, log_event
+from services.infrastructure.token_usage import usage_context
 
 logger = logging.getLogger(__name__)
 
@@ -120,19 +121,20 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks, db: Sess
 
         try:
             # 调用模型生成引擎获取回复
-            response_data = await chat_engine.generate_reply(
-                character=turn.character,
-                messages=messages,
-                use_reasoning=request.use_reasoning,
-                model=request.model,
-                thinking_mode=request.thinking_mode,
-                temperature=request.temperature,
-                top_p=request.top_p,
-                presence_penalty=request.presence_penalty,
-                frequency_penalty=request.frequency_penalty,
-                repetition_penalty=request.repetition_penalty,
-                reasoning_effort=request.reasoning_effort,
-            )
+            with usage_context("chat", request.session_id):
+                response_data = await chat_engine.generate_reply(
+                    character=turn.character,
+                    messages=messages,
+                    use_reasoning=request.use_reasoning,
+                    model=request.model,
+                    thinking_mode=request.thinking_mode,
+                    temperature=request.temperature,
+                    top_p=request.top_p,
+                    presence_penalty=request.presence_penalty,
+                    frequency_penalty=request.frequency_penalty,
+                    repetition_penalty=request.repetition_penalty,
+                    reasoning_effort=request.reasoning_effort,
+                )
 
             reply_text = response_data.get("reply", "")
             emotion_tag = response_data.get("emotion_tag", "平静")
@@ -212,6 +214,8 @@ async def _run_stream_worker(
 
     try:
         async for chunk in stream:
+            if not getattr(chunk, "choices", None):
+                continue
             delta = chunk.choices[0].delta.content or ""
             reasoning_delta = getattr(chunk.choices[0].delta, "reasoning_content", None) or ""
 
@@ -346,19 +350,20 @@ async def chat_stream(
             turn, messages = await _prepare_turn_and_messages(request, db)
 
             try:
-                stream, model = await chat_engine.generate_reply_stream(
-                    character=turn.character,
-                    messages=messages,
-                    use_reasoning=request.use_reasoning,
-                    model=request.model,
-                    thinking_mode=request.thinking_mode,
-                    temperature=request.temperature,
-                    top_p=request.top_p,
-                    presence_penalty=request.presence_penalty,
-                    frequency_penalty=request.frequency_penalty,
-                    repetition_penalty=request.repetition_penalty,
-                    reasoning_effort=request.reasoning_effort,
-                )
+                with usage_context("chat", session_id):
+                    stream, model = await chat_engine.generate_reply_stream(
+                        character=turn.character,
+                        messages=messages,
+                        use_reasoning=request.use_reasoning,
+                        model=request.model,
+                        thinking_mode=request.thinking_mode,
+                        temperature=request.temperature,
+                        top_p=request.top_p,
+                        presence_penalty=request.presence_penalty,
+                        frequency_penalty=request.frequency_penalty,
+                        repetition_penalty=request.repetition_penalty,
+                        reasoning_effort=request.reasoning_effort,
+                    )
             except Exception as e:
                 raise HTTPException(status_code=500, detail=f"Failed to start stream: {e}")
         except Exception:

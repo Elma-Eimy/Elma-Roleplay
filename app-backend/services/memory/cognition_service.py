@@ -11,6 +11,7 @@ from services.infrastructure.model_capabilities import auxiliary_controls
 from services.conversation.session_access import get_single_persona
 from core.models import ChatMessage
 from services.infrastructure.llm_provider import get_llm_provider
+from services.infrastructure.token_usage import usage_context
 
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ def update_cognition_state(persona_id: int, db: DBSession) -> Optional[str]:
         for _, role, content, _ in recent_messages
     )
     character_name = persona.character.name
+    persona_session_id = persona.session_id
     system_prompt = f"""你是一个角色认知更新专家。你需要基于角色当前的认知状态 and 最近的对话，生成更新后的认知摘要。
 
 认知摘要应当描述"角色（名字为：{character_name}）此刻对自己、世界和用户的整体认知"，它将直接组装进角色的 System Prompt。
@@ -109,14 +111,15 @@ def update_cognition_state(persona_id: int, db: DBSession) -> Optional[str]:
 
     try:
         provider = get_llm_provider()
-        response = provider.generate(
-            model=settings.LLM_MEMORY_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_content},
-            ],
-            **auxiliary_controls("memory", settings.LLM_MEMORY_TEMPERATURE),
-        )
+        with usage_context("memory", persona_session_id):
+            response = provider.generate(
+                model=settings.LLM_MEMORY_MODEL,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content},
+                ],
+                **auxiliary_controls("memory", settings.LLM_MEMORY_TEMPERATURE),
+            )
         new_cognition = response.choices[0].message.content.strip()
         if not new_cognition:
             raise ValueError("认知更新结果为空")

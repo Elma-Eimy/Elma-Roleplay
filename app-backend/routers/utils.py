@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import UploadFile, File, HTTPException, Depends
 import os
 import uuid
@@ -144,3 +145,28 @@ async def text_to_speech(request: TTSRequest, db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"语音合成失败: {str(e)}")
 
+
+
+@router.get("/utils/dashboard/token-usage")
+def get_token_usage_dashboard(
+    days: int = 30,
+    tz_offset_minutes: int = 0,
+    task_type: Optional[str] = None,
+    model: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """聚合指定时间窗口与筛选条件下的 Token 消耗与 Prompt Caching 账本数据。"""
+    from services.infrastructure.usage_dashboard_service import (
+        get_token_usage_dashboard as aggregate_token_usage,
+    )
+
+    try:
+        return aggregate_token_usage(
+            db,
+            days=days,
+            tz_offset_minutes=tz_offset_minutes,
+            task_type=task_type,
+            model=model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

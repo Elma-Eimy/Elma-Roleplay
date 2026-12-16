@@ -1,6 +1,7 @@
 """后台拥有接受事务、独立 Session 与执行权；请求取消只停止等待回执。"""
 import asyncio
 import logging
+import time
 from sqlalchemy.orm import Session
 from core.locking import group_execution, require_group_runtime
 from core.models import GroupRoundCandidate, GroupRoundOperation
@@ -12,6 +13,12 @@ from .execution_scope import bind_target
 from .stream_hub import get_group_stream_hub
 from services.conversation.session_access import group_session_operation, SessionKindConflict
 from services.infrastructure.llm_provider import group_model_session
+from services.infrastructure.token_usage import (
+    extract_usage,
+    is_stream_options_unsupported_error,
+    record_llm_usage,
+    track_async_stream,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +112,41 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                 else:
                     async with group_model_session(snapshot.connection, timeout=snapshot.call_timeout) as client:
                         async def invoke(stage, parameters):
+                            started = time.monotonic()
+                            model_name = str(parameters.get("model") or "")
                             if stage == "role_generation":
-                                return await client.chat.completions.create(**{**parameters, "stream": True})
-                            return await client.chat.completions.create(**parameters)
+                                stream_params = {**parameters, "stream": True}
+                                added_stream_options = "stream_options" not in stream_params
+                                if added_stream_options:
+                                    stream_params["stream_options"] = {"include_usage": True}
+                                try:
+                                    stream = await client.chat.completions.create(**stream_params)
+                                except Exception as exc:
+                                    if not (added_stream_options and is_stream_options_unsupported_error(exc)):
+                                        raise
+                                    stream_params.pop("stream_options", None)
+                                    stream = await client.chat.completions.create(**stream_params)
+                                return track_async_stream(
+                                    stream,
+                                    model=model_name,
+                                    started=started,
+                                    task_type="group_chat",
+                                    session_id=session_id,
+                                )
+                            response = await client.chat.completions.create(**parameters)
+                            try:
+                                await asyncio.to_thread(
+                                    record_llm_usage,
+                                    model=model_name,
+                                    usage=extract_usage(response),
+                                    latency_ms=round((time.monotonic() - started) * 1000),
+                                    is_stream=False,
+                                    task_type="group_director",
+                                    session_id=session_id,
+                                )
+                            except Exception:
+                                pass
+                            return response
                         result = await execute(invoke, compress_context=True)
                 if isinstance(result, dict) and result.get("error_code"):
                     hub.finish(

@@ -13,6 +13,7 @@ from services.conversation.group.unit_protocol import load_object
 from services.conversation.group.unit_service import _member_projection
 from services.infrastructure.llm_provider import get_llm_provider
 from services.infrastructure.model_capabilities import auxiliary_controls
+from services.infrastructure.token_usage import usage_context
 from services.memory.group_member_insights import allowed_targets, member_insights, validated_insights
 from services.memory.group_memory_index import unified_memories
 from services.memory.memory_facts import TEMPORAL_STATUSES
@@ -253,24 +254,26 @@ def process_one_capture(db, *, extract=None, classify=None, review=None):
             db.rollback()
             return False
         structured = classify is not None or extract is None
+        job_session_id = job.session_id
         evidence = _evidence(job, db, raw=structured)
         db.rollback()
-        if structured:
-            evidence = prepare_assertions(evidence, classify or classify_user_sources,
-                review=review if review is not None else review_user_sources if extract is None and classify is None else None)
-        extractor = extract or _extract
-        value = extractor(evidence) if evidence["records"] else {"cards": [], "insights": [], **({'partitions':[],'unmatched_corrections':[]} if structured else {})}
-        error_code = None
-        for validation_attempt in range(3 if structured else 2):
-            try:
-                cards, insights = _capture_results(value, evidence, skip_invalid=validation_attempt > 0)
-                if len(insights) != len(value['insights']):
-                    error_code = 'insights_filtered'
-                break
-            except ValueError as exc:
-                if validation_attempt == (2 if structured else 1):
-                    raise
-                value = extractor(evidence, correction=(value, str(exc)))
+        with usage_context("memory", job_session_id):
+            if structured:
+                evidence = prepare_assertions(evidence, classify or classify_user_sources,
+                    review=review if review is not None else review_user_sources if extract is None and classify is None else None)
+            extractor = extract or _extract
+            value = extractor(evidence) if evidence["records"] else {"cards": [], "insights": [], **({'partitions':[],'unmatched_corrections':[]} if structured else {})}
+            error_code = None
+            for validation_attempt in range(3 if structured else 2):
+                try:
+                    cards, insights = _capture_results(value, evidence, skip_invalid=validation_attempt > 0)
+                    if len(insights) != len(value['insights']):
+                        error_code = 'insights_filtered'
+                    break
+                except ValueError as exc:
+                    if validation_attempt == (2 if structured else 1):
+                        raise
+                    value = extractor(evidence, correction=(value, str(exc)))
         partitions = validate_partitions(value.get('partitions'),evidence)
         if structured and value.get('unmatched_corrections'):
             error_code='correction_unmatched'

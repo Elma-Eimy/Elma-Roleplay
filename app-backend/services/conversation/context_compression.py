@@ -13,6 +13,7 @@ from core.models import ChatMessage, ContextCheckpoint, MessageRole
 from services.conversation.session_access import get_single_session
 from services.infrastructure.llm_provider import get_llm_provider
 from services.infrastructure.model_capabilities import auxiliary_controls
+from services.infrastructure.token_usage import usage_context
 
 
 logger = logging.getLogger(__name__)
@@ -158,10 +159,11 @@ async def _prepare_context(session, before_message_id, db, *, compress=False):
         db.commit()  # 压缩 API 调用期间不占用数据库事务。
         try:
             controls = auxiliary_controls("memory", settings.LLM_MEMORY_TEMPERATURE)
-            response = await asyncio.wait_for(
-                get_llm_provider().generate_async(model=model, messages=messages, max_tokens=4096, **controls),
-                timeout=min(30.0, settings.LLM_TIMEOUT),
-            )
+            with usage_context("compression", session_id):
+                response = await asyncio.wait_for(
+                    get_llm_provider().generate_async(model=model, messages=messages, max_tokens=4096, **controls),
+                    timeout=min(30.0, settings.LLM_TIMEOUT),
+                )
             choice = response.choices[0]
             summary = choice.message.content
             if choice.finish_reason != "stop" or not isinstance(summary, str) or not summary.strip() or len(summary) > MAX_SUMMARY_CHARS:

@@ -17,6 +17,7 @@ from services.memory.memory_event_buffer import (
     resolve_graph_dependencies,
 )
 from services.memory.memory_facts import temporal_is_compatible, merge_temporal
+from services.infrastructure.token_usage import usage_context
 
 logger = logging.getLogger("uvicorn.error.memory_extraction")
 ACTIVE = ("pending", "processing", "retrying")
@@ -202,6 +203,7 @@ def _plan(data, db):
     if persona is None:
         raise ValueError("persona_deleted")
     character_id = persona.character_id
+    persona_session_id = persona.session_id
     snapshot = load_event_snapshot(persona_id, db)
     current_ids = {item["id"] for item in snapshot if item["valid"]}
     baseline = {item["id"]: item for item in payload.get("baseline", []) if item["valid"]}
@@ -259,7 +261,8 @@ def _plan(data, db):
         db.rollback()
         decision, matched = None, None
         if candidates:
-            decision = extraction.resolve_memory_relationship_via_llm(candidates, card)
+            with usage_context("memory", persona_session_id):
+                decision = extraction.resolve_memory_relationship_via_llm(candidates, card)
             if decision["relation"] != "coexist":
                 matched = candidates[0] if len(candidates) == 1 else next(
                     item for item in candidates if item["id"] == decision["matched_memory_id"])
