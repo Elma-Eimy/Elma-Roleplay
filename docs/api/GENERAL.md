@@ -66,6 +66,9 @@
     "temperature": 0.7,
     "reasoning_mode": false,
     "context_history_limit": 10,
+    "compression_min_batch_messages": 12,
+    "lorebook_cache_friendly": true,
+    "claude_prompt_cache": true,
     "retrieval_top_k": 3,
     "retrieval_context_turns": 3,
     "retrieval_query_max_chars": 2400,
@@ -92,7 +95,7 @@
 * `chat_thinking_mode` controls thinking independently of `default_chat_model`; `reasoning_mode` remains a boolean compatibility alias. Conflicting aliases return `400`. Nullable task efforts do not inherit chat effort. Fixed-thinking models cannot be explicitly disabled. Invalid model combinations return `400`, malformed fields return `422`.
 * Updates are serialized, fully validated and atomically saved before runtime publication. Save failures return `500` and retain the old file and runtime state. The new frontend omits `reasoning_mode` when sending `chat_thinking_mode`.
 * Implicit defaults for fixed-thinking models are normalized to `enabled`, so a complete GET response can be saved unchanged. Explicitly disabling such a model still returns `400`. An empty model capability `efforts` list suppresses the effort parameter, including inherited or explicitly supplied effort values.
-* **Supported fields**: Only fields declared by `app-backend/schemas.py::SettingsUpdate` are accepted. Retrieval scoring weights, ancestor weight, deduplication threshold, and graph thresholds are not exposed by this HTTP API; edit YAML and restart for those settings. `memory_handoff_margin` is accepted by PUT but is not currently included in the GET response.
+* **Supported fields**: Only fields declared by `app-backend/schemas.py::SettingsUpdate` are accepted (including `compression_min_batch_messages` in `4–30`, `lorebook_cache_friendly`, and `claude_prompt_cache`). Retrieval scoring weights, ancestor weight, deduplication threshold, and graph thresholds are not exposed by this HTTP API; edit YAML and restart for those settings. `memory_handoff_margin` is accepted by PUT but is not currently included in the GET response.
 * **Request (JSON)**: *(All fields optional)*
 <!-- request-example: PUT /utils/settings -->
   ```json
