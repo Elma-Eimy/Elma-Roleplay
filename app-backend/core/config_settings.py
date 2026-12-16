@@ -131,7 +131,8 @@ class Settings:
     def _post_process_config(self):
         for name, lower, upper in (("LOG_LLM_DEBUG_MAX_BYTES", 4096, 104857600),
                                    ("LOG_LLM_DEBUG_BACKUP_COUNT", 1, 20),
-                                   ("LOG_LLM_DEBUG_EXCERPT_BYTES", 128, 65536)):
+                                   ("LOG_LLM_DEBUG_EXCERPT_BYTES", 128, 65536),
+                                   ("APP_COMPRESSION_MIN_BATCH_MESSAGES", 4, 30)):
             if not lower <= getattr(self, name) <= upper:
                 raise ValueError(f"{name} 必须在 {lower} 与 {upper} 之间。")
         self.ACTIVE_CHAT_MODEL = self.LLM_DEFAULT_CHAT_MODEL

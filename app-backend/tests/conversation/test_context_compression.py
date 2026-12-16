@@ -43,6 +43,7 @@ class ContextCompressionTests(unittest.TestCase):
         self.session_id = self.story.id
         self.provider = SimpleNamespace(generate_async=AsyncMock(side_effect=self.generate))
         self.patches = [patch.object(settings, "APP_CONTEXT_HISTORY_LIMIT", 5),
+                        patch.object(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 4),
                         patch.object(compression, "get_llm_provider", return_value=self.provider)]
         for item in self.patches:
             item.start()
@@ -337,3 +338,19 @@ class ContextCompressionTests(unittest.TestCase):
             self.assertEqual(404, client.get("/sessions/999/context-compression").status_code)
         finally:
             client.close()
+
+    def test_configurable_batch_threshold_delays_until_twelve_expired_messages(self):
+        with patch.object(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12):
+            _, current = self.history(12)
+            # keep_count=4 -> expired=8 < 12，不触发压缩以保持前缀缓存稳定
+            snapshot = self.prepare(current)
+            self.assertEqual(0, snapshot.covered)
+            self.provider.generate_async.assert_not_awaited()
+
+            for index in range(4):
+                self.add(MessageRole.user if index % 2 == 0 else MessageRole.assistant, f"补充进展{index}")
+            next_user = self.add(MessageRole.user, "现在可以打包总结了吗？")
+            # 记录总数 17，keep_count=4 -> expired=13 >= 12，一次性批量压缩
+            updated = self.prepare(next_user)
+            self.assertEqual(13, updated.covered)
+            self.assertEqual(1, self.provider.generate_async.await_count)

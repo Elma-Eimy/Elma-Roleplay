@@ -20,6 +20,10 @@ from dataclasses import dataclass, field
 from typing import Optional, Any, AsyncIterator
 from openai import OpenAI, AsyncOpenAI
 from core.config import settings
+from services.infrastructure.prompt_cache import (
+    apply_claude_cache_control,
+    is_cache_control_unsupported_error,
+)
 from services.infrastructure.token_usage import (
     extract_usage,
     is_stream_options_unsupported_error,
@@ -118,11 +122,25 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         调用同步客户端的 chat.completions.create 接口获取回复
         """
         started = time.monotonic()
-        response = self.sync_client.chat.completions.create(
-            model=model,
-            messages=messages,
-            **kwargs
+        request_messages, cache_applied = apply_claude_cache_control(
+            model,
+            messages,
+            enabled=bool(getattr(settings, "LLM_CLAUDE_PROMPT_CACHE", True)),
         )
+        try:
+            response = self.sync_client.chat.completions.create(
+                model=model,
+                messages=request_messages,
+                **kwargs
+            )
+        except Exception as exc:
+            if not (cache_applied and is_cache_control_unsupported_error(exc)):
+                raise
+            response = self.sync_client.chat.completions.create(
+                model=model,
+                messages=messages,
+                **kwargs
+            )
         try:
             record_llm_usage(
                 model=model,
@@ -142,11 +160,25 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         if kwargs.pop("_group_no_retry", False):
             client = client.with_options(max_retries=0)
         started = time.monotonic()
-        response = await client.chat.completions.create(
-            model=model,
-            messages=messages,
-            **kwargs
+        request_messages, cache_applied = apply_claude_cache_control(
+            model,
+            messages,
+            enabled=bool(getattr(settings, "LLM_CLAUDE_PROMPT_CACHE", True)),
         )
+        try:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=request_messages,
+                **kwargs
+            )
+        except Exception as exc:
+            if not (cache_applied and is_cache_control_unsupported_error(exc)):
+                raise
+            response = await client.chat.completions.create(
+                model=model,
+                messages=messages,
+                **kwargs
+            )
         try:
             await asyncio.to_thread(
                 record_llm_usage,
@@ -169,21 +201,29 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         added_stream_options = "stream_options" not in request_kwargs
         if added_stream_options:
             request_kwargs["stream_options"] = {"include_usage": True}
-        try:
-            stream = await self.async_client.chat.completions.create(
-                model=model,
-                messages=messages,
-                **request_kwargs
-            )
-        except Exception as exc:
-            if not (added_stream_options and is_stream_options_unsupported_error(exc)):
+        request_messages, cache_applied = apply_claude_cache_control(
+            model,
+            messages,
+            enabled=bool(getattr(settings, "LLM_CLAUDE_PROMPT_CACHE", True)),
+        )
+        while True:
+            try:
+                stream = await self.async_client.chat.completions.create(
+                    model=model,
+                    messages=request_messages,
+                    **request_kwargs
+                )
+                break
+            except Exception as exc:
+                if added_stream_options and is_stream_options_unsupported_error(exc):
+                    request_kwargs.pop("stream_options", None)
+                    added_stream_options = False
+                    continue
+                if cache_applied and is_cache_control_unsupported_error(exc):
+                    request_messages = messages
+                    cache_applied = False
+                    continue
                 raise
-            request_kwargs.pop("stream_options", None)
-            stream = await self.async_client.chat.completions.create(
-                model=model,
-                messages=messages,
-                **request_kwargs
-            )
         return track_async_stream(stream, model=model, started=started)
 
 

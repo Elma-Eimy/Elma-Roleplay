@@ -218,11 +218,19 @@ def read_group_context_summary(session_id: int, before_round_index: int, db, *,
     )[0]
 
 
+def _min_batch_messages() -> int:
+    try:
+        configured = int(getattr(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12))
+    except (TypeError, ValueError):
+        configured = 12
+    return max(MIN_BATCH_MESSAGES, min(MAX_BATCH_MESSAGES, configured))
+
+
 def _plan(snapshot: GroupContextSnapshot, keep_count: int) -> int | None:
     if not snapshot.eligible:
         return None
     expired = max(0, len(snapshot.records) - keep_count)
-    if expired - snapshot.covered < MIN_BATCH_MESSAGES:
+    if expired - snapshot.covered < _min_batch_messages():
         return None
     end = snapshot.covered
     chars = 0

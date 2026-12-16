@@ -126,6 +126,7 @@ def compile_dynamic_context(
     pending_memories: Optional[list[dict]] = None,
     graph_knowledge: Optional[str] = None,
     group_context: Optional[str] = None,
+    deferred_lorebook_entries: Optional[list[dict]] = None,
 ) -> list[str]:
     """编译当前回合背景，返回有序文本块，不修改聊天消息。"""
     dynamic_context_blocks = [group_context] if group_context else []
@@ -193,6 +194,16 @@ def compile_dynamic_context(
     if graph_knowledge:
         graph_knowledge = replace_placeholders(graph_knowledge, char_name, user_name)
         dynamic_context_blocks.append(f"<factual_relationships>\n{graph_knowledge}\n</factual_relationships>")
+
+    if deferred_lorebook_entries:
+        deferred_block = _compile_lorebook_block(
+            deferred_lorebook_entries,
+            "dynamic_cache_friendly",
+            char_name,
+            user_name,
+        )
+        if deferred_block:
+            dynamic_context_blocks.append(deferred_block)
 
     if bottom_an_block:
         dynamic_context_blocks.append(bottom_an_block)

@@ -3,6 +3,7 @@
 from collections import Counter
 import json
 from typing import Optional
+from core.config import settings
 from services.lorebook.lorebook_engine import empty_lorebook_result
 from .templates import (
     DEFAULT_MAIN_RP_PROMPT, DEFAULT_POST_HISTORY_INSTRUCTIONS,
@@ -15,7 +16,7 @@ from .examples import (
     EXAMPLE_CONTEXT_NOTE, EXAMPLE_END_NOTE,
 )
 from .context import build_system_prompt, compile_dynamic_context, compile_context_summary
-from .lorebook import _compile_character_depth_prompt, LOREBOOK_CONTEXT_NOTE
+from .lorebook import _compile_character_depth_prompt, LOREBOOK_CONTEXT_NOTE, partition_lorebook_for_cache
 from .layout import (
     compile_message_prefix, compile_history_messages, assemble_conversation,
 )
@@ -53,7 +54,11 @@ def build_chat_messages(
         group_current_segments=_group_current_segments,
     )
     lorebook_res = prompt_result.get("lorebook_result") or empty_lorebook_result()
-    messages = compile_message_prefix(character, persona, prompt_result, lorebook_res, user_nickname)
+    prefix_lorebook_res, deferred_lorebook_entries = partition_lorebook_for_cache(
+        lorebook_res,
+        cache_friendly=bool(getattr(settings, "APP_LOREBOOK_CACHE_FRIENDLY", True)),
+    )
+    messages = compile_message_prefix(character, persona, prompt_result, prefix_lorebook_res, user_nickname)
     if context_summary:
         messages.append({"role": "system", "content": compile_context_summary(context_summary)})
     if _group_messages is None:
@@ -69,12 +74,13 @@ def build_chat_messages(
         conversation_messages = [dict(message) for message in _group_messages]
         current_user_message = conversation_messages[-1]
     dynamic_context_blocks = compile_dynamic_context(
-        prompt_result, lorebook_res, char_name, user_name,
+        prompt_result, prefix_lorebook_res, char_name, user_name,
         current_role_state=current_role_state,
         ongoing_events=ongoing_events,
         pending_memories=pending_memories,
         graph_knowledge=graph_knowledge,
         group_context=_group_context,
+        deferred_lorebook_entries=deferred_lorebook_entries,
     )
     messages.extend(assemble_conversation(
         conversation_messages, current_user_message, dynamic_context_blocks,

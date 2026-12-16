@@ -104,9 +104,17 @@ def _keep_count():
     return max(0, int(settings.APP_CONTEXT_HISTORY_LIMIT) - 1)
 
 
+def _min_batch_messages() -> int:
+    try:
+        configured = int(getattr(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12))
+    except (TypeError, ValueError):
+        configured = 12
+    return max(MIN_BATCH_MESSAGES, min(MAX_BATCH_MESSAGES, configured))
+
+
 def _plan(snapshot, keep_count):
     expired = max(0, len(snapshot.records) - keep_count)
-    if expired - snapshot.covered < MIN_BATCH_MESSAGES:
+    if expired - snapshot.covered < _min_batch_messages():
         return None
     end = snapshot.covered
     chars = 0

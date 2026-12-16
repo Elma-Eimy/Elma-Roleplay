@@ -3,6 +3,7 @@ import asyncio
 import logging
 import time
 from sqlalchemy.orm import Session
+from core.config import settings
 from core.locking import group_execution, require_group_runtime
 from core.models import GroupRoundCandidate, GroupRoundOperation
 from . import operation_service as operations, guards, query_service as queries
@@ -13,6 +14,10 @@ from .execution_scope import bind_target
 from .stream_hub import get_group_stream_hub
 from services.conversation.session_access import group_session_operation, SessionKindConflict
 from services.infrastructure.llm_provider import group_model_session
+from services.infrastructure.prompt_cache import (
+    apply_claude_cache_control,
+    is_cache_control_unsupported_error,
+)
 from services.infrastructure.token_usage import (
     extract_usage,
     is_stream_options_unsupported_error,
@@ -114,18 +119,38 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                         async def invoke(stage, parameters):
                             started = time.monotonic()
                             model_name = str(parameters.get("model") or "")
+                            raw_messages = parameters.get("messages")
+                            request_messages, cache_applied = (
+                                apply_claude_cache_control(
+                                    model_name,
+                                    raw_messages,
+                                    enabled=bool(getattr(settings, "LLM_CLAUDE_PROMPT_CACHE", True)),
+                                )
+                                if isinstance(raw_messages, list)
+                                else (raw_messages, False)
+                            )
+                            request_params = dict(parameters)
+                            if cache_applied:
+                                request_params["messages"] = request_messages
                             if stage == "role_generation":
-                                stream_params = {**parameters, "stream": True}
+                                stream_params = {**request_params, "stream": True}
                                 added_stream_options = "stream_options" not in stream_params
                                 if added_stream_options:
                                     stream_params["stream_options"] = {"include_usage": True}
-                                try:
-                                    stream = await client.chat.completions.create(**stream_params)
-                                except Exception as exc:
-                                    if not (added_stream_options and is_stream_options_unsupported_error(exc)):
+                                while True:
+                                    try:
+                                        stream = await client.chat.completions.create(**stream_params)
+                                        break
+                                    except Exception as exc:
+                                        if added_stream_options and is_stream_options_unsupported_error(exc):
+                                            stream_params.pop("stream_options", None)
+                                            added_stream_options = False
+                                            continue
+                                        if cache_applied and is_cache_control_unsupported_error(exc):
+                                            stream_params["messages"] = raw_messages
+                                            cache_applied = False
+                                            continue
                                         raise
-                                    stream_params.pop("stream_options", None)
-                                    stream = await client.chat.completions.create(**stream_params)
                                 return track_async_stream(
                                     stream,
                                     model=model_name,
@@ -133,7 +158,13 @@ async def _work(session_id, request_id, request, fingerprint, engine, runtime, a
                                     task_type="group_chat",
                                     session_id=session_id,
                                 )
-                            response = await client.chat.completions.create(**parameters)
+                            try:
+                                response = await client.chat.completions.create(**request_params)
+                            except Exception as exc:
+                                if not (cache_applied and is_cache_control_unsupported_error(exc)):
+                                    raise
+                                fallback_params = {**request_params, "messages": raw_messages}
+                                response = await client.chat.completions.create(**fallback_params)
                             try:
                                 await asyncio.to_thread(
                                     record_llm_usage,
