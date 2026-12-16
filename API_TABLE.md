@@ -43,6 +43,7 @@
 | **GET** | `/assets/avatar-thumbs/{preset}/{filename}` | Generate and serve cached WebP avatar thumbnail (`sm` / `card`) |
 | **GET** | `/utils/settings` | Retrieve active customizable dialogue and retrieval settings |
 | **PUT** | `/utils/settings` | Update customizable dialogue and retrieval settings (instant & persistent) |
+| **GET** | `/utils/dashboard/token-usage` | Retrieve Token & Prompt Caching ledger aggregates and recent calls |
 | **POST** | `/utils/tts` | Synthesize speech from text (returns audio URL) |
 | **GET** | `/audio/{filename}` | Download/play synthesized audio file; missing files may require a new TTS request |
 

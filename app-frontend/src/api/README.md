@@ -18,6 +18,7 @@
 | `groupSessions.ts` | 固定成员管理、整轮操作、取消、请求与只读 SSE 流订阅、候选查询、立绘/状态校正、成员记忆与重命名/节奏设置 | `../types/groupSessions.ts` | `mock/groupSessions.ts`；原卡起步/标题与节奏可用，来源快照、生成、流订阅、恢复、候选操作及状态/立绘/记忆写入明确拒绝 |
 | `lorebooks.ts` | 独立世界书导入、增删改查与角色绑定 | 模块内导出 | 内置 `config.ts` MockDB 分支 |
 | `settings.ts` | 运行时模型配置与检索参数读取/热更新 | `../types/generation.ts` 与模块内导出 | 直接请求 `/utils/settings`，无独立 Mock |
+| `dashboard.ts` | Token 与 Prompt Caching 账本聚合及近期调用查询 | `../types/dashboard.ts` | `mock/dashboard.ts` 演示账本 |
 
 `sessions.ts` 为已有调用方保留消息、记忆、提示词函数及相关类型的兼容导出。新增代码直接从对应领域模块导入函数，从 `types/` 导入类型：
 
