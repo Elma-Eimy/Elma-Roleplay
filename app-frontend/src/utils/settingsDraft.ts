@@ -48,6 +48,9 @@ export const MEMORY_SETTING_KEYS = [
   "lorebook_scan_depth",
   "lorebook_token_budget",
   "lorebook_max_recursive_passes",
+  "compression_min_batch_messages",
+  "lorebook_cache_friendly",
+  "claude_prompt_cache",
 ] as const satisfies ReadonlyArray<keyof AppSettings>;
 
 export const EDITABLE_ENGINE_KEYS = [
