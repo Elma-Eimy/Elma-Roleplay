@@ -246,7 +246,7 @@ class ProviderPromptCacheIntegrationTests(unittest.TestCase):
         ]
         stream_create = AsyncMock(
             side_effect=[
-                _StatusError(400, "Unknown parameter: stream_options"),
+                _StatusError(422, "Unknown parameter: stream_options"),
                 _StatusError(400, "Unsupported field: cache_control"),
                 _dummy_stream(),
             ]

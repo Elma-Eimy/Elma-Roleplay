@@ -76,7 +76,7 @@ class TokenUsageTests(unittest.TestCase):
             extract_usage(deepseek_style),
         )
 
-        anthropic_over_limit = {
+        anthropic_native = {
             "usage": {
                 "input_tokens": 300,
                 "output_tokens": 50,
@@ -85,14 +85,18 @@ class TokenUsageTests(unittest.TestCase):
         }
         self.assertEqual(
             {
-                "prompt_tokens": 300,
-                "cached_tokens": 300,
+                "prompt_tokens": 1299,
+                "cached_tokens": 999,
                 "completion_tokens": 50,
                 "reasoning_tokens": 0,
-                "total_tokens": 350,
+                "total_tokens": 1349,
             },
-            extract_usage(anthropic_over_limit),
+            extract_usage(anthropic_native),
         )
+        anthropic_native["usage"]["cache_creation_input_tokens"] = 101
+        self.assertEqual(1450, extract_usage(anthropic_native)["total_tokens"])
+        anthropic_native["usage"]["prompt_tokens"] = 1400
+        self.assertEqual(1450, extract_usage(anthropic_native)["total_tokens"])
         self.assertIsNone(extract_usage(SimpleNamespace(usage=None)))
 
     def test_record_failure_is_isolated_and_never_raises(self):

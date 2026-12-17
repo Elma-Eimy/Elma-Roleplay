@@ -98,6 +98,10 @@ def extract_usage(obj: Any) -> dict[str, int] | None:
     prompt_tokens = _non_negative_int(_read_field(usage, "prompt_tokens"))
     if prompt_tokens is None:
         prompt_tokens = _non_negative_int(_read_field(usage, "input_tokens"))
+        # Anthropic 原生输入分三段上报。兼容端点的 prompt_tokens 已包含缓存。
+        if prompt_tokens is not None:
+            prompt_tokens += _non_negative_int(_read_field(usage, "cache_read_input_tokens")) or 0
+            prompt_tokens += _non_negative_int(_read_field(usage, "cache_creation_input_tokens")) or 0
 
     completion_tokens = _non_negative_int(_read_field(usage, "completion_tokens"))
     if completion_tokens is None:
@@ -142,9 +146,11 @@ def extract_usage(obj: Any) -> dict[str, int] | None:
 
 
 def is_stream_options_unsupported_error(exc: BaseException) -> bool:
-    """识别上游 OpenAI 兼容端点不支持 stream_options / include_usage 的 400 错误。"""
+    """识别上游 OpenAI 兼容端点不支持 stream_options / include_usage 的 400/422 错误。"""
     status_code = getattr(exc, "status_code", None)
-    if status_code != 400 and type(exc).__name__ != "BadRequestError":
+    if status_code not in (400, 422) and not (
+        status_code is None and type(exc).__name__ in ("BadRequestError", "UnprocessableEntityError")
+    ):
         return False
     message = str(exc).lower()
     return "stream_options" in message or "include_usage" in message

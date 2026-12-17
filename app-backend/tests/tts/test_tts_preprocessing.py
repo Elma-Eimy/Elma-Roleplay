@@ -112,6 +112,23 @@ class TTSPreprocessingTests(unittest.TestCase):
             client.assert_not_called()
             async_client.assert_not_called()
 
+    def test_usage_context_overrides_outer_tts_diagnostic(self):
+        from services.infrastructure.logging_context import task_context
+        from services.infrastructure.token_usage import current_usage_context
+
+        calls = []
+
+        def capture(**kwargs):
+            calls.append(current_usage_context())
+            raise RuntimeError("offline")
+
+        provider = SimpleNamespace(generate_async=AsyncMock(side_effect=capture), generate=capture)
+        with task_context("tts-test"), patch("services.infrastructure.llm_provider.get_llm_provider", return_value=provider):
+            asyncio.run(self.service.preprocess_roleplay_text_llm("你好"))
+            self.service.preprocess_roleplay_text_llm_sync("你好")
+            self.assertEqual(("other", None), current_usage_context())
+        self.assertEqual([("tts_preprocess", None)] * 2, calls)
+
     def test_preprocess_failure_logs_only_task_id_and_error_type(self):
         failure = RuntimeError("credential-and-private-response")
         provider = SimpleNamespace(generate_async=AsyncMock(side_effect=failure), generate=MagicMock(side_effect=failure))
