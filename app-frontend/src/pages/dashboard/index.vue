@@ -374,7 +374,9 @@ function goToSessions() {
 const periodLabel = computed(() => {
   if (!dashboard.value) return "";
   if (dashboard.value.range.days === 0) {
-    return `${dashboard.value.range.start_date} 起全部`;
+    const { range, daily_trend } = dashboard.value;
+    const capped = daily_trend.length > 0 && daily_trend[0].date > range.start_date;
+    return `${range.start_date} 起全部${capped ? "（趋势仅近 365 天）" : ""}`;
   }
   return `${dashboard.value.range.start_date} — ${dashboard.value.range.end_date}`;
 });

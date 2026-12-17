@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session as DBSession
 
 from core.models import LlmUsageLog, Session as StorySession
@@ -51,29 +51,32 @@ def _empty_bucket() -> dict[str, int]:
     }
 
 
-def _accumulate_bucket(bucket: dict[str, int], row: LlmUsageLog) -> None:
-    bucket["calls"] += 1
-    if row.usage_source == "reported":
-        bucket["reported_calls"] += 1
-    prompt_val = max(0, int(row.prompt_tokens or 0))
-    cached_val = min(prompt_val, max(0, int(row.cached_tokens or 0)))
-    completion_val = max(0, int(row.completion_tokens or 0))
-    reasoning_val = max(0, int(row.reasoning_tokens or 0))
-    total_val = max(0, int(row.total_tokens or 0))
-    bucket["prompt_tokens"] += prompt_val
-    bucket["cached_tokens"] += cached_val
-    bucket["completion_tokens"] += completion_val
-    bucket["reasoning_tokens"] += reasoning_val
-    bucket["total_tokens"] += total_val
-    if row.latency_ms is not None and row.latency_ms >= 0:
-        bucket["latency_sum"] += int(row.latency_ms)
-        bucket["latency_count"] += 1
+def _aggregate(query, dimension=None):
+    """SQLite 只返回汇总或分组结果，流水明细另行限量查询。"""
+    log = LlmUsageLog
+    latency = case((log.latency_ms >= 0, log.latency_ms))
+    fields = [
+        func.count(log.id).label("calls"),
+        func.count(case((log.usage_source == "reported", 1))).label("reported_calls"),
+        func.sum(log.prompt_tokens).label("prompt_tokens"),
+        func.sum(log.cached_tokens).label("cached_tokens"),
+        func.sum(log.completion_tokens).label("completion_tokens"),
+        func.sum(log.reasoning_tokens).label("reasoning_tokens"),
+        func.sum(log.total_tokens).label("total_tokens"),
+        func.sum(latency).label("latency_sum"),
+        func.count(latency).label("latency_count"),
+    ]
+
+    def bucket(row):
+        return {key: row._mapping[key] or 0 for key in _empty_bucket()}
+
+    if dimension is None:
+        return bucket(query.with_entities(*fields).one())
+    rows = query.with_entities(dimension.label("dimension"), *fields).group_by(dimension)
+    return {row.dimension: bucket(row) for row in rows}
 
 
-def _summarize_rows(rows: list[LlmUsageLog]) -> dict[str, Any]:
-    bucket = _empty_bucket()
-    for row in rows:
-        _accumulate_bucket(bucket, row)
+def _summarize(bucket) -> dict[str, Any]:
     prompt_tokens = bucket["prompt_tokens"]
     cached_tokens = bucket["cached_tokens"]
     return {
@@ -128,20 +131,14 @@ def get_token_usage_dashboard(
         start_date = end_date - timedelta(days=days - 1)
         start_utc = datetime.combine(start_date, time.min) - offset
         end_utc_exclusive = datetime.combine(end_date + timedelta(days=1), time.min) - offset
-        current_rows = (
-            base_query
-            .filter(LlmUsageLog.created_at >= start_utc, LlmUsageLog.created_at < end_utc_exclusive)
-            .order_by(LlmUsageLog.created_at.desc(), LlmUsageLog.id.desc())
-            .all()
+        current_query = base_query.filter(
+            LlmUsageLog.created_at >= start_utc, LlmUsageLog.created_at < end_utc_exclusive
         )
-        prev_start_date = start_date - timedelta(days=days)
-        prev_start_utc = datetime.combine(prev_start_date, time.min) - offset
-        prev_rows = (
-            base_query
-            .filter(LlmUsageLog.created_at >= prev_start_utc, LlmUsageLog.created_at < start_utc)
-            .all()
+        previous = base_query.filter(
+            LlmUsageLog.created_at >= start_utc - timedelta(days=days),
+            LlmUsageLog.created_at < start_utc,
         )
-        prev_summary_full = _summarize_rows(prev_rows)
+        prev_summary_full = _summarize(_aggregate(previous))
         previous_summary = {
             "total_calls": prev_summary_full["total_calls"],
             "total_tokens": prev_summary_full["total_tokens"],
@@ -149,34 +146,24 @@ def get_token_usage_dashboard(
             "cache_hit_rate": prev_summary_full["cache_hit_rate"],
         }
     else:
-        current_rows = (
-            base_query
-            .order_by(LlmUsageLog.created_at.desc(), LlmUsageLog.id.desc())
-            .all()
-        )
-        if current_rows:
-            earliest_date = min((row.created_at + offset).date() for row in current_rows if row.created_at is not None)
-            min_allowed = end_date - timedelta(days=_MAX_TREND_SPAN_DAYS - 1)
-            start_date = max(earliest_date, min_allowed)
-        else:
-            start_date = end_date
+        current_query = base_query
         previous_summary = None
 
-    summary_core = _summarize_rows(current_rows)
-
-    daily_buckets: dict[date, dict[str, int]] = defaultdict(_empty_bucket)
-    task_buckets: dict[str, dict[str, int]] = defaultdict(_empty_bucket)
-    model_buckets: dict[str, dict[str, int]] = defaultdict(_empty_bucket)
-
-    for row in current_rows:
-        if row.created_at is not None:
-            local_day = (row.created_at + offset).date()
-            _accumulate_bucket(daily_buckets[local_day], row)
-        _accumulate_bucket(task_buckets[row.task_type or "other"], row)
-        _accumulate_bucket(model_buckets[row.model or "unknown"], row)
+    # 避免 SQLite 日期函数把午夜前的微秒舍入到次日。
+    local_date = func.date(func.substr(LlmUsageLog.created_at, 1, 19), f"{tz_offset_minutes:+d} minutes")
+    daily_buckets = {
+        date.fromisoformat(day): bucket for day, bucket in _aggregate(current_query, local_date).items()
+    }
+    task_buckets = _aggregate(current_query, LlmUsageLog.task_type)
+    model_buckets = _aggregate(current_query, LlmUsageLog.model)
+    summary_core = _summarize({
+        key: sum(bucket[key] for bucket in daily_buckets.values()) for key in _empty_bucket()
+    })
+    if days == 0:
+        start_date = min(daily_buckets, default=end_date)
 
     daily_trend: list[dict[str, Any]] = []
-    cursor = start_date
+    cursor = max(start_date, end_date - timedelta(days=_MAX_TREND_SPAN_DAYS - 1))
     while cursor <= end_date:
         bucket = daily_buckets.get(cursor, _empty_bucket())
         prompt_tokens = bucket["prompt_tokens"]
@@ -259,7 +246,9 @@ def get_token_usage_dashboard(
             "share": round(bucket["total_tokens"] / grand_total, 4) if grand_total > 0 else 0.0,
         })
 
-    recent_slice = current_rows[:15]
+    recent_slice = (
+        current_query.order_by(LlmUsageLog.created_at.desc(), LlmUsageLog.id.desc()).limit(15).all()
+    )
     session_ids = {row.session_id for row in recent_slice if row.session_id is not None}
     session_meta: dict[int, tuple[str | None, str | None]] = {}
     if session_ids:

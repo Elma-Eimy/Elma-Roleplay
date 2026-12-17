@@ -110,6 +110,23 @@ class TokenUsageTests(unittest.TestCase):
         )
         self.assertFalse(ok)
 
+    def test_all_time_range_includes_old_calls_but_bounds_trend_and_recent(self):
+        now = datetime(2026, 12, 17, 10)
+        with self.SessionLocal() as db:
+            for i in range(20):
+                db.add(LlmUsageLog(
+                    created_at=datetime(2025, 1, 1, 15, 59, 59, 999999) if not i else now,
+                    model="test", task_type="chat", total_tokens=i + 1,
+                ))
+            db.commit()
+            data = get_token_usage_dashboard(db, days=0, tz_offset_minutes=480, now_utc=now)
+            self.assertEqual("2025-01-01", data["range"]["start_date"])
+            self.assertEqual(365, len(data["daily_trend"]))
+            self.assertEqual(2, data["summary"]["active_days"])
+            self.assertEqual(210, data["summary"]["total_tokens"])
+            self.assertEqual(209, data["daily_trend"][-1]["total_tokens"])
+            self.assertEqual(list(range(20, 5, -1)), [row["total_tokens"] for row in data["recent_calls"]])
+
     def test_sync_provider_records_usage_with_context(self):
         provider = OpenAICompatibleProvider()
         fake_response = SimpleNamespace(
