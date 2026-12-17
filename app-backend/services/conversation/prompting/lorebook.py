@@ -17,8 +17,7 @@ LOREBOOK_CONTEXT_NOTE = (
 PREFIX_LOREBOOK_POSITIONS = (
     "before_char",
     "after_char",
-    "before_examples",
-    "after_examples",
+    # 示例位置需要保留与角色卡示例的相对顺序及 user/assistant 角色。
 )
 
 
@@ -51,7 +50,7 @@ def partition_lorebook_for_cache(
     *,
     cache_friendly: bool,
 ) -> tuple[dict, list[dict]]:
-    """启用缓存友好布局时，仅常驻条目留在静态前缀，其余动态条目下沉至动态背景。"""
+    """启用缓存友好布局时，仅下沉角色定义前后的动态知识，示例仍由原编译器解析。"""
     if not cache_friendly or not isinstance(lorebook_res, dict):
         return lorebook_res, []
 

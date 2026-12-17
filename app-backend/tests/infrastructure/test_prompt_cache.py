@@ -178,6 +178,25 @@ class PromptCacheHelperTests(unittest.TestCase):
         self.assertEqual(0, tagged_indices[0])
         self.assertIn("【其他成员的可见历史资料】", prepared[tagged_indices[1]]["content"][0]["text"])
 
+    def test_history_write_stops_before_moving_depth_injection(self):
+        history = [{"role": "user", "content": "旧问题"}, {"role": "assistant", "content": "旧回答"}]
+        for role in ("user", "assistant", "system"):
+            injection = {"role": role, "content": '<lorebook_knowledge position="at_depth" depth="3">提示'}
+            previous = None
+            for turn in range(4):
+                messages = [
+                    {"role": "system", "content": "设定"}, *history,
+                    *[{"role": "user", "content": str(i)} for i in range(turn * 2)],
+                    injection, *history, {"role": "system", "content": "【当前回合动态背景】"},
+                    {"role": "user", "content": "当前问题"},
+                ]
+                prepared, _ = apply_claude_cache_control("claude", messages)
+                tagged = [i for i, msg in enumerate(prepared) if isinstance(msg["content"], list)]
+                self.assertEqual([0, messages.index(injection) - 1], tagged)
+                if previous:
+                    self.assertEqual(previous, messages[:len(previous)])
+                previous = messages[:tagged[-1] + 1]
+
     def test_no_dynamic_context_with_at_depth_zero_user_lorebook_places_history_breakpoint_before_user(self):
         payload = [
             {"role": "system", "content": "静态设定"},

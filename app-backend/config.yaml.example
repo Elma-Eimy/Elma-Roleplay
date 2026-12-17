@@ -71,7 +71,7 @@ app:
   memory_handoff_margin: 2
   lorebook_scan_depth: 5
   lorebook_token_budget: 3000
-  # 仅常驻世界书留在静态前缀，关键词临时触发条目下沉至动态背景
+  # 将角色定义前后的动态知识移至本轮背景，保留常驻设定和对话示例的位置
   lorebook_cache_friendly: true
   max_card_size_mb: 10
   max_charx_size_mb: 20

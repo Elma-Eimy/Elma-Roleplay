@@ -74,16 +74,25 @@ def _find_static_prefix_breakpoint(messages: list[dict]) -> int | None:
 def _find_history_breakpoint(messages: list[dict], prefix_idx: int | None) -> int | None:
     """定位动态背景之前最后一条历史消息的索引，用于增量命中多轮历史 KV。"""
     min_allowed = -1 if prefix_idx is None else prefix_idx
+    # @ Depth 随回合向后移动。断点若跨过它，下一轮将无法复用这次写入的历史。
+    for idx in range(min_allowed + 1, len(messages)):
+        if _message_text(messages[idx]).lstrip().startswith(_AT_DEPTH_LOREBOOK_PREFIX):
+            # Depth 0 可能位于本轮用户之后，仍需以真实输入为上界。
+            history_limit = idx
+            break
+    else:
+        history_limit = len(messages)
+
     for idx in range(len(messages) - 1, -1, -1):
         msg = messages[idx]
         if msg.get("role") == "system" and _message_text(msg).lstrip().startswith(_DYNAMIC_CONTEXT_MARKER):
-            candidate = idx - 1
+            candidate = min(idx, history_limit) - 1
             return candidate if candidate > min_allowed else None
 
     for idx in range(len(messages) - 1, -1, -1):
         msg = messages[idx]
         if msg.get("role") == "user" and _LOREBOOK_MARKER not in _message_text(msg):
-            candidate = idx - 1
+            candidate = min(idx, history_limit) - 1
             return candidate if candidate > min_allowed else None
 
     return None

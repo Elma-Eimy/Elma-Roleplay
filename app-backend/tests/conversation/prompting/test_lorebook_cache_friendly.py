@@ -94,7 +94,7 @@ class LorebookCacheFriendlyTests(unittest.TestCase):
                 character,
                 None,
                 history,
-                "我拿着银钥匙、黑塔日志、暗号纸条和旧地图过来了。",
+                "我拿着银钥匙和黑塔日志过来了。",
                 user_nickname="小明",
             )
 
@@ -115,9 +115,33 @@ class LorebookCacheFriendlyTests(unittest.TestCase):
         self.assertIn('position="dynamic_cache_friendly"', dynamic_msg["content"])
         self.assertIn("银钥匙打开北门密室", dynamic_msg["content"])
         self.assertIn("黑塔地下藏有星盘", dynamic_msg["content"])
-        self.assertIn("宝塔镇河妖", dynamic_msg["content"])
-        self.assertIn("旧地图标注了暗渠", dynamic_msg["content"])
+        with patch.object(settings, "APP_LOREBOOK_CACHE_FRIENDLY", True):
+            next_turn = build_chat_messages(
+                character, None, history + [
+                    {"role": "assistant", "content": "好。"},
+                    {"role": "user", "content": "今晚风大吗？"},
+                    {"role": "assistant", "content": "有一点。"},
+                ], "带上银钥匙。", user_nickname="小明",
+            )
+        # 上一轮的动态背景不属于可复用历史。
+        end = next(i for i, msg in enumerate(quiet_turn) if "【当前回合动态背景】" in msg["content"])
+        self.assertEqual(quiet_turn[:end], next_turn[:end])
         self.assertIn('position="top_an"', dynamic_msg["content"])
+
+    def test_triggered_examples_keep_roles_and_card_order(self):
+        character = _character_with_book([
+            {"keys": ["暗号"], "position": position, "content": "{{user}}: 问\n{{char}}: " + answer}
+            for position, answer in [("before_examples", "前例"), ("after_examples", "后例")]
+        ])
+        with patch.object(settings, "APP_LOREBOOK_CACHE_FRIENDLY", False):
+            baseline = build_chat_messages(character, None, [], "暗号")
+        with patch.object(settings, "APP_LOREBOOK_CACHE_FRIENDLY", True):
+            actual = build_chat_messages(character, None, [], "暗号")
+        self.assertEqual(baseline, actual)
+        replies = [msg["content"] for msg in actual if msg["role"] == "assistant"]
+        self.assertEqual(3, len(replies))
+        for text, reply in zip(["前例", "风雪刚停。", "后例"], replies):
+            self.assertIn(f"<reply>{text}</reply>", reply)
 
     def test_disabling_cache_friendly_keeps_keyword_entries_in_original_prefix_positions(self):
         character = _character_with_book(

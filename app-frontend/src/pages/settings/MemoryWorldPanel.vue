@@ -379,7 +379,7 @@
                   <text class="param-name">世界书缓存友好布局</text>
                   <view v-if="dirtyKeys.has('lorebook_cache_friendly')" class="dirty-dot"></view>
                 </view>
-                <text class="param-desc">仅常驻条目留在静态前缀，关键词临时触发条目下沉至动态背景</text>
+                <text class="param-desc">将角色定义前后的动态知识移至本轮背景，保留常驻设定和对话示例的位置</text>
               </view>
               <view
                 class="atelier-switch"
