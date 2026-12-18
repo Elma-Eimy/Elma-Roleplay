@@ -74,14 +74,19 @@ def _snapshot(session, db, before_id, seen=None, *, preserve_recent=False):
     )
     if before_id is not None:
         query = query.filter(ChatMessage.id < before_id)
+    local = query.populate_existing().order_by(ChatMessage.id).all()
     records.extend({"id": item.id, "role": item.role.value, "content": item.content,
                     "emotion_tag": item.emotion_tag, "affection_change": item.affection_change}
-                   for item in query.populate_existing().order_by(ChatMessage.id).all())
+                   for item in local)
     digest = hashlib.sha256(_encode(base).encode("utf-8"))
     hashes = [digest.hexdigest()]
     for item in records:
         digest.update(_encode(item).encode("utf-8"))
         hashes.append(digest.hexdigest())
+    # 摘要只消费正文，附属增量不改变旧检查点哈希。
+    for record, message in zip(records[len(base["messages"]):], local):
+        if message.role_state_patch:
+            record["role_state_patch"] = message.role_state_patch
     coverage_limit = max(0, len(records) - _keep_count()) if preserve_recent else len(records)
     checkpoints = db.query(ContextCheckpoint).filter(
         ContextCheckpoint.session_id == session.id,

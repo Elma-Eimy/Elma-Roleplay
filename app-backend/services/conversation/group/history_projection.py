@@ -47,7 +47,7 @@ def content_query(session_id, round_, candidate, before_sequence, db):
 
 
 @group_session_operation
-def member_history(session_id, persona_id, round_, candidate, before_sequence, limit, db):
+def member_history(session_id, persona_id, round_, candidate, before_sequence, limit, db, *, own_patches=None):
     query = content_query(session_id, round_, candidate, before_sequence, db)
     legacy_visible = db.query(GroupContentVisibility.item_id).filter(
         GroupContentVisibility.item_id == GroupContentItem.id,
@@ -127,6 +127,9 @@ def member_history(session_id, persona_id, round_, candidate, before_sequence, l
         content = ("\n".join(passages) if v2 else
                    owner.user_content if item.kind == "user" else item.content)
         own_state_visible = item.speaker_persona_id == persona_id and (not v2 or item.id in complete_author_ids)
+        # 仅供本人生成时示范，不把私有增量暴露给历史、记忆或其他成员。
+        if own_patches is not None and own_state_visible and item.role_state_patch:
+            own_patches[item.id] = item.role_state_patch
         result.append(GroupHistoryItem(item.id, owner.id, item.candidate_id, owner.round_index,
             item.sequence, item.kind, item.speaker_persona_id, content,
             item.emotion_tag if own_state_visible else None, item.affection_change if own_state_visible else None,

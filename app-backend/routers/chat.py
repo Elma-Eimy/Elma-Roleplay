@@ -207,6 +207,7 @@ async def _run_stream_worker(
     """
     task_db = SessionLocal()
     accumulated_text = ""
+    finish_reason = None
     reply_text = ""
     reasoning_text = ""
     turn_completed = False
@@ -216,6 +217,7 @@ async def _run_stream_worker(
         async for chunk in stream:
             if not getattr(chunk, "choices", None):
                 continue
+            finish_reason = getattr(chunk.choices[0], "finish_reason", None) or finish_reason
             delta = chunk.choices[0].delta.content or ""
             reasoning_delta = getattr(chunk.choices[0].delta, "reasoning_content", None) or ""
 
@@ -238,7 +240,7 @@ async def _run_stream_worker(
                 reply_text += chunk_to_send
                 await queue.put({"type": "chunk", "data": chunk_to_send})
 
-        result = _extract_xml_block(accumulated_text)
+        result = _extract_xml_block(accumulated_text, finish_reason=finish_reason)
         emotion_tag = result["emotion_tag"]
         affection_change = result["affection_change"]
         canonical_reply = result["reply"] or "（大模型未生成有效回复）"

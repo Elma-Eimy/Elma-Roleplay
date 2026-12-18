@@ -58,6 +58,21 @@ class GroupHistoryTests(GroupHistoryFixture, unittest.TestCase):
         self.assertEqual(4, self.db.query(ChatMessage).count())
         self.assertEqual(0, self.db.query(MemoryExtractionJob).count())
 
+    def test_state_examples_are_only_available_to_the_author(self):
+        sid, (a, b) = self.group()
+        target = self.prepare(sid, (a, b), "shared")
+        self.append(sid, target, a, "public", (b,))
+        candidate = self.db.get(GroupRoundCandidate, target["candidate_id"])
+        round_ = self.db.get(GroupRound, candidate.round_id)
+        item = self.db.query(GroupContentItem).filter_by(candidate_id=candidate.id, speaker_persona_id=a).one()
+        item.role_state_patch = '{"characters":{"A":{"intent":"secret"}}}'
+        self.db.flush()
+        for pid in (a, b):
+            patches = {}
+            rows = member_history(sid, pid, round_, candidate, 100, 10, self.db, own_patches=patches)
+            self.assertIn("public", [row.content for row in rows])
+            self.assertEqual({item.id: item.role_state_patch} if pid == a else {}, patches)
+
     def test_visible_before_limit_and_current_sequence_keep_silent_listener(self):
         sid, (a, b) = self.group()
         target = self.prepare(sid, (a,), "secret")

@@ -16,8 +16,7 @@ from core.models import (Session, SessionPersona, Character, CharacterPortrait, 
 from services.conversation.session_access import (get_single_session, get_group_session,
                                                  check_chat_arguments, group_session_operation, SessionKindConflict)
 from services.conversation.role_state_service import _resolve_state
-from services.conversation.role_state_schema import validate_patch, encode_state
-from services.conversation.role_state_schema import decode_state
+from services.conversation.role_state_schema import INITIAL_AFFECTION, decode_state, encode_state, validate_patch
 from services.media.character_portraits import _resolve_selection
 from services.memory.memory_extraction_service import get_confirmed_message_upper_bound
 from services.memory.memory_visibility import memory_view, memory_source_bound
@@ -139,7 +138,7 @@ def _fingerprint(value):
 
 def _initial_state(character, source, db):
     if source is None:
-        return {"role_state": {}, "affection_score": 0, "current_mood": None,
+        return {"role_state": {}, "affection_score": INITIAL_AFFECTION, "current_mood": None,
                 "cognition_state": None, "current_scenario_override": None, "portrait_base": 0}
     persona = source.persona
     state = _resolve_state(source, db)[0]["state"]

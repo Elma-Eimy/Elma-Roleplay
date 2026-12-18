@@ -188,8 +188,9 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
         )
         if context_summary:
             limit = min(500, max(limit, uncovered_count + before))
+        own_patches = {}
         rows = member_history(session_id, persona_id, round_, candidate, before,
-            limit, db)
+            limit, db, own_patches=own_patches)
         from .turn_plan import _pending_requests, _current_basis
         requests = _pending_requests(round_, candidate, persona_id, before, db)
         basis = _current_basis(session_id, persona_id, round_, candidate, before, db, preview=preview)
@@ -212,7 +213,7 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
             return memories
         from .session_service import public_greetings
         greetings = public_greetings(group)
-        messages = build_group_messages(persona.character, state_persona, rows, names,
+        messages = build_group_messages(persona.character, state_persona, rows, names, own_patches=own_patches,
             persona_id=persona_id, user_nickname=group.user_nickname,
             shared_setting=group.shared_setting, greetings=greetings, current_role_state=state,
             protocol_version=1 if policy.get('shared_chat') else candidate.protocol_version,

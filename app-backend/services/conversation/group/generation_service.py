@@ -87,6 +87,8 @@ def _parse(raw, context):
         raise GroupGenerationError('invalid_output')
     patch = parsed.get('role_state_patch')
     if patch and set(patch.get('characters', {})) - {context.speaker_name}:
+        logger.warning("state_update result=foreign_actor")
+        parsed["affection_change"] = 0
         patch = None
     if patch:
         merge_state(json.loads(context.state_json), patch)
@@ -260,6 +262,7 @@ async def _generate_with_execution(session_id, candidate_id, speaker_persona_id,
             response = await consume_stream(raw_response)
         choice = response.choices[0]
         if choice.finish_reason not in (None, "stop"):
+            logger.warning("state_update result=incomplete_output")
             raise GroupGenerationError("incomplete_output")
         result = _parse(choice.message.content, context)
         if (emitted_reply is not None and stream_hub is not None and stream_channel is not None

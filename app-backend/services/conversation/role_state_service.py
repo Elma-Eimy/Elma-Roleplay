@@ -1,6 +1,7 @@
 """按有效消息重放状态增量；候选、删除和分叉自然遵循剧情边界。"""
 
 import hashlib
+import logging
 from sqlalchemy import text
 from sqlalchemy.orm import load_only
 
@@ -87,6 +88,8 @@ def _update_state(session_id, patch, expected_revision, db):
         # 合并增量时必须保留 null 清除语义，不能用状态合并函数消掉 tombstone。
         if "scene" in patch:
             manual["scene"] = patch["scene"]
+        if "time" in patch:
+            manual["time"] = patch["time"]
         actors = manual.setdefault("characters", {})
         for name, fields in patch.get("characters", {}).items():
             actors.setdefault(name, {}).update(fields)
@@ -113,7 +116,7 @@ def validated_model_patch(session_id, user_msg_id, patch, db):
 
 
 def _validated_model_patch(session, user_msg_id, patch, db):
-    if patch is None:
+    if not patch:
         return None
     try:
         patch = validate_patch(patch)
@@ -121,5 +124,6 @@ def _validated_model_patch(session, user_msg_id, patch, db):
         merge_state(state, patch)
         return encode_state(patch)
     except (ValueError, TypeError):
+        logging.getLogger(__name__).warning("state_update result=merge_rejected")
         # 状态附属信息无效不影响正文落库，也不清空原状态。
         return None

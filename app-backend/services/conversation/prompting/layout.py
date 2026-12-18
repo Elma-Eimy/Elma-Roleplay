@@ -112,7 +112,7 @@ def compile_history_messages(history: list[dict], char_name: str, user_name: str
             content_str = replace_placeholders(msg["content"], char_name, user_name)
             emo = msg.get("emotion_tag") or "平静"
             change = msg.get("affection_change") or 0
-            fallback_xml = _format_assistant_xml(content_str, emo, change)
+            fallback_xml = _format_assistant_xml(content_str, emo, change, msg.get("role_state_patch"))
             conversation_messages.append(
                 {"role": "assistant", "content": fallback_xml}
             )

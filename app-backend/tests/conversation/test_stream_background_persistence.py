@@ -102,8 +102,8 @@ class StreamBackgroundPersistenceTests(unittest.TestCase):
         async def mock_stream():
             yield self._make_mock_chunk(reasoning="思考中...")
             yield self._make_mock_chunk(content="<reply>你好呀，这是后台完")
-            yield self._make_mock_chunk(content='整生成的回复！</reply><status emotion="开心" affection_change="2"/>')
-            yield self._make_mock_chunk(content='<state_update>{"scene":"客厅","characters":{"测试伴侣":{"posture":"坐着"}}}</state_update>')
+            yield self._make_mock_chunk(content='整生成的回复！</reply><status emotion="开心" affection_change="2" affection_event="trust"/>')
+            yield self._make_mock_chunk(content='<state_update>{"scene":"客厅","characters":{"测试伴侣":{"posture":"坐着","attitude":"愿意重新信任对方"}}}</state_update>')
 
         queue = asyncio.Queue()
 

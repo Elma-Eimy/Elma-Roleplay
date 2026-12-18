@@ -1,5 +1,6 @@
 """角色卡模板、占位符和输出协议；不读取会话或检索数据。"""
 
+import json
 import re
 
 # {{original}} 指向默认主指令，不是角色描述。
@@ -16,15 +17,40 @@ DEFAULT_POST_HISTORY_INSTRUCTIONS = ""
 
 
 OUTPUT_FORMAT_INSTRUCTIONS = """【重要：输出格式要求】
-回复由 reply、status 以及发生状态变化时的 state_update 组成，不要添加结构外文字或 Markdown 代码块：
+每轮依次输出以下三段，不要添加结构外文字或 Markdown 代码块：
 <reply>本次回复的完整正文。</reply>
-<status emotion="主要互动焦点角色的主导情绪（单个词语）" affection_change="角色卡主体与用户之间的总体关系变化量（整数，范围在 -5 到 5 之间）"/>"""
+<status emotion="主要互动焦点角色的主导情绪（单个词语）" affection_change="0"/>
+<state_update>{}</state_update>
+好感是辅助分数，不决定关系阶段。affection_change 默认为 0。原卡关系初始化、日常陪伴、普通帮忙、重复夸奖、短暂情绪和同一事件的后续均为 0。
+只有双方信任、关系边界或亲疏确实发生持续改变时，才在 status 增加 affection_event 属性（只选 trust / boundary / bond 之一），同时在 state_update 记录新的关系依据。例如违背约定损害信任时用 <status emotion="失望" affection_change="-1" affection_event="trust"/>；事件只写成属性，不能另起标签。affection_change 表示角色卡主体与用户之间的总体关系变化量（整数，范围在 -5 到 5 之间），通常 ±1，重大转折才用 ±3 至 ±5。"""
 
 
 ROLE_STATE_INSTRUCTIONS = """【状态增量协议】
-对比 current_role_state 与本轮实际发生的结果：有明确变化或首次明确描述时，必须在 status 后追加：
-<state_update>{"scene":"当前场景","characters":{"受控角色名":{"posture":"姿势","clothing":"衣着","location":"位置"}}}</state_update>
-只返回本轮已发生明确变化的受控角色/场景字段（沿用已有角色名，不记录用户角色或未完成打算）；无变化字段省略，全部未变化时省略整个 state_update。"""
+写完正文后，按以下顺序核对 current_role_state（缺失即未知）、本轮输入和正文结尾。首次明确或已改变的字段必须写入同一个 state_update。只输出 JSON 增量，省略即沿用旧值。没有变化也必须输出 <state_update>{}</state_update>。
+1. 定格在正文最后一刻。scene 是焦点人物所在的环境，time 是剧情时段，characters 以受控人物原名为键，不含用户。换场、跨日、跳时看本轮输入和正文中的实际移动，跨过房门也算转场。更新焦点人物位置时必须成对写 location 对象 {"scene":"当前环境","position":"环境内具体位置"}，不能只写位置字符串。其他人物只写自己的位置字符串。尚未抵达时不能提前写目的地。时间明确时单列 time。
+2. 逐人核对 location 具体位置、posture 姿势、clothing 衣着、activity 尚在做的事、holding 手中仍握着的东西。按动作先后看最后一次取放，写过、用过不等于还握着。物品放下、交出、收进包后移除，只剩空手写 "holding":null。衣袋、背包里的东西和别人拿的东西不计入。活动结束无替代时 activity 写 null。
+3. 将当前目标和以后再办的事分开。intent 只写本人眼下要做的事，完成、取消、过期或被拒时写 null。plans 仅记独立的未来计划、明确的后续约定（如“下次一起去看展”），多项用分号隔开。不要重复眼下的 intent，不记录态度或关系规则。新增或兑现其中一项时写回全部剩余计划，全部结束才写 null。未改变则省略 plans，结束 intent 不得连带删除 plans。旧 intent 混有后续安排时先拆出仍有效的 plans。不得把用户的任务归给角色，计划不等于已发生。
+4. 每人对用户的 relationship 关系定位、feelings 持续情感（1–3 个词用顿号分隔，可矛盾）、attitude 关系现状短句，按原卡、所选开场和有效剧情首次建档。之后在失信、和解、明确边界等关键事件后复核，只写实质变化。feelings 只记录跨场景仍成立的感情，如信赖、依恋、戒备。困倦、惊讶、当下的喜怒只写 status。未知或不适用的字段省略，旁白不虚构人物，原卡专用机制不重复。
+字段位置示例（不要照抄情节）：
+<state_update>{"time":"次日午后","characters":{"角色名":{"location":{"scene":"车站","position":"检票口"},"holding":null,"intent":null,"plans":"周末一起看展","relationship":"老同学","feelings":"亲近、顾虑","attitude":"仍介意上次的失约"}}}</state_update>
+仅使用上述协议字段，人物字段都放在角色名下，勿重复未变的衣着和关系。除上述 location 对象外，值用非空短字符串，禁止数组；仅 activity、holding、intent、plans 可为 null。"""
+
+
+def state_review_prompt(state):
+    """按本轮起点生成检查项，不复制角色文本或把背景拼成指令。"""
+    actors = (state or {}).get("characters") or {}
+    checks = []
+    if not actors or any(not actor.get("relationship") for actor in actors.values()):
+        checks.append("关系尚未建档：原卡或开场已经明确的关系，本轮即使没有变化也要填写 relationship、feelings、attitude 中有依据的字段，不等用户追问。")
+    if any(actor.get("intent") for actor in actors.values()):
+        checks.append("本轮有旧意图：必须在对应人物下返回 intent，不可用空对象跳过。问题已得到回答、事项已取消或完成时写 null，仍待办则写最新目标。")
+    if any(actor.get("plans") for actor in actors.values()):
+        checks.append("已有后续计划：对照本轮输入逐项检查，取消、完成的必须从 plans 移除，其他事项照留。禁止擅自把取消改成延期。")
+    if state:
+        checks.append("最后核对 scene、time、人物 location：在 location 内同时写 scene 与 position。离开室内到门外时不能沿用室内场景。")
+    checks.append("写 holding 前倒查正文末尾的双手：最后放下了什么？只记录此时仍在手里的物品；空手写 null。")
+    checks.append("正文后必须依次写 status 和 <state_update>完整的 JSON 对象</state_update>，不得在 status 处停止。")
+    return "\n".join(checks)
 
 
 DYNAMIC_CONTEXT_HEADER = """【当前回合动态背景】
@@ -120,12 +146,25 @@ def _format_assistant_xml(
     content: str,
     emotion: str = "平静",
     affection_change: int = 0,
+    state_patch=None,
 ) -> str:
     """统一角色示例与真实历史中的 assistant XML 消息格式。"""
+    # 仅示范已保存的模型增量，人工校正由末尾当前状态提供。
+    patch = state_patch or "{}"
+    if state_patch:
+        data = json.loads(state_patch)
+        actors = data.get("characters", {})
+        if data.get("scene") and len(actors) == 1:
+            actor = next(iter(actors.values()))
+            if actor.get("location"):
+                actor["location"] = {"scene": data.pop("scene"), "position": actor["location"]}
+                patch = json.dumps(data, ensure_ascii=False)
+    patch = patch.replace("<", "\\u003c").replace(">", "\\u003e")
     return (
         f"<reply>{content}</reply>\n"
         f"<status emotion=\"{emotion}\" "
-        f"affection_change=\"{int(affection_change)}\"/>"
+        f"affection_change=\"{int(affection_change)}\"/>\n"
+        f"<state_update>{patch}</state_update>"
     )
 
 

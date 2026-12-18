@@ -60,7 +60,7 @@ class GroupGenerationTests(GroupGenerationFixture, unittest.TestCase):
         self.assertEqual("A_NEW_SCENE", json.loads(context.state_json)["scene"])
         own = [msg["content"] for msg in messages if msg["role"] == "assistant"]
         self.assertEqual(1, len(own))
-        self.assertIn('affection_change="2"', own[0])
+        self.assertIn('affection_change="0"', own[0])  # 单纯换场没有关系事件，不计分
         self.generate(reply=response("A_AGAIN", affection=1))
         self.assertEqual([self.a, self.b, self.a], [item.speaker_persona_id for item in
             self.db.query(GroupContentItem).filter_by(kind="utterance").order_by(GroupContentItem.sequence)])

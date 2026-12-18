@@ -326,14 +326,14 @@ class DialogueExampleCompilationTests(unittest.TestCase):
         self.assertEqual(
             (
                 "<reply>我是守夜人。\n今晚由我巡逻。</reply>\n"
-                '<status emotion="平静" affection_change="0"/>'
+                '<status emotion="平静" affection_change="0"/>\n<state_update>{}</state_update>'
             ),
             messages[2]["content"],
         )
         self.assertEqual(
             (
                 "<reply>愿月光伴你入眠。</reply>\n"
-                '<status emotion="平静" affection_change="0"/>'
+                '<status emotion="平静" affection_change="0"/>\n<state_update>{}</state_update>'
             ),
             messages[4]["content"],
         )
@@ -369,7 +369,7 @@ class DialogueExampleCompilationTests(unittest.TestCase):
                     "role": "assistant",
                     "content": (
                         "<reply>晚上好，小明。</reply>\n"
-                        '<status emotion="平静" affection_change="0"/>'
+                        '<status emotion="平静" affection_change="0"/>\n<state_update>{}</state_update>'
                     ),
                 },
             ],

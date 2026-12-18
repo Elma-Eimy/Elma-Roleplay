@@ -137,13 +137,6 @@ def compile_dynamic_context(
         scenario = replace_placeholders(scenario, char_name, user_name)
         dynamic_context_blocks.append(f"<current_scenario>\n{scenario}\n</current_scenario>")
 
-    if current_role_state:
-        state_text = json.dumps(current_role_state, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
-        dynamic_context_blocks.append(
-            "<current_role_state>\n" + state_text + "\n</current_role_state>\n"
-            "以上为本轮起点状态（含用户校正），优先于召回的旧记忆、旧场景与认知。"
-        )
-
     cognition = prompt_result.get("cognition_state")
     if cognition:
         cognition = replace_placeholders(cognition, char_name, user_name)
@@ -207,5 +200,12 @@ def compile_dynamic_context(
 
     if bottom_an_block:
         dynamic_context_blocks.append(bottom_an_block)
+
+    if current_role_state:
+        state_text = json.dumps(current_role_state, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
+        dynamic_context_blocks.append(
+            "<current_role_state>\n" + state_text + "\n</current_role_state>\n"
+            "以上为本轮起点状态（含用户校正），优先于召回的旧记忆、旧场景与认知。"
+        )
 
     return dynamic_context_blocks

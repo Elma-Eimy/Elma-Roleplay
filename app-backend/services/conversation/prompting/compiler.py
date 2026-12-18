@@ -9,7 +9,7 @@ from .templates import (
     DEFAULT_MAIN_RP_PROMPT, DEFAULT_POST_HISTORY_INSTRUCTIONS,
     OUTPUT_FORMAT_INSTRUCTIONS, ROLE_STATE_INSTRUCTIONS, DYNAMIC_CONTEXT_HEADER,
     replace_placeholders, compile_prompt_templates, compile_system_prompt,
-    compile_post_history_prompt, _format_assistant_xml,
+    compile_post_history_prompt, state_review_prompt, _format_assistant_xml,
 )
 from .examples import (
     compile_dialogue_examples, EXAMPLE_MACRO_RE, EXAMPLE_BLOCK_RE,
@@ -88,11 +88,15 @@ def build_chat_messages(
         _compile_character_depth_prompt(character, char_name, user_name),
         char_name, user_name,
     ))
-    messages.append({"role": "system", "content": compile_post_history_prompt(character, user_nickname)})
+    contract = compile_post_history_prompt(character, user_nickname)
+    review = state_review_prompt(current_role_state)
+    if review:
+        contract += "\n" + review
+    messages.append({"role": "system", "content": contract})
     return messages
 
 
-def build_group_messages(character, persona, history, speaker_names, *, persona_id, greetings=None,
+def build_group_messages(character, persona, history, speaker_names, *, persona_id, greetings=None, own_patches=None,
                          user_nickname, shared_setting, current_role_state, protocol_version=1, current_round_id=None,
                          turn_requests=(), response_basis=None, inherited_memories=(), insights=(),
                          context_summary=None):
@@ -130,7 +134,8 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
             conversation.append({"role": "user", "content": item.content})
         elif item.speaker_persona_id == persona_id:
             conversation.append({"role": "assistant", "content": _format_assistant_xml(
-                item.content, item.emotion_tag or "平静", item.affection_change or 0)})
+                item.content, item.emotion_tag or "平静", item.affection_change or 0,
+                own_patches.get(item.item_id) if own_patches else None)})
         elif protocol_version == 2 and item.visible_units:
             event = {"source": source, "speaker_persona_id": item.speaker_persona_id,
                 "speaker_name": character.name if source == "self" else speaker_names[item.speaker_persona_id],
@@ -245,5 +250,5 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         "status 的情绪和对用户好感变化只属于自己，好感变化为 -5 到 5 的整数。"
         "state_update.characters 仅能使用当前角色卡名称作为键；scene 仅表示自己的当前场景，"
         "不写其他成员或用户的状态。正文必须使用单个 reply，随后单个自闭合 status，"
-        "有变化时再给单个 state_update，不要添加结构外文字。")
+        "每轮给单个 state_update，无变化填 {}，不要添加结构外文字。")
     return messages

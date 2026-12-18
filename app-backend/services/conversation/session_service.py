@@ -24,6 +24,7 @@ from core.models import (
     MessageRole
 )
 from core.config import settings
+from .role_state_schema import INITIAL_AFFECTION
 # 兼容既有调用方；查询实现独立于会话写入和分支操作。
 from .session_query_service import (
     get_recent_sessions,
@@ -177,7 +178,7 @@ def create_session_service(
     """
     业务逻辑：创建新的对话会话。
 
-    - 不指定 parent_session_id：从角色蓝图全新创建（affection=0，无认知）
+    - 不指定 parent_session_id：从角色蓝图全新创建（好感从中点起步，无认知）
     - 指定 parent_session_id：从父会话继承（复制好感度、认知状态、场景、心情）
 
     自动在非继承（全新）模式下，插入角色的 first_mes 或 alternate_greetings 作为第一条 AI 消息。
@@ -226,7 +227,7 @@ def create_session_service(
             session_id=session.id,
             character_id=character_id,
             parent_persona_id=None,
-            affection_score=0,
+            affection_score=INITIAL_AFFECTION,
         )
 
     db.add(persona)
