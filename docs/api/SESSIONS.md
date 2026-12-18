@@ -6,7 +6,7 @@
 
 ## Current role state
 
-`GET /sessions/{session_id}/role-state` returns `{session_id, revision, state}`. `revision` is a 64-character SHA-256 digest of the branch baseline and active message/state sequence. `state` contains optional `scene` and `characters`, where character names map to optional `posture`, `clothing`, and `location` strings. Unknown fields may be absent; an explicitly cleared scene is `null` and does not restore the opening location.
+`GET /sessions/{session_id}/role-state` returns `{session_id, revision, state}`. `revision` is a 64-character SHA-256 digest of the branch baseline and active message/state sequence. `state` contains optional `scene`, `time` (story time) and `characters`. Character names map to optional strings `posture`, `clothing`, `location`, `activity`, `holding`, `intent`, `plans`, `relationship`, `feelings` and `attitude`. Unknown fields may be absent; an explicitly cleared scene is `null` and does not restore the opening location.
 
 `PUT /sessions/{session_id}/role-state` accepts:
 
@@ -16,15 +16,16 @@
   "expected_revision": "0000000000000000000000000000000000000000000000000000000000000000",
   "patch": {
     "scene": "客厅",
-    "characters": {"露娜": {"posture": "坐在沙发上", "clothing": "白色衬衫", "location": "窗边"}}
+    "time": "傍晚",
+    "characters": {"露娜": {"relationship": "老友", "feelings": "信赖、戒备", "intent": null, "plans": "周末一起看展", "posture": "坐在沙发上", "clothing": "白色衬衫", "location": "窗边"}}
   }
 }
 ```
 
-- Returns the updated GET shape. Omitted fields remain unchanged; manual `null` or empty string clears a field. Clearing all known fields removes that character's state. Scene limit: 300 characters; character names: 1–50 characters; posture/clothing/location: 1–200 characters; at most 8 characters in the resulting state. Up to 16 character entries are allowed in a manual patch to clear old entries while adding new ones. Unknown keys, invalid types, oversized payloads or invalid revisions return `422`.
+- Returns the updated GET shape. Omitted fields remain unchanged; manual `null` or empty string clears a field. Clearing all known fields removes that character's state. Scene limit: 300 characters; character names: 1–50 characters; time: 1–50 characters; each actor field: 1–200 characters; at most 8 characters in the resulting state. Up to 16 character entries are allowed in a manual patch to clear old entries while adding new ones. Unknown keys, invalid types, oversized payloads or invalid revisions return `422`.
 - Missing session/persona returns `404`. A stale revision or a session currently generating a reply returns `409`. Corrections attach to the latest active local message, or the baseline when no messages exist, and affect subsequent prompt assembly. Reads do not call an LLM.
-- Chat generation must append an increment such as `<state_update>{"scene":"客厅","characters":{"露娜":{"posture":"站着"}}}</state_update>` after reply/status when state changes or is first explicitly described; the entire increment may be omitted when nothing changes. This is an internal model-output protocol, not an extra SSE event. Only changed or first explicitly described fields are emitted; omitted updates preserve state. LLM patches cannot clear fields or use nulls. Invalid patches are ignored atomically while reply/status are retained; raw state tags never enter stored reply text or streamed body chunks.
-- Active candidates determine state. Regeneration starts before the replaced candidate; branches snapshot only their selected message boundary. Editing assistant text invalidates that message's model-derived patch, preserving manual corrections. Existing emotion/affection behavior remains separate. See [role-state behavior](../../docs/features/ROLE_STATE.md) for scope and limitations.
+- Chat generation must append an increment such as `<state_update>{"scene":"客厅","characters":{"露娜":{"posture":"站着"}}}</state_update>` after reply/status when state changes or is first explicitly described; return `<state_update>{}</state_update>` when nothing changes. This is an internal model-output protocol, not an extra SSE event. Scene, time, location and pending intentions may be restated for continuity; omitted updates preserve state. LLM patches can use null only to clear `activity`, `holding`, `intent` or `plans`. Clearing the immediate intent leaves future plans intact. `plans` is a single string containing the remaining commitments. A model-only `location` object with `scene` and `position` is split into the existing scene and location strings before validation. HTTP clients continue to send flat strings. Model-only normalization skips extra keys and empty placeholders, and converts short lists of feelings to text. Invalid patches after normalization are ignored atomically while reply and mood are retained; raw state tags never enter stored reply text or streamed body chunks.
+- Active candidates determine state. Regeneration starts before the replaced candidate; branches snapshot only their selected message boundary. Editing assistant text invalidates that message's model-derived patch, preserving manual corrections. New stories start at 50 affection. Existing scores and inherited scores are preserved. For three-part model outputs, a nonzero change requires an affection event and a relationship field in the validated update. See [role-state behavior](../../docs/features/ROLE_STATE.md) for scope and limitations.
 
 
 立绘管理和会话选图见 [角色与立绘接口](CHARACTERS.md#manual-character-portraits)。

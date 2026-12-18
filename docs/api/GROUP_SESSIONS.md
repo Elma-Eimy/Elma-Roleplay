@@ -230,6 +230,8 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
 
 ## 成员角色状态修正
 
+场景、剧情时间、人物活动、短期意图、后续计划及情感关系的字段与长度限制见[单聊状态契约](SESSIONS.md#current-role-state)。群聊模型只更新自身，意图随成员状态返回。原卡新成员初始好感度为 50，快照入群沿用来源分数。计分规则同单聊。
+
 `PUT /group-sessions/{session_id}/members/{persona_id}/role-state` 按所见 `expected_group_revision` 与当前采纳轮次/候选版本（`observed_round_id` / `observed_candidate_id` / `observed_candidate_revision`）校验后，手动修正该成员在本群的角色状态（支持传 `null` 清空对应字段；不修改只读的 `GroupPersonaOrigin.initial_state_json`）：
 
 - 尚无轮次时：写入 `session_personas.role_state_base`，递增 `group_revision`。
