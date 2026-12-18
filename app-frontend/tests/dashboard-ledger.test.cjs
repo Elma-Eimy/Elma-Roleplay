@@ -40,7 +40,7 @@ test("dashboardLedger formats compact tokens, percentages, latencies, and deltas
   assert.equal(ledger.formatDeltaBadge(100, null, "ratio"), null);
 });
 
-test("computeDailyBarGeometry normalizes bars, selects latest active day, and builds ring gradient", () => {
+test("computeDailyBarGeometry normalizes bars, selects latest active day, and handles empty days", () => {
   const { ledger } = loadDashboardModules();
   const points = [
     {
@@ -111,8 +111,6 @@ test("computeDailyBarGeometry normalizes bars, selects latest active day, and bu
   const nowRef = new Date(2026, 11, 16, 10, 0, 0).getTime();
   assert.equal(ledger.formatRelativeTime(oldIso, nowRef), "10/05");
 
-  const grad = ledger.buildRingConicGradient(0.5, "#427a6a", "#e6efec");
-  assert.equal(grad, "conic-gradient(#427a6a 0deg 180deg, #e6efec 180deg 360deg)");
 });
 
 test("mock dashboard filters by days, taskType, and model consistently", () => {
@@ -138,4 +136,23 @@ test("mock dashboard filters by days, taskType, and model consistently", () => {
   const allTime = mockApi.getMockTokenUsageDashboard({ days: 0, tzOffsetMinutes: 480 }, fixedNow);
   assert.equal(allTime.previous_summary, null);
   assert.ok(allTime.summary.total_calls >= full30.summary.total_calls);
+});
+
+test("model prices handle free tiers, missing prices, cache premiums and reasoning included in output", () => {
+  const { ledger } = loadDashboardModules();
+  for (const invalid of ["", "  ", "-1", "NaN", "1e10", "1,5", "2.3.4"]) {
+    assert.equal(ledger.parsePrice("m", [invalid, "0", "1"]), null);
+  }
+  const row = { model: "m", prompt_tokens: 1000000, cached_tokens: 750000,
+    completion_tokens: 100000, reasoning_tokens: 60000, total_tokens: 1100000 };
+  const rate = ledger.parsePrice("m", ["2", ".4", "4"]);
+  const quote = ledger.estimateUsage([row, { ...row, model: "other" }], [rate]);
+  assert.equal(quote.missing, 1);
+  assert.equal(ledger.formatYuan(quote.cost), "¥1.20");
+  assert.equal(ledger.formatYuan(quote.saved), "¥1.20");
+  assert.equal(ledger.estimateUsage([row], []).cost, null);
+  assert.equal(ledger.estimateUsage([row], [ledger.parsePrice("m", ["0", "0", "0"])]).cost, 0);
+  assert.equal(ledger.estimateUsage([row], [{ ...rate, cached: 3 }]).saved, -0.75);
+  assert.equal(ledger.formatYuan(0.00001), "<¥0.0001");
+  assert.equal(ledger.estimateUsage([{ ...row, total_tokens: 42 }], [rate]).incomplete, true);
 });

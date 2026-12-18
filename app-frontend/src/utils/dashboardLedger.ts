@@ -1,4 +1,4 @@
-import type { TokenUsageDailyPoint } from "../types/dashboard";
+import type { TokenUsageDailyPoint, TokenUsageModelBreakdown } from "../types/dashboard";
 
 export interface TaskDisplayMeta {
   label: string;
@@ -194,14 +194,14 @@ export function computeDailyBarGeometry(
     const hasActivity = point.calls > 0 || point.total_tokens > 0;
     const totalHeightPct =
       maxTotalTokens > 0 && point.total_tokens > 0
-        ? Math.max(4, Math.min(100, (point.total_tokens / denominator) * 100))
+        ? Math.min(100, (point.total_tokens / denominator) * 100)
         : 0;
 
     const cachedPct = partSum > 0 ? (safeCached / partSum) * 100 : 0;
     const uncachedPct = partSum > 0 ? (safeUncached / partSum) * 100 : 0;
     const completionPct = partSum > 0 ? Math.max(0, 100 - cachedPct - uncachedPct) : 0;
     const clampedRate = Math.min(1, Math.max(0, point.cache_hit_rate));
-    const rateHeightPct = hasActivity && clampedRate > 0 ? Math.max(6, clampedRate * 100) : 0;
+    const rateHeightPct = hasActivity ? clampedRate * 100 : 0;
 
     const isLast = index === points.length - 1;
     const isFirst = index === 0;
@@ -229,12 +229,52 @@ export function computeDailyBarGeometry(
   };
 }
 
-export function buildRingConicGradient(
-  cachedRate: number,
-  accentColor: string,
-  trackColor: string,
-): string {
-  const clamped = Number.isFinite(cachedRate) ? Math.min(1, Math.max(0, cachedRate)) : 0;
-  const deg = Number((clamped * 360).toFixed(2));
-  return `conic-gradient(${accentColor} 0deg ${deg}deg, ${trackColor} ${deg}deg 360deg)`;
+export interface ModelPrice {
+  model: string;
+  input: number;
+  cached: number;
+  output: number;
+}
+
+export function validPrice(value: unknown): value is ModelPrice {
+  if (!value || typeof value !== "object") return false;
+  const row = value as ModelPrice;
+  return typeof row.model === "string" && !!row.model &&
+    [row.input, row.cached, row.output].every((n) => Number.isFinite(n) && n >= 0 && n <= 1e9);
+}
+
+export function parsePrice(model: string, fields: string[]): ModelPrice | null {
+  if (fields.length !== 3 || fields.some((v) => !/^(?:\d+\.?\d*|\.\d+)$/.test(v.trim()))) return null;
+  const [input, cached, output] = fields.map(Number);
+  const price = { model, input, cached, output };
+  return validPrice(price) ? price : null;
+}
+
+export function estimateUsage(rows: TokenUsageModelBreakdown[], prices: ModelPrice[]) {
+  const rates = new Map(prices.map((p) => [p.model, p]));
+  let cost = 0;
+  let saved = 0;
+  let missing = 0;
+  let incomplete = false;
+  const costs = new Map<string, number>();
+  for (const row of rows) {
+    const rate = rates.get(row.model);
+    if (!rate) missing++;
+    if (row.total_tokens !== row.prompt_tokens + row.completion_tokens) incomplete = true;
+    if (!rate || row.prompt_tokens + row.completion_tokens === 0) continue;
+    const hit = Math.min(row.cached_tokens, row.prompt_tokens);
+    const amount = ((row.prompt_tokens - hit) * rate.input + hit * rate.cached +
+      row.completion_tokens * rate.output) / 1e6;
+    cost += amount;
+    saved += (rate.input - rate.cached) * hit / 1e6;
+    costs.set(row.model, amount);
+  }
+  return { cost: costs.size ? cost : null, saved: costs.size ? saved : null, costs, missing, incomplete };
+}
+
+export function formatYuan(value: number | null): string {
+  if (value === null) return "—";
+  if (value < 0) return "−" + formatYuan(-value);
+  if (value > 0 && value < 0.0001) return "<¥0.0001";
+  return "¥" + value.toFixed(value > 0 && value < 1 ? 4 : 2);
 }

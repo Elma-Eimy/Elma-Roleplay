@@ -2,7 +2,6 @@
   <view class="breakdown-card app-card">
     <view class="card-header">
       <view class="header-titles">
-        <text class="section-eyebrow">{{ eyebrow }}</text>
         <text class="section-title">{{ title }}</text>
       </view>
       <text class="header-hint">点击筛选</text>
@@ -44,22 +43,16 @@
           <view
             class="bar-total"
             :style="{
-              width: `${Math.max(4, Math.min(100, item.share * 100))}%`,
-              backgroundColor: item.softColor,
+              width: `${Math.max(0, Math.min(100, item.share * 100))}%`,
+              backgroundColor: item.accentColor,
             }"
           >
-            <view
-              class="bar-cached"
-              :style="{
-                width: `${Math.min(100, item.cacheHitRate * 100)}%`,
-                backgroundColor: item.accentColor,
-              }"
-            ></view>
           </view>
         </view>
 
         <view class="row-sub">
           <text class="sub-text">{{ item.calls }} 次调用</text>
+          <text v-if="item.cost !== undefined" class="sub-text">约 {{ formatYuan(item.cost) }}</text>
           <view class="sub-right">
             <text v-if="item.latencyMs !== null && item.latencyMs !== undefined" class="sub-text">
               均耗 {{ formatLatency(item.latencyMs) }}
@@ -76,6 +69,7 @@
 import {
   formatCompactTokens,
   formatLatency,
+  formatYuan,
   formatPercent,
 } from "@/utils/dashboardLedger";
 
@@ -86,13 +80,12 @@ export interface BreakdownCardRow {
   totalTokens: number;
   cacheHitRate: number;
   share: number;
+  cost?: number;
   latencyMs?: number | null;
   accentColor: string;
-  softColor: string;
 }
 
 defineProps<{
-  eyebrow: string;
   title: string;
   emptyText: string;
   items: BreakdownCardRow[];
@@ -106,7 +99,8 @@ const emit = defineEmits<{
 
 <style scoped>
 .breakdown-card {
-  padding: 28rpx;
+  min-width: 0;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 20rpx;
@@ -127,21 +121,13 @@ const emit = defineEmits<{
   gap: 2rpx;
 }
 
-.section-eyebrow {
-  font-size: 18rpx;
-  font-weight: 700;
-  letter-spacing: 2rpx;
-  color: var(--app-color-primary-strong, #427a6a);
-}
-
 .section-title {
-  font-size: 31rpx;
-  font-weight: 700;
+  font: 700 18px var(--app-font-serif, serif);
   color: var(--app-color-text-primary, #26332e);
 }
 
 .header-hint {
-  font-size: 20rpx;
+  font-size: 12px;
   color: var(--app-color-text-muted, #68766f);
 }
 
@@ -198,7 +184,7 @@ const emit = defineEmits<{
 }
 
 .row-label {
-  font-size: 26rpx;
+  font-size: 14px;
   font-weight: 650;
   color: var(--app-color-text-primary, #26332e);
   overflow: hidden;
@@ -215,14 +201,14 @@ const emit = defineEmits<{
 
 .row-total {
   font-family: var(--app-font-serif, Georgia, serif);
-  font-size: 27rpx;
+  font-size: 15px;
   font-weight: 700;
   color: var(--app-color-text-primary, #26332e);
   font-variant-numeric: tabular-nums;
 }
 
 .row-share {
-  font-size: 21rpx;
+  font-size: 12px;
   color: var(--app-color-text-muted, #68766f);
   font-variant-numeric: tabular-nums;
 }
@@ -241,13 +227,9 @@ const emit = defineEmits<{
   overflow: hidden;
 }
 
-.bar-cached {
-  height: 100%;
-  border-radius: 999rpx;
-}
-
 .row-sub {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
@@ -260,7 +242,7 @@ const emit = defineEmits<{
 }
 
 .sub-text {
-  font-size: 21rpx;
+  font-size: 12px;
   color: var(--app-color-text-secondary, #64716b);
   font-variant-numeric: tabular-nums;
 }
@@ -270,7 +252,7 @@ const emit = defineEmits<{
   border-radius: 999rpx;
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   color: var(--app-color-primary-strong, #427a6a);
-  font-size: 20rpx;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -281,7 +263,7 @@ const emit = defineEmits<{
 }
 
 .empty-text {
-  font-size: 24rpx;
+  font-size: 13px;
   color: var(--app-color-text-muted, #68766f);
 }
 </style>

@@ -7,7 +7,6 @@
 
     <AppPageHeader
       title="总览"
-      eyebrow="TOKEN & CACHE LEDGER"
       :subtitle="isMockMode ? '离线演示账本' : ''"
       compact
     >
@@ -107,7 +106,6 @@
           class="state-wrap"
         >
           <AppEmptyState
-            eyebrow="EMPTY LEDGER"
             :title="selectedDays === 0 ? '故事账本尚未落笔' : `近 ${selectedDays} 天暂无记录`"
             :description="
               selectedDays === 0
@@ -132,108 +130,66 @@
             <text class="inline-error-retry" @tap="refreshLedger">重试</text>
           </view>
 
-          <!-- 1. 主视觉 Hero 账本封面卡 -->
-          <view class="hero-card app-card">
-            <view class="hero-glow-corner" aria-hidden="true"></view>
-
-            <view class="hero-grid">
-              <view class="hero-primary">
-                <view class="hero-kicker-row">
-                  <text class="hero-eyebrow">PERIOD CONSUMPTION</text>
-                  <text class="hero-period">{{ periodLabel }}</text>
+          <view class="ledger app-card">
+            <view class="cover">
+              <image class="landscape" src="/static/dashboard-night.svg" mode="scaleToFill" aria-hidden="true" />
+              <view class="cover-body">
+                <view class="cover-head">
+                  <text class="cover-title">本期用量</text>
+                  <text class="period">{{ periodLabel }}</text>
                 </view>
-
-                <view class="hero-number-row">
-                  <text class="hero-number">
-                    {{ formatCompactTokens(dashboard.summary.total_tokens) }}
-                  </text>
-                  <text class="hero-unit">tokens</text>
+                <view class="amount-row">
+                  <text class="amount">{{ dashboard.summary.reported_calls ? formatCompactTokens(dashboard.summary.total_tokens) : "—" }}</text>
+                  <text class="unit">Tokens</text>
                 </view>
-
-                <view class="hero-sub-row">
-                  <text class="hero-exact">
-                    精确 {{ formatExactTokens(dashboard.summary.total_tokens) }}
-                  </text>
-                  <view
-                    v-if="tokenDelta"
-                    class="delta-badge"
-                    :class="`is-${tokenDelta.tone}`"
-                  >
-                    <text class="delta-badge-text">{{ tokenDelta.text }}</text>
-                  </view>
+                <view class="comparison">
+                  <text v-if="dashboard.summary.total_tokens >= 10000">共 {{ formatExactTokens(dashboard.summary.total_tokens) }}</text>
+                  <text v-if="tokenDelta">{{ tokenDelta }}</text>
+                  <text v-if="!dashboard.summary.reported_calls">暂无上报用量</text>
                 </view>
-
-                <view class="hero-insight-box">
-                  <text class="hero-insight-text">{{ heroInsightText }}</text>
-                  <view
-                    v-if="cacheDelta"
-                    class="delta-badge is-compact"
-                    :class="`is-${cacheDelta.tone}`"
-                  >
-                    <text class="delta-badge-text">命中率 {{ cacheDelta.text }}</text>
-                  </view>
+                <view class="cache-head">
+                  <text>输入缓存命中率</text>
+                  <text v-if="cacheDelta" class="change">{{ cacheDelta }}</text>
+                  <text class="rate">{{ dashboard.summary.prompt_tokens ? formatPercent(dashboard.summary.cache_hit_rate) : "—" }}</text>
+                </view>
+                <view class="meter">
+                  <view class="meter-fill" :style="{ width: dashboard.summary.cache_hit_rate * 100 + '%' }"></view>
+                </view>
+                <view class="legend">
+                  <text>命中 {{ formatCompactTokens(dashboard.summary.cached_tokens) }}</text>
+                  <text>未命中 {{ formatCompactTokens(dashboard.summary.uncached_prompt_tokens) }}</text>
+                  <text>输出 {{ formatCompactTokens(dashboard.summary.completion_tokens) }}</text>
                 </view>
               </view>
-
-              <view class="hero-ring-col">
-                <DashboardCacheRing
-                  :cache-hit-rate="dashboard.summary.cache_hit_rate"
-                  :cached-tokens="dashboard.summary.cached_tokens"
-                  :uncached-prompt-tokens="dashboard.summary.uncached_prompt_tokens"
-                  :completion-tokens="dashboard.summary.completion_tokens"
-                  :reasoning-tokens="dashboard.summary.reasoning_tokens"
-                />
+            </view>
+            <view class="stats">
+              <view class="stat">
+                <text>{{ partial ? "部分估算" : "预计费用" }}</text>
+                <text class="figure">{{ formatYuan(quote.cost) }}</text>
+              </view>
+              <view class="stat">
+                <text>缓存{{ (quote.saved ?? 0) < 0 ? "额外费用" : "节省" }}</text>
+                <text class="figure accent">{{ formatYuan(quote.saved === null ? null : Math.abs(quote.saved)) }}</text>
+              </view>
+              <view class="stat">
+                <text>调用次数</text>
+                <text class="figure">{{ formatExactTokens(dashboard.summary.total_calls) }}</text>
               </view>
             </view>
-          </view>
-
-          <!-- 2. 四宫格关键脉搏指标 -->
-          <view class="pulse-grid">
-            <view class="pulse-card app-card">
-              <text class="pulse-label">总调用</text>
-              <text class="pulse-value">{{ dashboard.summary.total_calls }}</text>
-              <text class="pulse-note">{{ callsCoverageNote }}</text>
-            </view>
-
-            <view class="pulse-card app-card">
-              <text class="pulse-label">平均响应</text>
-              <text class="pulse-value">{{ formatLatency(dashboard.summary.avg_latency_ms) }}</text>
-              <text class="pulse-note">单次模型往返均值</text>
-            </view>
-
-            <view class="pulse-card app-card">
-              <text class="pulse-label">活跃天数</text>
-              <text class="pulse-value">{{ dashboard.summary.active_days }} 天</text>
-              <text class="pulse-note">窗口内有调用记录</text>
-            </view>
-
-            <view class="pulse-card app-card">
-              <text class="pulse-label">单日峰值</text>
-              <text class="pulse-value">
-                {{
-                  dashboard.summary.peak_day
-                    ? formatCompactTokens(dashboard.summary.peak_day.total_tokens)
-                    : "—"
-                }}
-              </text>
-              <text class="pulse-note">
-                {{
-                  dashboard.summary.peak_day
-                    ? `${dashboard.summary.peak_day.date} · ${dashboard.summary.peak_day.calls} 次`
-                    : "暂无峰值记录"
-                }}
-              </text>
+            <view class="settings-line">
+              <text class="coverage">{{ costNote }}</text>
+              <button v-if="dashboard.by_model.length" class="price-link" :disabled="isLoading" @tap="editing = !editing">{{ editing ? "收起" : "设置单价" }} ›</button>
             </view>
           </view>
+          <DashboardPricing v-if="editing" :models="modelNames" :prices="prices" :storage-key="priceKey"
+            @save="savePrices" @close="editing = false" />
 
-          <!-- 3. 每日消耗趋势画卷 -->
-          <DashboardTrendChart :points="dashboard.daily_trend" />
+          <DashboardTrendChart :points="dashboard.daily_trend" :summary="dashboard.summary" />
 
-          <!-- 4. 按任务与按模型分布画廊 -->
+          <!-- 4. 按任务与模型用量画廊 -->
           <view class="breakdown-grid">
             <DashboardBreakdownCard
-              eyebrow="BY TASK"
-              title="按任务分布"
+              title="功能用量"
               empty-text="当前范围暂无任务分类记录"
               :items="taskRows"
               :selected-key="selectedTask"
@@ -241,8 +197,7 @@
             />
 
             <DashboardBreakdownCard
-              eyebrow="BY MODEL"
-              title="按模型分布"
+              title="模型用量"
               empty-text="当前范围暂无模型统计记录"
               :items="modelRows"
               :selected-key="selectedModel"
@@ -264,7 +219,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
-import { USE_MOCK } from "@/api/config";
+import { USE_MOCK, getBaseUrl } from "@/api/config";
 import { getTokenUsageDashboard } from "@/api/dashboard";
 import type {
   TokenUsageDashboardResponse,
@@ -275,7 +230,11 @@ import {
   formatCompactTokens,
   formatDeltaBadge,
   formatExactTokens,
-  formatLatency,
+  estimateUsage,
+  formatYuan,
+  formatPercent,
+  validPrice,
+  type ModelPrice,
   getTaskMeta,
 } from "@/utils/dashboardLedger";
 import { onServerChange } from "@/utils/connectionEvents";
@@ -285,7 +244,7 @@ import AppStatusState from "@/components/common/AppStatusState.vue";
 import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPrimaryButton from "@/components/common/AppPrimaryButton.vue";
 import TabBar from "@/components/common/TabBar.vue";
-import DashboardCacheRing from "@/components/dashboard/DashboardCacheRing.vue";
+import DashboardPricing from "@/components/dashboard/DashboardPricing.vue";
 import DashboardTrendChart from "@/components/dashboard/DashboardTrendChart.vue";
 import DashboardBreakdownCard, {
   type BreakdownCardRow,
@@ -300,11 +259,11 @@ const RANGE_OPTIONS: Array<{ label: string; value: TokenUsageDaysOption }> = [
 ];
 
 const MODEL_COLORS = [
-  { color: "#4F8E7C", softBg: "rgba(79, 142, 124, 0.14)" },
-  { color: "#6B96BA", softBg: "rgba(107, 150, 186, 0.15)" },
-  { color: "#C49558", softBg: "rgba(196, 149, 88, 0.15)" },
-  { color: "#9C7AA3", softBg: "rgba(156, 122, 163, 0.15)" },
-  { color: "#B97D67", softBg: "rgba(185, 125, 103, 0.15)" },
+  "#4F8E7C",
+  "#6B96BA",
+  "#C49558",
+  "#9C7AA3",
+  "#B97D67",
 ];
 
 const chatSettingsStore = useChatSettingsStore();
@@ -317,10 +276,43 @@ const dashboard = ref<TokenUsageDashboardResponse | null>(null);
 const isLoading = ref(false);
 const errorMessage = ref("");
 
+const editing = ref(false);
+const prices = ref<ModelPrice[]>([]);
+const priceKey = ref("");
+function readPrices() {
+  priceKey.value = "ledger-rates-v1:" + (isMockMode ? "demo" : getBaseUrl().replace(/\/+$/, ""));
+  try {
+    const saved = uni.getStorageSync(priceKey.value);
+    prices.value = Array.isArray(saved) ? saved.filter(validPrice) : [];
+  } catch {
+    prices.value = [];
+  }
+}
+function savePrices(value: ModelPrice[]) {
+  prices.value = value;
+  editing.value = false;
+}
+const modelNames = computed(() => dashboard.value?.by_model.map((row) => row.model) ?? []);
+const quote = computed(() => estimateUsage(dashboard.value?.by_model ?? [], prices.value));
+const partial = computed(() => quote.value.cost !== null && (
+  quote.value.missing > 0 || quote.value.incomplete ||
+  dashboard.value?.summary.reported_calls !== dashboard.value?.summary.total_calls
+));
+const costNote = computed(() => {
+  const summary = dashboard.value?.summary;
+  if (!summary?.total_calls) return "当前筛选暂无调用";
+  const notes: string[] = [];
+  if (summary.reported_calls < summary.total_calls) notes.push(summary.reported_calls + "/" + summary.total_calls + " 次上报用量");
+  if (quote.value.missing) notes.push(quote.value.missing + " 个模型未设单价");
+  if (quote.value.incomplete) notes.push("用量明细不完整");
+  return notes.join(" · ") || "按本机单价估算，节省额以未命中价为基准";
+});
+
 let activeRequestSeq = 0;
 let stopServerListener: (() => void) | null = null;
 
 async function loadDashboard() {
+  editing.value = false;
   const seq = ++activeRequestSeq;
   isLoading.value = true;
   errorMessage.value = "";
@@ -334,6 +326,12 @@ async function loadDashboard() {
     dashboard.value = result;
   } catch (err) {
     if (seq !== activeRequestSeq) return;
+    // 刷新失败时保留上次结果，筛选条件同步回到该份数据的范围。
+    if (dashboard.value) {
+      selectedDays.value = dashboard.value.range.days as TokenUsageDaysOption;
+      selectedTask.value = dashboard.value.range.task_type as TokenUsageTaskType | null;
+      selectedModel.value = dashboard.value.range.model;
+    }
     errorMessage.value =
       err instanceof Error ? err.message : "请检查服务器连接与访问密钥后重试";
   } finally {
@@ -382,48 +380,17 @@ const periodLabel = computed(() => {
 });
 
 const tokenDelta = computed(() => {
-  if (!dashboard.value || !dashboard.value.previous_summary) return null;
-  return formatDeltaBadge(
-    dashboard.value.summary.total_tokens,
-    dashboard.value.previous_summary.total_tokens,
-    "ratio",
-  );
+  const data = dashboard.value;
+  if (!data?.previous_summary || !data.summary.reported_calls || !data.previous_summary.total_tokens) return "";
+  const delta = formatDeltaBadge(data.summary.total_tokens, data.previous_summary.total_tokens, "ratio");
+  return delta?.tone === "flat" ? "较上期持平" : "较上期 " + delta?.text;
 });
 
 const cacheDelta = computed(() => {
-  if (!dashboard.value || !dashboard.value.previous_summary) return null;
-  if (
-    dashboard.value.summary.total_calls === 0 &&
-    dashboard.value.previous_summary.total_calls === 0
-  ) {
-    return null;
-  }
-  return formatDeltaBadge(
-    dashboard.value.summary.cache_hit_rate,
-    dashboard.value.previous_summary.cache_hit_rate,
-    "percent_points",
-  );
-});
-
-const heroInsightText = computed(() => {
-  if (!dashboard.value) return "";
-  const { cached_tokens, total_calls, reported_calls } = dashboard.value.summary;
-  if (cached_tokens > 0) {
-    return `Prompt Caching 已为你省去 ${formatCompactTokens(cached_tokens)} 提示词重复计算`;
-  }
-  if (total_calls > 0 && reported_calls === 0) {
-    return "当前接口未返回 Token 明细，已为你记录每次调用与响应耗时";
-  }
-  return "完整记录对话、记忆提纯与后台推理的每一笔算力开销";
-});
-
-const callsCoverageNote = computed(() => {
-  if (!dashboard.value) return "";
-  const { total_calls, reported_calls } = dashboard.value.summary;
-  if (reported_calls < total_calls) {
-    return `其中 ${reported_calls}/${total_calls} 次上报用量`;
-  }
-  return "含流式与后台任务";
+  const data = dashboard.value;
+  if (!data?.previous_summary?.total_tokens || !data.summary.prompt_tokens) return "";
+  const diff = (data.summary.cache_hit_rate - data.previous_summary.cache_hit_rate) * 100;
+  return Math.abs(diff) < 0.05 ? "较上期持平" : (diff > 0 ? "↑ " : "↓ ") + Math.abs(diff).toFixed(1) + " 个百分点";
 });
 
 const taskRows = computed<BreakdownCardRow[]>(() => {
@@ -438,7 +405,6 @@ const taskRows = computed<BreakdownCardRow[]>(() => {
       cacheHitRate: item.cache_hit_rate,
       share: item.share,
       accentColor: meta.color,
-      softColor: meta.softBg,
     };
   });
 });
@@ -455,14 +421,15 @@ const modelRows = computed<BreakdownCardRow[]>(() => {
       cacheHitRate: item.cache_hit_rate,
       share: item.share,
       latencyMs: item.avg_latency_ms,
-      accentColor: palette.color,
-      softColor: palette.softBg,
+      cost: quote.value.costs.get(item.model),
+      accentColor: palette,
     };
   });
 });
 
 onMounted(() => {
   stopServerListener = onServerChange(() => {
+    readPrices();
     dashboard.value = null;
     selectedTask.value = null;
     selectedModel.value = null;
@@ -478,6 +445,7 @@ onUnmounted(() => {
 });
 
 onShow(() => {
+  readPrices();
   void loadDashboard();
 });
 </script>

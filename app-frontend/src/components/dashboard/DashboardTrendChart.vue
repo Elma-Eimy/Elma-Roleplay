@@ -1,515 +1,187 @@
 <template>
-  <view class="trend-card app-card">
-    <view class="card-header">
-      <view class="header-titles">
-        <text class="section-eyebrow">DAILY RHYTHM</text>
-        <text class="section-title">每日消耗画卷</text>
-      </view>
-
-      <view class="mode-switch">
-        <view
-          class="mode-pill"
-          :class="{ 'is-active': chartMode === 'tokens' }"
-          role="button"
-          tabindex="0"
-          @tap="chartMode = 'tokens'"
-          @keydown.enter.prevent="chartMode = 'tokens'"
-          @keydown.space.prevent="chartMode = 'tokens'"
-        >
-          <text class="mode-pill-text">消耗构成</text>
-        </view>
-        <view
-          class="mode-pill"
-          :class="{ 'is-active': chartMode === 'cache_rate' }"
-          role="button"
-          tabindex="0"
-          @tap="chartMode = 'cache_rate'"
-          @keydown.enter.prevent="chartMode = 'cache_rate'"
-          @keydown.space.prevent="chartMode = 'cache_rate'"
-        >
-          <text class="mode-pill-text">命中率</text>
-        </view>
+  <view class="trend app-card">
+    <view class="topline">
+      <text class="title">每日趋势</text>
+      <view class="switch">
+        <button v-for="mode in modes" :key="mode.id" :class="{ picked: mode.id === chartMode }"
+          :aria-pressed="mode.id === chartMode" @tap="chartMode = mode.id">{{ mode.name }}</button>
       </view>
     </view>
 
-    <!-- 选中日详览书签条 -->
-    <view v-if="selectedPoint" class="bookmark-bar">
-      <view class="bookmark-left">
-        <text class="bookmark-date">{{ selectedPoint.date }}</text>
-        <text class="bookmark-calls">{{ selectedPoint.calls }} 次调用</text>
-      </view>
-
-      <view v-if="chartMode === 'tokens'" class="bookmark-stats">
-        <text class="bookmark-main">{{ formatExactTokens(selectedPoint.total_tokens) }} tok</text>
-        <text class="bookmark-sub">
-          缓存 {{ formatCompactTokens(selectedPoint.cached_tokens) }} · 新增 {{ formatCompactTokens(selectedPoint.uncached_prompt_tokens) }} · 输出 {{ formatCompactTokens(selectedPoint.completion_tokens) }}
-        </text>
-      </view>
-
-      <view v-else class="bookmark-stats">
-        <text class="bookmark-main">命中 {{ formatPercent(selectedPoint.cache_hit_rate, 1) }}</text>
-        <text class="bookmark-sub">
-          {{ formatCompactTokens(selectedPoint.cached_tokens) }} / {{ formatCompactTokens(selectedPoint.prompt_tokens) }} 输入
-        </text>
-      </view>
+    <view v-if="points.length > pageSize" class="paging">
+      <button :disabled="start === 0" aria-label="更早的日期" @tap="move(-1)">‹</button>
+      <text>{{ windowPoints[0].date }} — {{ windowPoints[windowPoints.length - 1].date }}</text>
+      <button :disabled="end === points.length" aria-label="更近的日期" @tap="move(1)">›</button>
     </view>
 
-    <view v-if="geometry.items.length === 0" class="trend-empty">
-      <text class="trend-empty-text">当前区间暂无每日趋势数据</text>
+    <view v-if="selected" class="day">
+      <view class="topline">
+        <text>{{ selected.date }} · {{ selected.calls }} 次</text>
+        <text class="day-value">{{ dayValue }}</text>
+      </view>
+      <view class="detail">
+        <text><text class="green">●</text> 命中 {{ formatCompactTokens(selected.cached_tokens) }}</text>
+        <text><text class="blue">●</text> 未命中 {{ formatCompactTokens(selected.uncached_prompt_tokens) }}</text>
+        <text><text class="gold">●</text> 输出 {{ formatCompactTokens(selected.completion_tokens) }}</text>
+      </view>
     </view>
-
-    <view v-else class="chart-stage">
-      <view class="chart-guide-line is-top"></view>
-      <view class="chart-guide-line is-mid"></view>
-      <text v-if="chartMode === 'tokens' && geometry.maxTotalTokens > 0" class="guide-cap">
-        峰值 {{ formatCompactTokens(geometry.maxTotalTokens) }}
-      </text>
-      <text v-else-if="chartMode === 'cache_rate'" class="guide-cap">100%</text>
-
-      <scroll-view scroll-x class="bars-scroll" :show-scrollbar="false">
-        <view class="bars-track" :class="{ 'is-dense': isDenseSeries }">
-          <view
-            v-for="(item, index) in geometry.items"
-            :key="item.date"
-            class="bar-col"
-            :class="{
-              'is-selected': index === activeIndex,
-              'is-empty': !item.hasActivity,
-            }"
-            role="button"
-            :aria-label="`${item.date} 详情`"
-            tabindex="0"
-            @tap="activeIndex = index"
-            @keydown.enter.prevent="activeIndex = index"
-            @keydown.space.prevent="activeIndex = index"
-          >
-            <view class="bar-plot-area">
-              <view
-                v-if="chartMode === 'tokens' && item.totalHeightPct > 0"
-                class="bar-stack"
-                :style="{ height: `${item.totalHeightPct}%` }"
-              >
-                <view
-                  v-if="item.completionPct <= 0 && item.uncachedPct <= 0 && item.cachedPct <= 0"
-                  class="stack-seg is-uncached"
-                  :style="{ height: '100%' }"
-                ></view>
-                <view
-                  v-if="item.completionPct > 0"
-                  class="stack-seg is-completion"
-                  :style="{ height: `${item.completionPct}%` }"
-                ></view>
-                <view
-                  v-if="item.uncachedPct > 0"
-                  class="stack-seg is-uncached"
-                  :style="{ height: `${item.uncachedPct}%` }"
-                ></view>
-                <view
-                  v-if="item.cachedPct > 0"
-                  class="stack-seg is-cached"
-                  :style="{ height: `${item.cachedPct}%` }"
-                ></view>
-              </view>
-
-              <view
-                v-else-if="chartMode === 'cache_rate' && item.rateHeightPct > 0"
-                class="bar-rate"
-                :style="{ height: `${item.rateHeightPct}%` }"
-              ></view>
-
-              <view v-else class="bar-idle-dot"></view>
+    <view v-if="selected" class="plot-wrap">
+      <text class="cap">{{ chartMode === "tokens" ? formatCompactTokens(geometry.maxTotalTokens) : "100%" }}</text>
+      <view class="plot" :style="{ height: plotHeight + 'px' }">
+        <view v-for="(item, i) in geometry.items" :key="item.date" class="column"
+          :class="{ focused: active === i }" role="button" :aria-label="item.date + ' 详情'"
+          :aria-pressed="active === i" tabindex="0" @tap="active = i"
+          @keydown.enter.prevent="active = i" @keydown.space.prevent="active = i">
+          <template v-if="chartMode === 'tokens'">
+            <view v-if="item.totalHeightPct" class="bar" :style="{ height: item.totalHeightPct + '%' }">
+              <view class="out" :style="{ height: item.completionPct + '%' }"></view>
+              <view class="miss" :style="{ height: item.uncachedPct + '%' }"></view>
+              <view class="hit" :style="{ height: item.cachedPct + '%' }"></view>
             </view>
-
-            <text class="bar-axis-label">
-              {{ item.showAxisLabel || index === activeIndex ? item.label : "" }}
-            </text>
+          </template>
+          <view v-else-if="windowPoints[i].prompt_tokens" class="anchor" :style="{ bottom: item.rateHeightPct + '%' }">
+            <view v-if="lines[i]" class="segment" :style="lines[i]"></view>
+            <view class="node"></view>
           </view>
         </view>
-      </scroll-view>
+      </view>
+      <view class="axis">
+        <text v-for="tick in ticks" :key="tick">{{ geometry.items[tick].label }}</text>
+      </view>
     </view>
-
-    <view class="chart-legend">
-      <template v-if="chartMode === 'tokens'">
-        <view class="legend-chip">
-          <view class="chip-dot is-cached"></view>
-          <text class="chip-text">命中缓存</text>
-        </view>
-        <view class="legend-chip">
-          <view class="chip-dot is-uncached"></view>
-          <text class="chip-text">新增输入</text>
-        </view>
-        <view class="legend-chip">
-          <view class="chip-dot is-completion"></view>
-          <text class="chip-text">回复输出</text>
-        </view>
-      </template>
-      <template v-else>
-        <view class="legend-chip">
-          <view class="chip-dot is-cached"></view>
-          <text class="chip-text">每日 Prompt Caching 命中率（点击柱条可查看明细）</text>
-        </view>
-      </template>
+    <text v-else>暂无每日用量</text>
+    <view class="foot">
+      <text>活跃 {{ summary.active_days }} 天</text>
+      <text>平均耗时 {{ formatLatency(summary.avg_latency_ms) }}</text>
+      <text v-if="summary.peak_day">峰值 {{ formatShortDateLabel(summary.peak_day.date) }} · {{ formatCompactTokens(summary.peak_day.total_tokens) }}</text>
     </view>
+    <text v-if="summary.reasoning_tokens" class="note">本期输出含 {{ formatExactTokens(summary.reasoning_tokens) }} 个推理 Token</text>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import type { TokenUsageDailyPoint } from "@/types/dashboard";
+import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import type { TokenUsageDailyPoint, TokenUsageSummary } from "@/types/dashboard";
 import {
-  computeDailyBarGeometry,
-  formatCompactTokens,
-  formatExactTokens,
-  formatPercent,
+  computeDailyBarGeometry, formatCompactTokens, formatExactTokens,
+  formatLatency, formatPercent, formatShortDateLabel,
 } from "@/utils/dashboardLedger";
 
-const props = defineProps<{
-  points: TokenUsageDailyPoint[];
-}>();
-
+const props = defineProps<{ points: TokenUsageDailyPoint[]; summary: TokenUsageSummary }>();
+const modes = [{ id: "tokens", name: "用量" }, { id: "cache_rate", name: "命中率" }] as const;
 const chartMode = ref<"tokens" | "cache_rate">("tokens");
-const activeIndex = ref(-1);
+const pageSize = 30;
+const end = ref(props.points.length);
+const start = computed(() => Math.max(0, end.value - pageSize));
+const windowPoints = computed(() => props.points.slice(start.value, end.value));
+const geometry = computed(() => computeDailyBarGeometry(windowPoints.value, chartMode.value));
+const active = ref(geometry.value.defaultActiveIndex);
+const selected = computed(() => windowPoints.value[active.value]);
+const dayValue = computed(() => {
+  const point = selected.value;
+  if (!point?.calls) return "无调用";
+  if (chartMode.value === "cache_rate") return point.prompt_tokens ? formatPercent(point.cache_hit_rate) : "无输入数据";
+  return point.total_tokens ? formatExactTokens(point.total_tokens) + " Tokens" : "无用量明细";
+});
+function move(direction: number) {
+  end.value = Math.max(1, Math.min(props.points.length, end.value + pageSize * direction));
+}
+watch(() => props.points, (points) => { end.value = points.length; });
+watch(windowPoints, () => { active.value = geometry.value.defaultActiveIndex; });
+const ticks = computed(() => {
+  const count = windowPoints.value.length;
+  const size = Math.min(5, count);
+  return Array.from({ length: size }, (_, i) => Math.round(i * (count - 1) / Math.max(size - 1, 1)));
+});
 
-const geometry = computed(() =>
-  computeDailyBarGeometry(props.points, chartMode.value),
-);
-
-const isDenseSeries = computed(() => props.points.length > 35);
-
-watch(
-  () => props.points,
-  () => {
-    activeIndex.value = geometry.value.defaultActiveIndex;
-  },
-  { immediate: true },
-);
-
-const selectedPoint = computed(() => {
-  if (activeIndex.value < 0 || activeIndex.value >= props.points.length) {
-    return null;
-  }
-  return props.points[activeIndex.value];
+const plotHeight = 116;
+const width = ref(0);
+const instance = getCurrentInstance();
+function measure() {
+  nextTick(() => {
+    if (!instance?.proxy) return;
+    uni.createSelectorQuery().in(instance.proxy).select(".plot").boundingClientRect((rect) => {
+      if (rect && !Array.isArray(rect)) width.value = rect.width || 0;
+    }).exec();
+  });
+}
+onMounted(() => {
+  measure();
+  uni.onWindowResize?.(measure);
+});
+onUnmounted(() => uni.offWindowResize?.(measure));
+watch([windowPoints, chartMode], measure);
+const lines = computed(() => {
+  const items = windowPoints.value;
+  const dx = width.value / items.length;
+  return items.map((p, i) => {
+    const next = items[i + 1];
+    if (!width.value || !p.prompt_tokens || !next?.prompt_tokens) return null;
+    const dy = (p.cache_hit_rate - next.cache_hit_rate) * plotHeight;
+    return { width: Math.hypot(dx, dy) + "px", transform: "rotate(" + Math.atan2(dy, dx) + "rad)" };
+  });
 });
 </script>
 
 <style scoped>
-.trend-card {
-  padding: 28rpx 28rpx 24rpx;
-  display: flex;
-  flex-direction: column;
-  gap: 20rpx;
-  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.84));
-  backdrop-filter: blur(18px);
+.trend {
+  padding: 18px;
+  color: var(--app-color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  --hit: var(--app-color-primary-strong);
+  --miss: #86a9c5;
+  --out: #dca656;
 }
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-}
-
-.header-titles {
-  display: flex;
-  flex-direction: column;
-  gap: 2rpx;
-}
-
-.section-eyebrow {
-  font-size: 18rpx;
-  font-weight: 700;
-  letter-spacing: 2rpx;
-  color: var(--app-color-primary-strong, #427a6a);
-}
-
-.section-title {
-  font-size: 31rpx;
-  font-weight: 700;
-  color: var(--app-color-text-primary, #26332e);
-}
-
-.mode-switch {
-  display: flex;
-  align-items: center;
-  padding: 5rpx;
-  border-radius: var(--app-radius-pill, 999rpx);
-  background-color: var(--app-color-surface-muted, #f1f5f3);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-}
-
-.mode-pill {
-  padding: 8rpx 20rpx;
-  border-radius: var(--app-radius-pill, 999rpx);
-  cursor: pointer;
-  transition: background-color var(--app-motion-fast, 160ms) ease;
-}
-
-.mode-pill.is-active {
-  background-color: var(--app-color-surface, #ffffff);
-  box-shadow: 0 4rpx 12rpx rgba(45, 72, 62, 0.08);
-}
-
-.mode-pill-text {
-  font-size: 22rpx;
-  font-weight: 600;
-  color: var(--app-color-text-secondary, #64716b);
-}
-
-.mode-pill.is-active .mode-pill-text {
-  color: var(--app-color-primary-strong, #427a6a);
-}
-
-.bookmark-bar {
+.topline, .detail, .axis, .paging, .foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12rpx;
-  padding: 16rpx 20rpx;
-  border-radius: var(--app-radius-sm, 16rpx);
-  background-color: var(--app-color-surface-muted, #f1f5f3);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  gap: 6px;
 }
-
-.bookmark-left {
+.title { font: 700 18px var(--app-font-serif, serif); color: var(--app-color-text-primary); }
+.switch { display: flex; padding: 3px; border-radius: 20px; background: var(--app-color-surface-muted); }
+.trend button {
+  padding: 0 13px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 30px;
+  background: transparent;
+  color: var(--app-color-text-secondary);
+  border-radius: 18px;
+}
+.trend button::after { border: none; }
+.trend .picked { color: var(--app-color-primary-strong); background: var(--app-color-surface); box-shadow: 0 1px 5px #12281e17; font-weight: 700; }
+.paging { margin-top: 10px; }
+.paging button { font-size: 24px; }
+.paging button[disabled] { opacity: .35; }
+.day { background: var(--app-color-surface-muted); padding: 12px; border-radius: 12px; margin-top: 14px; }
+.day-value { font-weight: 700; color: var(--app-color-text-primary); }
+.detail, .foot, .note { font-size: 12px; line-height: 1.6; }
+.detail { margin-top: 6px; justify-content: flex-start; column-gap: 12px; }
+.green { color: var(--hit); }
+.blue { color: var(--miss); }
+.gold { color: var(--out); }
+.plot-wrap { margin: 14px 0; }
+.cap, .axis { font-size: 11px; color: var(--app-color-text-muted); }
+.plot {
   display: flex;
-  align-items: baseline;
-  gap: 12rpx;
+  margin: 7px 0;
+  border-top: 1px dashed var(--app-color-border);
+  border-bottom: 1px solid var(--app-color-border);
+  background: linear-gradient(var(--app-color-border),var(--app-color-border)) center / 100% 1px no-repeat;
 }
-
-.bookmark-date {
-  font-family: var(--app-font-serif, Georgia, serif);
-  font-size: 25rpx;
-  font-weight: 700;
-  color: var(--app-color-text-primary, #26332e);
-  font-variant-numeric: tabular-nums;
-}
-
-.bookmark-calls {
-  font-size: 21rpx;
-  color: var(--app-color-text-muted, #68766f);
-}
-
-.bookmark-stats {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2rpx;
-}
-
-.bookmark-main {
-  font-size: 24rpx;
-  font-weight: 700;
-  color: var(--app-color-primary-strong, #427a6a);
-  font-variant-numeric: tabular-nums;
-}
-
-.bookmark-sub {
-  font-size: 20rpx;
-  color: var(--app-color-text-secondary, #64716b);
-  font-variant-numeric: tabular-nums;
-}
-
-.chart-stage {
-  position: relative;
-  padding-top: 26rpx;
-}
-
-.chart-guide-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  border-top: 1px dashed var(--app-color-border, rgba(38, 51, 46, 0.08));
-  pointer-events: none;
-}
-
-.chart-guide-line.is-top {
-  top: 26rpx;
-}
-
-.chart-guide-line.is-mid {
-  top: 130rpx;
-}
-
-.guide-cap {
-  position: absolute;
-  top: 0;
-  right: 0;
-  font-size: 19rpx;
-  color: var(--app-color-text-muted, #68766f);
-  font-variant-numeric: tabular-nums;
-}
-
-.bars-scroll {
-  width: 100%;
-  white-space: nowrap;
-}
-
-.bars-track {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8rpx;
-  min-width: 100%;
-  height: 248rpx;
-  padding-top: 10rpx;
-  box-sizing: border-box;
-}
-
-.bars-track.is-dense {
-  display: inline-flex;
-  width: max-content;
-  justify-content: flex-start;
-  gap: 10rpx;
-}
-
-.bar-col {
-  flex: 1;
-  min-width: 18rpx;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10rpx;
-  cursor: pointer;
-}
-
-.bars-track.is-dense .bar-col {
-  flex: 0 0 22rpx;
-}
-
-.bar-plot-area {
-  width: 100%;
-  max-width: 28rpx;
-  height: 196rpx;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  padding: 2rpx;
-  border-radius: 10rpx;
-  transition: background-color var(--app-motion-fast, 160ms) ease;
-}
-
-.bar-col.is-selected .bar-plot-area {
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-}
-
-.bar-stack {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  border-radius: 8rpx;
-  overflow: hidden;
-  transition: transform var(--app-motion-fast, 160ms) ease, opacity var(--app-motion-fast, 160ms) ease;
-}
-
-.bar-col.is-selected .bar-stack,
-.bar-col.is-selected .bar-rate {
-  transform: scaleX(1.08);
-  box-shadow: 0 6rpx 16rpx rgba(66, 122, 106, 0.22);
-}
-
-.stack-seg {
-  width: 100%;
-}
-
-.stack-seg.is-cached {
-  background-color: var(--app-color-primary-strong, #427a6a);
-}
-
-.stack-seg.is-uncached {
-  background-color: var(--app-color-secondary, #8bb8dc);
-}
-
-.stack-seg.is-completion {
-  background-color: var(--app-color-warning, #d69c4a);
-}
-
-.bar-rate {
-  width: 100%;
-  border-radius: 8rpx 8rpx 4rpx 4rpx;
-  background: linear-gradient(
-    180deg,
-    var(--app-color-primary, #70ae9b) 0%,
-    var(--app-color-primary-strong, #427a6a) 100%
-  );
-  transition: transform var(--app-motion-fast, 160ms) ease;
-}
-
-.bar-idle-dot {
-  width: 8rpx;
-  height: 6rpx;
-  border-radius: 4rpx;
-  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-}
-
-.bar-axis-label {
-  height: 24rpx;
-  line-height: 24rpx;
-  font-size: 18rpx;
-  color: var(--app-color-text-muted, #68766f);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.bar-col.is-selected .bar-axis-label {
-  color: var(--app-color-primary-strong, #427a6a);
-  font-weight: 700;
-}
-
-.chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20rpx;
-  padding-top: 6rpx;
-}
-
-.legend-chip {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-}
-
-.chip-dot {
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: 4rpx;
-}
-
-.chip-dot.is-cached {
-  background-color: var(--app-color-primary-strong, #427a6a);
-}
-
-.chip-dot.is-uncached {
-  background-color: var(--app-color-secondary, #8bb8dc);
-}
-
-.chip-dot.is-completion {
-  background-color: var(--app-color-warning, #d69c4a);
-}
-
-.chip-text {
-  font-size: 20rpx;
-  color: var(--app-color-text-muted, #68766f);
-}
-
-.trend-empty {
-  padding: 56rpx 0;
-  text-align: center;
-}
-
-.trend-empty-text {
-  font-size: 24rpx;
-  color: var(--app-color-text-muted, #68766f);
-}
-
-@media (max-width: 480px) {
-  .bookmark-stats {
-    align-items: flex-start;
-  }
-}
+.column { flex: 1; position: relative; display: flex; justify-content: center; align-items: flex-end; cursor: pointer; min-width: 0; }
+.focused { background-color: var(--app-color-primary-soft); border-radius: 4px; }
+.bar { width: 68%; max-width: 36px; border-radius: 4px 4px 0 0; overflow: hidden; background: var(--app-color-border-strong); }
+.hit, .node, .segment { background: var(--hit); }
+.miss { background: var(--miss); }
+.out { background: var(--out); }
+.anchor { position: absolute; left: 50%; width: 0; height: 0; pointer-events: none; }
+.segment { position: absolute; height: 2px; top: -1px; transform-origin: left center; }
+.node { position: absolute; width: 5px; height: 5px; border-radius: 50%; transform: translate(-50%,-50%); }
+.focused .node { width: 9px; height: 9px; box-shadow: 0 0 0 2px var(--app-color-surface); z-index: 2; }
+.foot { border-top: 1px solid var(--app-color-border); padding-top: 12px; }
+.note { display: block; margin-top: 6px; }
 </style>

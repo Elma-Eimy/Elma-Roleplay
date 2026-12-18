@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240" preserveAspectRatio="xMaxYMid slice" fill="none">
+  <defs>
+    <radialGradient id="halo"><stop stop-color="#ffdc96" stop-opacity=".32"/><stop offset="1" stop-color="#ffdc96" stop-opacity="0"/></radialGradient>
+    <linearGradient id="mist"><stop stop-color="#ffedb8" stop-opacity="0"/><stop offset="1" stop-color="#ffedb8" stop-opacity=".6"/></linearGradient>
+    <path id="star" d="M0-5Q0 0 4 0Q0 0 0 5Q0 0-4 0Q0 0 0-5" fill="#ffeac0"/>
+  </defs>
+  <circle cx="281" cy="65" r="92" fill="url(#halo)"/>
+  <circle cx="281" cy="65" r="42" stroke="#ffe6a6" stroke-opacity=".27" stroke-dasharray="1 4"/>
+  <circle cx="281" cy="65" r="32" stroke="#ffedc6" stroke-opacity=".3" stroke-width=".7"/>
+  <path fill="#ffedbf" d="M292 44A24 24 0 1 0 304 72A20 20 0 0 1 292 44"/>
+  <use href="#star" x="216" y="56"/><use href="#star" x="328" y="34"/><use href="#star" x="305" y="54"/>
+  <g fill="#ffedbd" opacity=".7">
+    <circle cx="190" cy="36" r="1.1"/><circle cx="239" cy="81" r="1.5"/><circle cx="342" cy="70" r="1.2"/>
+    <circle cx="246" cy="24" r="1"/><circle cx="316" cy="86" r="1"/><circle cx="165" cy="67" r="1"/>
+  </g>
+  <g stroke="url(#mist)" stroke-width=".85">
+    <path d="M85 138Q139 105 181 109T262 106T360 80"/>
+    <path d="M74 148Q132 107 189 114T272 109T360 84"/>
+    <path d="M65 157Q139 108 190 119T285 110T360 88"/>
+    <path d="M52 165Q122 114 193 125T300 109T360 92"/>
+    <path d="M33 171Q114 116 190 130T311 109T360 96"/>
+    <path d="M22 179Q110 119 190 136T320 111T360 100"/>
+    <path d="M14 185Q109 123 190 142T328 113T360 104"/>
+    <path d="M0 188Q100 128 190 148T335 114T360 108"/>
+    <path d="M61 137Q164 82 221 131T360 155M79 138Q164 88 221 137T360 161M85 139Q164 94 221 143T360 167" opacity=".55"/>
+  </g>
+</svg>

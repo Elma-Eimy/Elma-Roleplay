@@ -2,8 +2,7 @@
   <view class="recent-card app-card">
     <view class="card-header">
       <view class="header-titles">
-        <text class="section-eyebrow">RECENT LEDGER</text>
-        <text class="section-title">近期调用流水</text>
+        <text class="section-title">最近调用</text>
       </view>
       <text class="header-count">最新 {{ calls.length }} 笔</text>
     </view>
@@ -90,7 +89,8 @@ defineProps<{
 
 <style scoped>
 .recent-card {
-  padding: 28rpx;
+  min-width: 0;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 18rpx;
@@ -111,21 +111,13 @@ defineProps<{
   gap: 2rpx;
 }
 
-.section-eyebrow {
-  font-size: 18rpx;
-  font-weight: 700;
-  letter-spacing: 2rpx;
-  color: var(--app-color-primary-strong, #427a6a);
-}
-
 .section-title {
-  font-size: 31rpx;
-  font-weight: 700;
+  font: 700 18px var(--app-font-serif, serif);
   color: var(--app-color-text-primary, #26332e);
 }
 
 .header-count {
-  font-size: 21rpx;
+  font-size: 12px;
   color: var(--app-color-text-muted, #68766f);
 }
 
@@ -178,12 +170,12 @@ defineProps<{
 }
 
 .call-task-name {
-  font-size: 21rpx;
+  font-size: 12px;
   font-weight: 650;
 }
 
 .call-model {
-  font-size: 24rpx;
+  font-size: 13px;
   font-weight: 600;
   color: var(--app-color-text-primary, #26332e);
   overflow: hidden;
@@ -192,7 +184,7 @@ defineProps<{
 }
 
 .call-time {
-  font-size: 21rpx;
+  font-size: 12px;
   color: var(--app-color-text-muted, #68766f);
   flex-shrink: 0;
 }
@@ -213,7 +205,7 @@ defineProps<{
 }
 
 .call-story {
-  font-size: 22rpx;
+  font-size: 13px;
   color: var(--app-color-text-secondary, #64716b);
 }
 
@@ -240,7 +232,7 @@ defineProps<{
   padding: 4rpx 12rpx;
   border-radius: 10rpx;
   background-color: var(--app-color-surface-muted, #f1f5f3);
-  font-size: 21rpx;
+  font-size: 12px;
   color: var(--app-color-text-primary, #26332e);
   font-variant-numeric: tabular-nums;
 }
@@ -255,7 +247,7 @@ defineProps<{
 }
 
 .latency-text {
-  font-size: 21rpx;
+  font-size: 12px;
   color: var(--app-color-text-muted, #68766f);
   font-variant-numeric: tabular-nums;
 }
@@ -266,7 +258,7 @@ defineProps<{
 }
 
 .empty-text {
-  font-size: 24rpx;
+  font-size: 13px;
   color: var(--app-color-text-muted, #68766f);
 }
 </style>
