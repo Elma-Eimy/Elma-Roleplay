@@ -41,6 +41,8 @@
     <template v-if="editing">
       <text class="state-label">场景</text>
       <textarea v-model="scene" :maxlength="300" auto-height placeholder="未描述，留空可清除" :disabled="busy" />
+      <text class="state-label">剧情时间</text>
+      <input v-model="storyTime" :maxlength="50" placeholder="如次日傍晚，可留空" :disabled="busy" />
       <view v-for="(actor, index) in actors" :key="actor.name" class="actor-state">
         <view class="state-heading">
           <text class="actor-name">{{ actor.name }}</text>
@@ -49,6 +51,14 @@
         <text class="state-label">姿势</text><textarea v-model="actor.posture" :maxlength="200" auto-height placeholder="未描述" :disabled="busy" />
         <text class="state-label">衣着</text><textarea v-model="actor.clothing" :maxlength="200" auto-height placeholder="未描述" :disabled="busy" />
         <text class="state-label">位置</text><textarea v-model="actor.location" :maxlength="200" auto-height placeholder="未描述" :disabled="busy" />
+        <template v-for="field in extraFields" :key="field.key">
+          <text class="state-label">{{ field.label }}</text>
+          <textarea v-model="actor[field.key]" :maxlength="200" auto-height placeholder="未描述" :disabled="busy" />
+        </template>
+        <text class="state-label">短期意图（仅在编辑或主动查看时显示）</text>
+        <textarea v-model="actor.intent" :maxlength="200" auto-height placeholder="尚未确定" :disabled="busy" />
+        <text class="state-label">后续计划与约定</text>
+        <textarea v-model="actor.plans" :maxlength="200" auto-height placeholder="多项用分号分隔，留空可清除" :disabled="busy" />
       </view>
       <view class="add-actor">
         <input v-model="newName" :maxlength="50" placeholder="角色名称" :disabled="busy" />
@@ -62,11 +72,13 @@
     </template>
     <template v-else-if="snapshot && !collapsed">
       <view class="state-scene-card">
-        <text class="state-scene-kicker">当前场景</text>
+        <text class="state-scene-kicker">当前场景{{ snapshot.state.time ? " · " + snapshot.state.time : "" }}</text>
         <text class="state-scene-copy">{{ snapshot.state.scene || '未描述' }}</text>
       </view>
       <view v-for="(actor, name) in snapshot.state.characters || {}" :key="name" class="actor-state">
-        <text class="actor-name">{{ name }}</text>
+        <text class="actor-name">{{ name }}{{ actor.relationship ? " · " + actor.relationship : "" }}</text>
+        <text v-if="actor.feelings" class="state-scene-kicker">{{ actor.feelings }}</text>
+        <text v-if="actor.attitude" class="state-scene-copy">{{ actor.attitude }}</text>
         <view class="actor-field-row">
           <text class="actor-field-key">姿势</text>
           <text class="actor-field-val">{{ actor.posture || '未描述' }}</text>
@@ -79,6 +91,22 @@
           <text class="actor-field-key">位置</text>
           <text class="actor-field-val">{{ actor.location || '未描述' }}</text>
         </view>
+        <view v-if="actor.activity" class="actor-field-row">
+          <text class="actor-field-key">活动</text><text class="actor-field-val">{{ actor.activity }}</text>
+        </view>
+        <view v-if="actor.holding" class="actor-field-row">
+          <text class="actor-field-key">手持</text><text class="actor-field-val">{{ actor.holding }}</text>
+        </view>
+        <button v-if="actor.intent || actor.plans" class="state-btn state-btn-soft" :aria-expanded="shownIntent === name"
+          @tap="shownIntent = shownIntent === name ? null : name">{{ shownIntent === name ? '收起意图与计划' : '查看意图与计划' }}</button>
+        <template v-if="shownIntent === name">
+          <view v-if="actor.intent" class="actor-field-row">
+            <text class="actor-field-key">眼下</text><text class="actor-field-val">{{ actor.intent }}</text>
+          </view>
+          <view v-if="actor.plans" class="actor-field-row">
+            <text class="actor-field-key">以后</text><text class="actor-field-val">{{ actor.plans }}</text>
+          </view>
+        </template>
       </view>
       <text v-if="!Object.keys(snapshot.state.characters || {}).length" class="state-hint">{{ readonlyState ? '暂无人物状态，将随剧情逐步补充。' : '暂无人物状态。可手动填写，或由后续剧情逐步补充。' }}</text>
     </template>
@@ -98,9 +126,15 @@ const props = defineProps<{
   processing?: boolean;
   timeline?: string;
 }>();
+const extraFields = [
+  { key: "activity", label: "当前活动" }, { key: "holding", label: "手持物品" },
+  { key: "relationship", label: "与用户的关系" }, { key: "feelings", label: "持续情感（用顿号分隔）" },
+  { key: "attitude", label: "关系现状" },
+] as const;
+const shownIntent = ref<string | null>(null);
 const collapsed = ref(false);
 const generating = computed(() => !!props.processing);
-const { snapshot: editableSnapshot, busy, error, editing, scene, actors, newName, load, beginEdit, addActor, cancel, save } = useRoleState(
+const { snapshot: editableSnapshot, busy, error, editing, scene, storyTime, actors, newName, load, beginEdit, addActor, cancel, save } = useRoleState(
   () => (props.readonlyState ? null : props.sessionId),
   () => generating.value,
   {
@@ -110,6 +144,7 @@ const { snapshot: editableSnapshot, busy, error, editing, scene, actors, newName
   }
 );
 const snapshot = computed(() => props.readonlyState ? { state: props.readonlyState } : editableSnapshot.value);
+watch([snapshot, collapsed, editing], () => { shownIntent.value = null; });
 watch(() => [props.processing, props.timeline, props.editable], () => {
   if (props.readonlyState && (!props.editable || generating.value) && editing.value) editing.value = false;
   if (!props.readonlyState && !generating.value && !editing.value) void load();

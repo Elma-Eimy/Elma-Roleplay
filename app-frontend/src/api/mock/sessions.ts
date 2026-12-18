@@ -56,7 +56,7 @@ export async function createSession(
   const mockPersona: PersonaDetail = {
     id: personaId,
     character_id: params.character_id,
-    affection_score: parentSession ? parentSession.persona.affection_score : 10,
+    affection_score: parentSession ? parentSession.persona.affection_score : 50,
     cognition_state: parentSession
       ? parentSession.persona.cognition_state
       : "Initial acquaintance. Character is ready to chat.",

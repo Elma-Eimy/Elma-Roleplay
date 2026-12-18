@@ -104,7 +104,7 @@ export async function createGroupSession(params: CreateGroupSessionParams): Prom
       })(),
       persona_id: personaId + index, slot: index + 1, is_muted: false, left_at: null,
       character: { id: character.id, name: character.name, avatar_path: character.avatar_path ?? null },
-      state: { affection_score: 0, current_mood: null, cognition_state: null,
+      state: { affection_score: 50, current_mood: null, cognition_state: null,
         current_scenario_override: null, role_state: {}, portrait_base: 0 },
       origin: { mode: "card", snapshot_version: 1, captured_at: now,
         source_session_id: null, source_persona_id: null, inherited_memory_count: 0 },
@@ -261,7 +261,7 @@ export async function addGroupMember(
     greeting_content: null,
     character: { id: character.id, name: character.name, avatar_path: character.avatar_path ?? null },
     state: {
-      affection_score: 0,
+      affection_score: 50,
       current_mood: null,
       cognition_state: null,
       current_scenario_override: null,

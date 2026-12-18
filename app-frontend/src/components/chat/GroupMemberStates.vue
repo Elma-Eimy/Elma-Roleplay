@@ -9,6 +9,7 @@
       <button class="detail-toggle" :aria-expanded="!!expanded[state.persona_id]" @tap="expanded[state.persona_id] = !expanded[state.persona_id]">{{ expanded[state.persona_id] ? '收起详情' : '状态与关系' }} <text>{{ expanded[state.persona_id] ? '−' : '＋' }}</text></button>
       <view v-if="expanded[state.persona_id]" class="member-detail">
         <text v-if="state.role_state.scene" class="state-copy">场景：{{ state.role_state.scene }}</text>
+        <text v-if="state.role_state.time" class="state-copy">时间：{{ state.role_state.time }}</text>
         <view v-for="(actor, name) in state.role_state.characters" :key="name">
           <text class="state-copy">{{ name }}：{{ actorDescription(actor) }}</text>
         </view>
@@ -42,7 +43,7 @@ const memberName = (id: number) => {
   const member = props.members.find(row => row.persona_id === id);
   return member?.character.name || "未知成员";
 };
-const actorDescription = (actor: ActorState) => [actor.posture, actor.clothing, actor.location].filter(Boolean).join(" · ");
+const actorDescription = (actor: ActorState) => [actor.relationship, actor.feelings, actor.attitude, actor.posture, actor.clothing, actor.location, actor.activity, actor.holding].filter(Boolean).join(" · ");
 const insightLabel = (insight: GroupMemberInsight) => insight.kind === "cognition" ? "自己的认识"
   : insight.kind === "user" ? `对${props.userNickname}的看法`
     : `对${insight.target_persona_id === null ? insight.target_name || '其他成员' : memberName(insight.target_persona_id)}的看法`;

@@ -198,3 +198,42 @@ test("external mode stays active when externalState resolves asynchronously from
   assert.equal(state.editing.value, false);
   scope.stop();
 });
+
+test("relationship, intent and story time round trip without overwriting other state", async () => {
+  let patch;
+  const initial = snapshot();
+  initial.state.time = "清晨";
+  Object.assign(initial.state.characters.露娜, { intent: "还书", plans: "周末看展", relationship: "同学", feelings: "信赖、戒备" });
+  const state = fixture({
+    getRoleState: async () => initial,
+    updateRoleState: async (_, __, delta) => { patch = delta; return snapshot(); },
+  });
+  await flush();
+  state.beginEdit();
+  assert.equal(state.storyTime.value, "清晨");
+  assert.equal(state.actors.value[0].feelings, "信赖、戒备");
+  assert.equal(state.actors.value[0].plans, "周末看展");
+  state.storyTime.value = "午后";
+  Object.assign(state.actors.value[0], { intent: "", holding: "借书证", activity: "排队", attitude: "依然信任你" });
+  await state.save();
+  assert.deepEqual(plain(patch), { time: "午后", characters: {
+    露娜: { intent: null, holding: "借书证", activity: "排队", attitude: "依然信任你" },
+  } });
+  state.scope.stop();
+});
+
+test("future plans can be cleared without cancelling the immediate intention", async () => {
+  const initial = snapshot();
+  Object.assign(initial.state.characters.露娜, { intent: "还书", plans: "周末看展" });
+  let patch;
+  const state = fixture({
+    getRoleState: async () => initial,
+    updateRoleState: async (_, __, delta) => { patch = delta; return snapshot(); },
+  });
+  await flush();
+  state.beginEdit();
+  state.actors.value[0].plans = "";
+  await state.save();
+  assert.deepEqual(plain(patch), { characters: { 露娜: { plans: null } } });
+  state.scope.stop();
+});
