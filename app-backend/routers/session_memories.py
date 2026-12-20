@@ -80,6 +80,14 @@ def get_session_knowledge_graph(session_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.get("/{session_id}/memories/{memory_id}")
+def get_memory_detail(session_id: int, memory_id: int, db: Session = Depends(get_db)):
+    try:
+        return session_memory_query_service.query_memory_detail(session_id=session_id, memory_id=memory_id, db=db)
+    except session_memory_query_service.MemoryQueryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/{session_id}/memories")
 def get_session_memories(
     session_id: int,

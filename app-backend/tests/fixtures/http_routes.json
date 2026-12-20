@@ -104,6 +104,10 @@
   ],
   [
     "GET",
+    "/sessions/{session_id}/memories/{memory_id}"
+  ],
+  [
+    "GET",
     "/sessions/{session_id}/memory-consolidations"
   ],
   [

@@ -317,6 +317,12 @@
 
 只读返回当前单聊故事线可见且证据仍然有效的知识图谱实体、关系三元组及支撑记忆摘要，严格遵守分支 `fork_message_id` 与平行分支隔离规则，且不返回未确认最后一轮的数据。
 
+关系保留原始 `relation_type`，新增 `relation_label` 用于展示。标准词及已知别名返回中文（如 `trusts` 对应“信任”），自定义词无映射时返回原值。目标是物品时，自认和未参与的展示标签可补上描述与来源原文共同指明的行为，例如“自认伪造”。指向职业词条的医生、领航员关系显示为“职业”。历史关系沿用原方向。旧服务未提供此字段时，客户端回退到 `relation_type`。
+
+明确的曾任职务（`former_captain_of`、`former_leader_of` 及已知同义词）返回 `temporal_status: historical`，只取历史证据中的时间说明，没有则 `temporal_note` 为 null。该展示规则也适用于旧记录，不改写支持卡或同卡的其他关系。
+
+实体键及关系端点按当前可见的唯一别名链解析，可能随更名、证据修正而变化。对仍有证据的相反当前状态，旧边可显示为 `historical`。移交事件中明确指向现在的保管状态可显示为 `current`。这些状态不改写原记忆卡。详见[跨批次身份、关系和认知](../features/GRAPH_MEMORY_CONSISTENCY.md#跨批次身份关系和认知)。
+
 * **Response (200 OK)**:
   ```json
   {
@@ -360,6 +366,7 @@
         "target_key": "樱花签",
         "target_name": "樱花签",
         "relation_type": "赠送",
+        "relation_label": "赠送",
         "description": "林深在下雨天送出了樱花签。",
         "importance": 0.85,
         "temporal_status": "unknown",
@@ -445,6 +452,22 @@
   created on one child branch does not globally invalidate the same old memory on its
   parent or sibling branches. Superseded records remain stored, but are excluded by
   the default `status=active`. Use `status=superseded` or `status=all` to retrieve them.
+
+## GET `/sessions/{session_id}/memories/{memory_id}`
+
+在当前单聊故事线内按 ID 查看记忆，不受列表分页或搜索影响。不可见或不存在的卡返回 404。返回示例（200）如下。
+
+```json
+{
+  "session_id": 1,
+  "memory": {"id": 9, "content": "用户喜欢雨天。", "memory_type": "fact", "importance_score": 0.8, "is_local": true, "created_at": "2026-12-20T10:00:00", "origin_session_id": 1, "source_start_message_id": 12, "source_message_id": 12, "supersedes_id": null, "is_superseded": false, "consolidation_id": null},
+  "origins": [],
+  "source_status": "verified",
+  "messages": [{"id": 12, "role": "user", "content": "我喜欢雨天。"}]
+}
+```
+
+`origins` 是可见的直接前一版或整理原卡，结构同列表项。仅 `verified` 返回按 ID 升序排列的来源原文，逐条核验消息指纹、确认边界与有效版本。缺少证据或整理摘要返回 `unavailable`，证据失效返回 `invalid`，两者的 `messages` 均为空。不会以消息范围补入未引用的对话。该验证针对来源消息，手动修订的卡片可能与对话措辞不同。
 
 ## POST `/sessions/{session_id}/memories`
 

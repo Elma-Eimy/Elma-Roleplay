@@ -217,6 +217,79 @@ class MemoryNavigationApiTests(unittest.TestCase):
             searched["facets"],
         )
 
+    def test_detail_checks_branch_fingerprints_and_exact_message_ids(self):
+        import json
+        from services.memory.graph_evidence import snapshot_sources
+
+        def message(content):
+            row = ChatMessage(session_id=self.parent_session.id, role=MessageRole.user,
+                              content=content, is_active=True)
+            self.db.add(row)
+            self.db.flush()
+            return row
+
+        first = message("第一条")
+        message("中间未引用")
+        last = message("最后一条")
+        self.child_session.fork_message_id = last.id
+        future = message("分叉后")
+        self.old_memory.source_start_message_id = first.id
+        self.old_memory.source_message_id = last.id
+        self.old_memory.source_evidence_json = json.dumps(snapshot_sources([first, last]))
+        later = self._memory(self.parent_persona, "未来记忆")
+        later.source_message_id = future.id
+        self.db.commit()
+        app = FastAPI()
+        app.include_router(sessions_router, prefix="/sessions")
+        app.dependency_overrides[get_db] = lambda: self.db
+        url = f"/sessions/{self.child_session.id}/memories/"
+        with TestClient(app) as client:
+            detail = client.get(url + str(self.old_memory.id)).json()
+            self.assertEqual("verified", detail["source_status"])
+            self.assertEqual(["第一条", "最后一条"], [m["content"] for m in detail["messages"]])
+            self.assertFalse(detail["memory"]["is_local"])
+            self.assertEqual(404, client.get(url + str(later.id)).status_code)
+            self.assertEqual(404, client.get(
+                f"/sessions/{self.sibling_session.id}/memories/{self.new_memory.id}").status_code)
+            manual = client.get(url + str(self.new_memory.id)).json()
+            self.assertEqual("unavailable", manual["source_status"])
+            self.assertEqual([self.old_memory.id], [m["id"] for m in manual["origins"]])
+            first.content = "编辑过的消息"
+            self.db.commit()
+            stale = client.get(url + str(self.old_memory.id)).json()
+            self.assertEqual("invalid", stale["source_status"])
+            self.assertEqual([], stale["messages"])
+
+    def test_detail_follows_scoped_summary_to_original_cards(self):
+        from core.models import MemoryConsolidation, MemoryConsolidationScope, MemoryConsolidationSource
+
+        batch = MemoryConsolidation(persona_id=self.child_persona.id, status="applied", preview_json="{}")
+        self.db.add(batch)
+        self.db.flush()
+        scope = MemoryConsolidationScope(persona_id=self.child_persona.id, consolidation_id=batch.id)
+        self.db.add(scope)
+        extra = self._memory(self.child_persona, "第二张原卡")
+        summary = self._memory(self.child_persona, "整理摘要")
+        summary.consolidation_id = batch.id
+        self.db.flush()
+        ids = [self.new_memory.id, extra.id]
+        for source_id in ids:
+            self.db.add(MemoryConsolidationSource(summary_id=summary.id, source_id=source_id))
+        self.db.commit()
+        app = FastAPI()
+        app.include_router(sessions_router, prefix="/sessions")
+        app.dependency_overrides[get_db] = lambda: self.db
+        url = f"/sessions/{self.child_session.id}/memories/{summary.id}"
+        with TestClient(app) as client:
+            detail = client.get(url).json()
+            self.assertEqual(ids, [item["id"] for item in detail["origins"]])
+            self.assertTrue(all(item["is_superseded"] for item in detail["origins"]))
+            self.assertEqual("unavailable", detail["source_status"])
+            self.assertEqual([], detail["messages"])
+            self.db.delete(scope)
+            self.db.commit()
+            self.assertEqual(404, client.get(url).status_code)
+
     def test_memory_endpoint_shape_and_validation(self):
         app = FastAPI()
         app.include_router(sessions_router, prefix="/sessions")

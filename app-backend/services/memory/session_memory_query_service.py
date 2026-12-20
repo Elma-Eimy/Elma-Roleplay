@@ -12,6 +12,7 @@ from services.conversation.session_access import get_single_session
 from core.models import (Character, MemoryChunk, Session, SessionPersona,
                          MemoryConsolidationScope, MemoryConsolidationSource)
 from services.conversation import session_query_service
+from services.memory.memory_facts import verified_fact_messages
 from services.memory.persona_lineage import get_ancestor_persona_ids
 from services.memory.memory_visibility import memory_view, memory_source_bound
 
@@ -332,3 +333,37 @@ def query_session_knowledge_graph(*, session_id: int, db: DBSession) -> dict:
         raise MemoryQueryNotFoundError("Session or Persona not found")
     payload = graph_service.build_persona_knowledge_graph(session.persona.id, db)
     return {"session_id": session_id, **payload}
+
+
+def query_memory_detail(*, session_id: int, memory_id: int, db: DBSession) -> dict:
+    """Read only verified source messages and visible versions in this branch."""
+    session = get_single_session(session_id, db)
+    if session is None or session.persona is None:
+        raise MemoryQueryNotFoundError("Session or Persona not found")
+    pid = session.persona.id
+    visible, hidden = memory_view(pid, db)
+    cards = db.query(MemoryChunk).filter(visible)
+    card = cards.filter(MemoryChunk.id == memory_id).one_or_none()
+    if card is None:
+        raise MemoryQueryNotFoundError("Memory not found")
+
+    def serialize(item):
+        return serialize_memory_item(item, current_persona_id=pid, is_superseded=item.id in hidden)
+
+    if card.consolidation_id is not None:
+        origins = cards.join(MemoryConsolidationSource, MemoryConsolidationSource.source_id == MemoryChunk.id).filter(
+            MemoryConsolidationSource.summary_id == card.id).order_by(MemoryChunk.id).all()
+    elif card.supersedes_id is not None:
+        origins = cards.filter(MemoryChunk.id == card.supersedes_id).all()
+    else:
+        origins = []
+    messages = []
+    status = "unavailable"
+    if card.consolidation_id is None and card.source_evidence_json:
+        status = "invalid"
+        rows = verified_fact_messages(card, db)
+        if rows:
+            messages = [{"id": row.id, "role": row.role.value, "content": row.content} for row in rows]
+            status = "verified"
+    return {"session_id": session_id, "memory": serialize(card), "origins": [serialize(row) for row in origins],
+            "source_status": status, "messages": messages}

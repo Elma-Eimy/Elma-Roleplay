@@ -129,8 +129,9 @@
 | **PUT** | `/sessions/messages/{message_id}` | Edit content of a single message |
 | **DELETE** | `/sessions/messages/{message_id}` | Delete a message (undo/rollback dialog state) |
 | **POST** | `/sessions/messages/{message_id}/delete` | Alternative POST method for message deletion |
-| **GET** | `/sessions/{session_id}/knowledge-graph` | Read branch-aware knowledge graph entities, relations, and supporting memory evidence |
+| **GET** | `/sessions/{session_id}/knowledge-graph` | Read branch-aware knowledge graph entities, labeled relations, and supporting memory evidence |
 | **GET** | `/sessions/{session_id}/memories` | Filter and page visible memories with branch-aware category statistics |
+| **GET** | `/sessions/{session_id}/memories/{memory_id}` | Read one visible memory, its prior cards and verified source messages |
 | **POST** | `/sessions/{session_id}/memories` | Manually add a custom vector memory to this session |
 | **PUT** | `/sessions/{session_id}/memories/{memory_id}` | Edit a local vector memory (inherited memories are read-only) |
 | **DELETE** | `/sessions/{session_id}/memories/{memory_id}` | Delete a local vector memory (inherited memories are read-only) |
