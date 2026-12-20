@@ -51,18 +51,36 @@
         </view>
       </view>
 
-      <MemoryGraphPanel
-        v-if="!groupPersonaId && activeTab === 'graph'"
+      <MemoryDetailPanel
+        class="tab-content"
+        v-if="!groupPersonaId && detailId !== null && sessionId !== null"
         :session-id="sessionId"
-        :refresh-token="graphRefreshToken"
+        :memory-id="detailId"
+        :graph="graphData"
+        :graph-error="graphError"
+        :back-label="activeTab === 'graph' ? '返回图谱' : '返回手记'"
+        @close="detailId = null"
+        @focus="jumpToEntity"
       />
+      <view v-if="!groupPersonaId && graphMounted" v-show="activeTab === 'graph' && detailId === null" class="tab-content">
+        <MemoryGraphPanel
+          class="tab-content"
+          :key="sessionId ?? 0"
+          :session-id="sessionId"
+          :refresh-token="graphRefreshToken"
+          :jump="graphJump"
+          @loaded="acceptGraph"
+          @failed="onGraphFailed"
+          @open-memory="openDetail"
+        />
+      </view>
       <MemoryConsolidationPanel
-        v-else-if="!groupPersonaId && activeTab === 'consolidation' && sessionId !== null"
+        v-if="!groupPersonaId && activeTab === 'consolidation' && sessionId !== null"
         :key="sessionId"
         :session-id="sessionId"
         @changed="onMemoryChanged"
       />
-      <template v-else>
+      <view v-show="activeTab === 'memories' && detailId === null" class="tab-content">
         <view v-if="!groupPersonaId" class="processing-container">
           <MemoryProcessingPanel :session-id="sessionId" @completed="onMemoryChanged" />
         </view>
@@ -130,6 +148,7 @@
             :editable="!readOnly && item.is_local && !item.consolidation_id && !item.is_superseded"
             :local-label="localLabel"
             :group-mode="Boolean(groupPersonaId)"
+            @open-detail="openDetail"
             @start-edit="startInlineEdit"
             @update:editing-content="editingContent = $event"
             @cancel-edit="cancelInlineEdit"
@@ -152,7 +171,7 @@
         @cancel="closeAddMemory"
         @submit="addMemory"
       />
-      </template>
+      </view>
       <AppConfirmModal
         :is-open="pendingDeleteTarget !== null"
         title="确认删除"
@@ -171,6 +190,7 @@ import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { deleteGroupMemberMemory, getGroupMemberMemories, updateGroupMemberMemory } from "@/api/groupSessions";
 import MemoryProcessingPanel from "./MemoryProcessingPanel.vue";
 import MemoryConsolidationPanel from "./MemoryConsolidationPanel.vue";
+import MemoryDetailPanel from "./MemoryDetailPanel.vue";
 import MemoryGraphPanel from "./MemoryGraphPanel.vue";
 import MemoryItemCard from "./MemoryItemCard.vue";
 import MemoryAddComposer from "./MemoryAddComposer.vue";
@@ -183,6 +203,7 @@ import {
 } from "@/api/memories";
 import type {
   MemoryChunk,
+  SessionKnowledgeGraphResponse,
   MemoryScope,
   MemoryStats,
   MemoryStatus
@@ -211,7 +232,36 @@ const showConsolidation = computed({
   set: (value: boolean) => { activeTab.value = value ? "consolidation" : "memories"; },
 });
 const graphRefreshToken = ref(0);
+const graphMounted = ref(false);
+const graphData = ref<SessionKnowledgeGraphResponse | null>(null);
+const graphError = ref(false);
+const detailId = ref<number | null>(null);
+const graphJump = ref<{ key: string; sequence: number } | null>(null);
+function acceptGraph(data: SessionKnowledgeGraphResponse) {
+  if (data.session_id !== props.sessionId || !props.isOpen) return;
+  graphData.value = data;
+  graphError.value = false;
+}
+function onGraphFailed() {
+  graphData.value = null;
+  graphError.value = true;
+}
+function openDetail(id: number) {
+  if (props.groupPersonaId || props.sessionId === null) return;
+  graphMounted.value = true;
+  detailId.value = id;
+}
+function jumpToEntity(key: string) {
+  setActiveTab("graph");
+  graphJump.value = { key, sequence: (graphJump.value?.sequence ?? 0) + 1 };
+}
+watch(graphRefreshToken, () => {
+  graphData.value = null;
+  graphError.value = false;
+});
 const setActiveTab = (tab: MemoryPanelTab) => {
+  detailId.value = null;
+  if (tab === "graph") graphMounted.value = true;
   activeTab.value = tab;
 };
 const onMemoryChanged = () => {
@@ -337,6 +387,11 @@ watch(
     clearSearchTimer();
     pendingDeleteTarget.value = null;
     activeTab.value = "memories";
+    graphMounted.value = false;
+    graphData.value = null;
+    graphJump.value = null;
+    graphError.value = false;
+    detailId.value = null;
     editingId.value = null;
     editingContent.value = "";
     if (newOpen && newSessionId !== null) {
@@ -590,6 +645,13 @@ const addMemory = async () => {
 </script>
 
 <style scoped>
+.tab-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 0;
+}
 .processing-container { padding: 8rpx 28rpx 4rpx; flex-shrink: 0; }
 .mode-segmented-wrap {
   padding: 12rpx 28rpx 4rpx;

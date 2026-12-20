@@ -10,6 +10,7 @@ import type {
   MemoryUpdateResponse,
   MemoryDeleteResponse,
   SessionKnowledgeGraphResponse,
+  MemoryDetail,
 } from "../../types/memories";
 import { getMockDB, setMockDB } from "../config";
 import { getSessions } from "./sessions";
@@ -52,16 +53,23 @@ export async function getSessionMemories(
     (db.sessions || []).map((session) => [session.id, session])
   );
   const lineageSessionIds: number[] = [];
+  const boundaries = new Map<number, number | null>();
   const visited = new Set<number>();
   let currentSessionId: number | null = sessionId;
   while (currentSessionId !== null && !visited.has(currentSessionId)) {
     visited.add(currentSessionId);
     lineageSessionIds.push(currentSessionId);
-    currentSessionId = sessionById.get(currentSessionId)?.parent_session_id ?? null;
+    const session = sessionById.get(currentSessionId);
+    currentSessionId = session?.parent_session_id ?? null;
+    if (currentSessionId !== null) boundaries.set(currentSessionId, session?.fork_message_id ?? null);
   }
 
   let list: MemoryChunk[] = lineageSessionIds.flatMap((visibleSessionId) =>
-    (memoriesBySession[visibleSessionId] || []).map((memory: MemoryChunk) => ({
+    (memoriesBySession[visibleSessionId] || []).filter(memory => {
+      const boundary = boundaries.get(visibleSessionId);
+      return visibleSessionId === sessionId || memory.source_message_id == null ||
+        (boundary != null && memory.source_message_id <= boundary);
+    }).map((memory: MemoryChunk) => ({
       ...memory,
       is_local: visibleSessionId === sessionId,
     }))
@@ -337,7 +345,8 @@ export async function getSessionKnowledgeGraph(
       source_name: leadName,
       target_key: "用户",
       target_name: "用户",
-      relation_type: "信任",
+      relation_type: "trusts",
+      relation_label: "信任",
       description: `${leadName}愿意把重要想法分享给你。`,
       importance: 0.9,
       temporal_status: "current",
@@ -351,7 +360,8 @@ export async function getSessionKnowledgeGraph(
       source_name: leadName,
       target_key: "旧城书店",
       target_name: "旧城书店",
-      relation_type: "常去",
+      relation_type: "frequents",
+      relation_label: "常去",
       description: `${leadName}习惯在午后或雨天去旧城书店坐一会儿。`,
       importance: 0.78,
       temporal_status: "current",
@@ -365,7 +375,8 @@ export async function getSessionKnowledgeGraph(
       source_name: leadName,
       target_key: "樱花书签",
       target_name: "樱花书签",
-      relation_type: "珍藏",
+      relation_type: "cherishes",
+      relation_label: "珍藏",
       description: "一直妥善收在随身带的小册子里。",
       importance: 0.82,
       temporal_status: "historical",
@@ -379,7 +390,8 @@ export async function getSessionKnowledgeGraph(
       source_name: leadName,
       target_key: "雨夜长谈",
       target_name: "雨夜长谈",
-      relation_type: "经历",
+      relation_type: "experienced",
+      relation_label: "经历",
       description: "在那次长谈后拉近了距离。",
       importance: 0.74,
       temporal_status: "unknown",
@@ -393,7 +405,8 @@ export async function getSessionKnowledgeGraph(
       source_name: "用户",
       target_key: "旧城书店",
       target_name: "旧城书店",
-      relation_type: "约定重访",
+      relation_type: "promised_revisit",
+      relation_label: "约定重访",
       description: "约定下次晴天一起再去旧城书店。",
       importance: 0.68,
       temporal_status: "planned",
@@ -415,5 +428,17 @@ export async function getSessionKnowledgeGraph(
     entities,
     relations,
     evidence_memories: evidenceMemories,
+  };
+}
+
+
+export async function getMemoryDetail(sessionId: number, memoryId: number): Promise<MemoryDetail> {
+  const { items } = await getSessionMemories(sessionId, { status: "all", limit: Number.MAX_SAFE_INTEGER });
+  const memory = items.find(item => item.id === memoryId);
+  if (!memory) throw new Error("记忆不存在");
+  // Mock 没有消息指纹，不用连续区间猜测来源。
+  return {
+    session_id: sessionId, memory, source_status: "unavailable", messages: [],
+    origins: items.filter(item => item.id === memory.supersedes_id),
   };
 }

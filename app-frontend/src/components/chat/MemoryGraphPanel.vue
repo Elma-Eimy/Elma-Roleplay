@@ -9,7 +9,11 @@
           :aria-selected="viewMode === 'orbit'"
           @tap="viewMode = 'orbit'"
         >
-          <text class="graph-mode-text">星轨视图</text>
+          <text class="graph-mode-text">星轨</text>
+        </view>
+        <view class="graph-mode-item" :class="{ 'is-active': viewMode === 'overview' }"
+          role="tab" :aria-selected="viewMode === 'overview'" @tap="viewMode = 'overview'">
+          <text class="graph-mode-text">全景</text>
         </view>
         <view
           class="graph-mode-item"
@@ -23,7 +27,7 @@
       </view>
       <view class="graph-toolbar-right">
         <text v-if="graph && graph.stats.entity_count > 0" class="graph-stats-text">
-          {{ graph.stats.entity_count }} 实体 · {{ graph.stats.relation_count }} 关系
+          {{ visibleEntities.length }} 实体 · {{ periodGraph?.relations.length }} 关系
         </text>
         <view
           class="graph-refresh-btn"
@@ -37,12 +41,18 @@
       </view>
     </view>
 
+    <view v-if="graph?.entities.length" class="period-row">
+      <view v-for="opt in periods" :key="opt.key" class="period-btn"
+        :class="{ 'is-active': period === opt.key }" role="button"
+        :aria-pressed="period === opt.key" @tap="period = opt.key">{{ opt.label }}</view>
+    </view>
     <scroll-view
       scroll-y
       class="graph-scroll"
       :scroll-into-view="scrollIntoViewId"
       scroll-with-animation
     >
+      <view id="graph-top"></view>
       <view v-if="isLoading && !graph" class="graph-skeleton">
         <view class="graph-skeleton-orbit"></view>
         <view class="graph-skeleton-card">
@@ -63,7 +73,7 @@
       <view v-else-if="!graph || graph.entities.length === 0" class="graph-empty-state">
         <image class="graph-empty-icon" src="/static/icons/drawer_brain.svg" mode="aspectFit" />
         <text class="graph-empty-title">关系网还未织成</text>
-        <text class="graph-empty-text">随着对话积累与记忆提取，人物、地点、信物和重要约定会自动在这里连成星轨。</text>
+        <text class="graph-empty-text">随着对话积累与记忆提取，人物、地点、物品和重要约定会自动在这里连成星轨。</text>
       </view>
 
       <!-- 视图 A：焦点星轨（局部 1 跳关系罗盘） -->
@@ -97,7 +107,7 @@
             <view
               v-for="node in orbitLayout.satellites"
               :key="`line-${node.entity.key}`"
-              class="orbit-edge-line"
+              class="orbit-edge-line" :class="{ incoming: node.incoming }"
               :style="{
                 left: `${orbitLayout.centerX}rpx`,
                 top: `${orbitLayout.centerY}rpx`,
@@ -112,9 +122,9 @@
               :key="`label-${node.entity.key}`"
               class="orbit-edge-badge"
               :style="{ left: `${node.labelX}rpx`, top: `${node.labelY}rpx` }"
-              @tap="selectEvidence(`edge:${node.entity.key}`, `${orbitLayout.focusEntity?.name || ''} · ${node.entity.name}`, node.memoryIds)"
+              role="button" :aria-label="`查看与${node.entity.name}的关系记录`" @tap="showProfile(node.entity)"
             >
-              <text class="orbit-edge-text">{{ node.relationLabel }}</text>
+              <text class="orbit-edge-text">{{ node.relationLabel }}{{ node.relationCount > 1 ? "+" + (node.relationCount - 1) : "" }}</text>
             </view>
 
             <!-- 外围卫星节点 -->
@@ -154,11 +164,11 @@
             v-if="orbitLayout.hiddenNeighborCount > 0"
             class="orbit-more-hint"
             role="button"
-            @tap="viewMode = 'lexicon'"
+            @tap="showProfile(null)"
           >
-            <text class="orbit-more-text">还有 {{ orbitLayout.hiddenNeighborCount }} 个关联，切到词条簿查看全部 ›</text>
+            <text class="orbit-more-text">还有 {{ orbitLayout.hiddenNeighborCount }} 个关联，查看全部关系 ›</text>
           </view>
-          <text v-else class="orbit-gesture-hint">轻点外围节点展开它的下一圈关系</text>
+          <text v-else class="orbit-gesture-hint">{{ orbitLayout.satellites.length ? "点名称切换焦点，点连线标签查看双方关系" : "暂无匹配关系，可切换时间或词条" }}</text>
         </view>
 
         <!-- 选中的原始记忆证据书签区（置顶展示，点星轨立即可见） -->
@@ -170,7 +180,7 @@
           <view
             v-for="mem in selectedEvidence"
             :key="mem.id"
-            class="evidence-memory-item"
+            class="evidence-memory-item" role="button" @tap="emit('open-memory', mem.id)"
             :class="`tone-${getMemoryTypeMeta(mem.memory_type).tone}`"
           >
             <view class="ev-meta">
@@ -186,11 +196,13 @@
               </view>
             </view>
             <text class="ev-content">{{ mem.content }}</text>
+            <view class="records-head"><text class="record-meta">{{ recordDate(mem.created_at) }}</text><text class="link-text">查看手记 ›</text></view>
           </view>
         </view>
 
         <!-- 焦点实体详情与关系链卡 -->
-        <view v-if="orbitLayout.focusEntity" class="focus-detail-card">
+        <view v-if="orbitLayout.focusEntity" id="graph-profile" class="focus-detail-card">
+          <text class="record-meta">实体档案 · {{ orbitLayout.satellites.length + orbitLayout.hiddenNeighborCount }} 个关联实体</text>
           <view class="detail-head">
             <view class="detail-title-group">
               <view class="entity-seal" :class="`tone-${getEntityTypeMeta(orbitLayout.focusEntity.entity_type).tone}`">
@@ -218,38 +230,47 @@
             {{ orbitLayout.focusEntity.description }}
           </text>
 
-          <view v-if="orbitLayout.connectedRelations.length" class="relation-list">
+          <view class="records-head">
+            <text>关系记录 · {{ records.length }}</text>
+            <text v-if="pair" class="link-text" @tap="pair = null">与{{ pair.name }} · 查看全部</text>
+            <text v-else class="record-meta">按最近收录时间排列</text>
+          </view>
+          <view v-if="records.length" class="relation-list">
             <view
-              v-for="rel in orbitLayout.connectedRelations"
-              :key="rel.id"
+              v-for="record in records"
+              :key="record.rel.id"
               class="relation-row"
-              :class="{ 'is-active': selectedEvidenceKey === `rel:${rel.id}` }"
+              :class="{ 'is-active': selectedEvidenceKey === `rel:${record.rel.id}` }"
             >
-              <view class="relation-main" @tap="focusOtherEnd(rel, orbitLayout.focusEntity!.key)">
+              <view class="relation-main" @tap="focusOtherEnd(record.rel, orbitLayout.focusEntity.key)">
                 <view class="relation-chain">
-                  <text class="rel-entity">{{ rel.source_name }}</text>
-                  <text class="rel-verb">── {{ rel.relation_type }} ──▸</text>
-                  <text class="rel-entity is-target">{{ rel.target_name }}</text>
-                  <text v-if="getTemporalStatusLabel(rel.temporal_status)" class="rel-temporal">
-                    {{ getTemporalStatusLabel(rel.temporal_status) }}
+                  <text class="rel-entity">{{ record.rel.source_name }}</text>
+                  <text class="rel-verb">── {{ record.rel.relation_label || record.rel.relation_type }} ──▸</text>
+                  <text class="rel-entity is-target">{{ record.rel.target_name }}</text>
+                  <text class="rel-temporal">
+                    {{ relationPeriodText(record.rel) }}
                   </text>
                 </view>
-                <text v-if="rel.description" class="rel-desc">{{ rel.description }}</text>
+                <text v-if="record.latest" class="record-meta">最近收录于 {{ recordDate(record.latest) }}{{ record.rel.is_local ? '' : ' · 继承' }}</text>
+                <text v-if="record.rel.description" class="rel-desc">{{ record.rel.description }}</text>
               </view>
               <view
-                v-if="rel.memory_ids.length"
+                v-if="record.rel.memory_ids.length"
                 class="rel-evidence-btn"
                 role="button"
                 aria-label="查看支撑这段关系的记忆"
-                @tap.stop="selectEvidence(`rel:${rel.id}`, `${rel.source_name} → ${rel.target_name}`, rel.memory_ids, true)"
+                @tap.stop="selectEvidence(`rel:${record.rel.id}`, `${record.rel.source_name} → ${record.rel.target_name}`, record.rel.memory_ids)"
               >
                 <text class="rel-evidence-text">溯源</text>
               </view>
             </view>
           </view>
-          <text v-else class="detail-empty-rel">暂无与该词条直接相连的关系。</text>
+          <text v-else class="detail-empty-rel">当前筛选下没有直接关系。</text>
         </view>
       </view>
+
+      <MemoryGraphOverview v-else-if="viewMode === 'overview' && periodGraph"
+        :entities="visibleEntities" :relations="periodGraph.relations" @focus="openInOrbit" />
 
       <!-- 视图 B：词条簿（实体百科卡片流） -->
       <view v-else class="lexicon-view">
@@ -311,7 +332,7 @@
               class="lexicon-rel-line"
             >
               <text class="rel-entity">{{ rel.source_name }}</text>
-              <text class="rel-verb">── {{ rel.relation_type }} ──▸</text>
+              <text class="rel-verb">── {{ rel.relation_label || rel.relation_type }} ──▸</text>
               <text class="rel-entity is-target">{{ rel.target_name }}</text>
               <text v-if="getTemporalStatusLabel(rel.temporal_status)" class="rel-temporal">
                 {{ getTemporalStatusLabel(rel.temporal_status) }}
@@ -345,7 +366,7 @@
             <view
               v-for="mem in resolveEvidenceMemories(graph, entity.memory_ids)"
               :key="mem.id"
-              class="evidence-memory-item"
+              class="evidence-memory-item" role="button" @tap="emit('open-memory', mem.id)"
               :class="`tone-${getMemoryTypeMeta(mem.memory_type).tone}`"
             >
               <view class="ev-meta">
@@ -361,6 +382,7 @@
                 </view>
               </view>
               <text class="ev-content">{{ mem.content }}</text>
+            <view class="records-head"><text class="record-meta">{{ recordDate(mem.created_at) }}</text><text class="link-text">查看手记 ›</text></view>
             </view>
           </view>
         </view>
@@ -370,10 +392,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import MemoryGraphOverview from "./MemoryGraphOverview.vue";
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue";
 import { getSessionKnowledgeGraph } from "@/api/memories";
 import type { KnowledgeGraphRelation, SessionKnowledgeGraphResponse } from "@/types/memories";
 import {
+  filterGraphPeriod, recordDate, relationshipRecords, relationPeriodText, type GraphPeriod,
   buildFocusOrbitLayout,
   computeImportanceDots,
   filterLexiconEntities,
@@ -387,11 +411,24 @@ const props = withDefaults(
   defineProps<{
     sessionId: number | null;
     refreshToken?: number;
+    jump?: { key: string; sequence: number } | null;
   }>(),
   { refreshToken: 0 }
 );
 
-const viewMode = ref<"orbit" | "lexicon">("orbit");
+const emit = defineEmits<{
+  (e: "loaded", graph: SessionKnowledgeGraphResponse): void;
+  (e: "failed"): void;
+  (e: "open-memory", id: number): void;
+}>();
+const periods: Array<{ key: GraphPeriod; label: string }> = [
+  { key: "all", label: "全部" }, { key: "current", label: "当前" },
+  { key: "historical", label: "过去" }, { key: "planned", label: "计划" },
+  { key: "unknown", label: "未明" },
+];
+const period = ref<GraphPeriod>("all");
+const pair = ref<{ key: string; name: string } | null>(null);
+const viewMode = ref<"orbit" | "lexicon" | "overview">("orbit");
 const graph = ref<SessionKnowledgeGraphResponse | null>(null);
 const isLoading = ref(false);
 const loadError = ref("");
@@ -411,15 +448,26 @@ const typeFilterOptions = [
   { key: "all", label: "全部" },
   { key: "person", label: "人物" },
   { key: "location", label: "地点" },
-  { key: "object", label: "信物" },
+  { key: "object", label: "物品" },
   { key: "event", label: "事件" },
   { key: "organization", label: "组织" },
   { key: "concept", label: "概念" },
 ];
 
-const orbitLayout = computed(() => buildFocusOrbitLayout(graph.value, focusKey.value, 6));
+const periodGraph = computed(() => graph.value && filterGraphPeriod(graph.value, period.value));
+const visibleEntities = computed(() => periodGraph.value?.entities.filter(
+  entity => period.value === "all" || entity.degree > 0
+) || []);
+const orbitLayout = computed(() => buildFocusOrbitLayout(periodGraph.value, focusKey.value, 6));
+const records = computed(() => {
+  const key = orbitLayout.value.focusEntity?.key;
+  if (!periodGraph.value || !key) return [];
+  const other = pair.value?.key;
+  return relationshipRecords(periodGraph.value, key).filter(({ rel }) =>
+    !other || rel.source_key === other || rel.target_key === other);
+});
 const filteredEntities = computed(() =>
-  filterLexiconEntities(graph.value?.entities || [], typeFilter.value, lexiconQuery.value)
+  filterLexiconEntities(visibleEntities.value, typeFilter.value, lexiconQuery.value)
 );
 const selectedEvidence = computed(() =>
   resolveEvidenceMemories(graph.value, selectedEvidenceIds.value)
@@ -427,7 +475,7 @@ const selectedEvidence = computed(() =>
 
 const relationsByEntityKey = computed(() => {
   const map = new Map<string, KnowledgeGraphRelation[]>();
-  for (const rel of graph.value?.relations || []) {
+  for (const rel of periodGraph.value?.relations || []) {
     const sourceList = map.get(rel.source_key);
     if (sourceList) sourceList.push(rel);
     else map.set(rel.source_key, [rel]);
@@ -453,8 +501,7 @@ const clearEvidence = () => {
 const selectEvidence = async (
   key: string,
   title: string,
-  memoryIds: number[],
-  scrollToEvidence = false
+  memoryIds: number[]
 ) => {
   if (!memoryIds.length) return;
   if (selectedEvidenceKey.value === key) {
@@ -464,11 +511,7 @@ const selectEvidence = async (
   selectedEvidenceKey.value = key;
   selectedEvidenceTitle.value = title;
   selectedEvidenceIds.value = memoryIds;
-  if (scrollToEvidence) {
-    scrollIntoViewId.value = "";
-    await nextTick();
-    scrollIntoViewId.value = "graph-evidence-card";
-  }
+  await scrollToAnchor("graph-evidence-card");
 };
 
 const syncInitialTrail = (nextKey: string | null) => {
@@ -485,6 +528,8 @@ const focusNode = (key: string) => {
   const target = graph.value.entities.find((item) => item.key === key);
   if (!target) return;
   clearEvidence();
+  pair.value = null;
+  void scrollToAnchor("graph-top");
   focusKey.value = key;
   const existingIndex = trail.value.findIndex((item) => item.key === key);
   if (existingIndex >= 0) {
@@ -498,6 +543,7 @@ const jumpToTrail = (index: number) => {
   const target = trail.value[index];
   if (!target) return;
   clearEvidence();
+  pair.value = null;
   focusKey.value = target.key;
   trail.value = trail.value.slice(0, index + 1);
 };
@@ -514,7 +560,31 @@ const openInOrbit = (key: string) => {
   viewMode.value = "orbit";
 };
 
+async function scrollToAnchor(id: string) {
+  scrollIntoViewId.value = "";
+  await nextTick();
+  scrollIntoViewId.value = id;
+}
+
+function showProfile(entity: { key: string; name: string } | null) {
+  clearEvidence();
+  pair.value = entity;
+  void scrollToAnchor("graph-profile");
+}
+
+watch(period, () => {
+  clearEvidence();
+  expandedLexiconKey.value = null;
+});
+watch(viewMode, () => void scrollToAnchor("graph-top"));
+watch(() => props.jump?.sequence, () => {
+  if (!props.jump) return;
+  period.value = "all";
+  openInOrbit(props.jump.key);
+});
+
 let requestVersion = 0;
+onScopeDispose(() => { requestVersion++; });
 async function loadGraph() {
   if (props.sessionId === null) {
     graph.value = null;
@@ -528,7 +598,15 @@ async function loadGraph() {
   try {
     const res = await getSessionKnowledgeGraph(targetSessionId);
     if (version !== requestVersion || props.sessionId !== targetSessionId) return;
+    if (res.session_id !== targetSessionId) throw new Error("图谱与当前故事不匹配，请重新加载。");
     graph.value = res;
+    clearEvidence();
+    pair.value = null;
+    expandedLexiconKey.value = null;
+    const names = new Map(res.entities.map(item => [item.key, item.name]));
+    trail.value = trail.value.filter(item => names.has(item.key))
+      .map(item => ({ key: item.key, name: names.get(item.key)! }));
+    emit("loaded", res);
     const stillExists = focusKey.value && res.entities.some((item) => item.key === focusKey.value);
     const nextFocus = stillExists ? focusKey.value : res.default_focus_key || res.entities[0]?.key || null;
     focusKey.value = nextFocus;
@@ -538,6 +616,8 @@ async function loadGraph() {
     }
   } catch (cause) {
     if (version !== requestVersion || props.sessionId !== targetSessionId) return;
+    graph.value = null;
+    emit("failed");
     loadError.value = cause instanceof Error ? cause.message : "请稍后重试。";
   } finally {
     if (version === requestVersion) isLoading.value = false;
@@ -548,6 +628,9 @@ watch(
   () => [props.sessionId, props.refreshToken] as const,
   ([nextSession], prev) => {
     if (nextSession !== prev?.[0]) {
+      graph.value = null;
+      period.value = "all";
+      pair.value = null;
       focusKey.value = null;
       trail.value = [];
       clearEvidence();
@@ -772,6 +855,29 @@ watch(
   pointer-events: none;
 }
 
+.orbit-edge-line::after {
+  content: "";
+  position: absolute;
+  left: 73%;
+  top: -6rpx;
+  border-left: 12rpx solid var(--app-color-primary-strong, #427a6a);
+  border-block: 7rpx solid transparent;
+}
+.orbit-edge-line.incoming::after { transform: rotate(180deg); }
+.period-row, .records-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8rpx;
+  font-size: 24rpx;
+  color: var(--app-color-text-secondary, #64716b);
+}
+.records-head { margin-top: 16rpx; flex-wrap: wrap; }
+.period-row { padding: 0 20rpx 12rpx; }
+.period-btn { flex: 1; text-align: center; padding: 12rpx 0; border-radius: 16rpx; }
+.period-btn.is-active { background: var(--app-color-primary-soft, #e4f2ec); font-weight: 600; }
+.link-text, .period-btn.is-active { color: var(--app-color-primary-strong, #427a6a); }
+.record-meta { color: var(--app-color-text-muted, #68766f); font-size: 21rpx; }
 .orbit-edge-badge {
   position: absolute;
   transform: translate(-50%, -50%);

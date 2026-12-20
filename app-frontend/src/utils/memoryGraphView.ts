@@ -32,6 +32,7 @@ export interface OrbitSatelliteNode {
   labelX: number;
   labelY: number;
   relationLabel: string;
+  incoming: boolean;
   relationCount: number;
   maxImportance: number;
   memoryIds: number[];
@@ -77,7 +78,7 @@ export function getEntityTypeMeta(type: string): EntityTypeMeta {
     return { key: "location", label: "地点", tone: "pine" };
   }
   if (raw === "item" || raw === "object" || raw === "artifact" || raw === "prop") {
-    return { key: "object", label: "信物", tone: "amber" };
+    return { key: "object", label: "物品", tone: "amber" };
   }
   if (raw === "event" || raw === "memory" || raw === "incident") {
     return { key: "event", label: "事件", tone: "mist" };
@@ -182,8 +183,10 @@ export function buildFocusOrbitLayout(
     const angleDeg = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI) * 10) / 10;
     const labelX = Math.round(centerX + dx * 0.56);
     const labelY = Math.round(centerY + dy * 0.56);
-    const primaryRel = [...bucket.relations].sort((a, b) => b.importance - a.importance)[0];
-    const rawLabel = (primaryRel?.relation_type || "关联").trim();
+    const primaryRel = [...bucket.relations].sort((a, b) =>
+      Number(b.temporal_status === "current") - Number(a.temporal_status === "current")
+      || b.importance - a.importance)[0];
+    const rawLabel = (primaryRel?.relation_label?.trim() || primaryRel?.relation_type || "关联").trim();
     const relationLabel = rawLabel.length > 5 ? `${rawLabel.slice(0, 4)}…` : rawLabel;
 
     return {
@@ -195,6 +198,7 @@ export function buildFocusOrbitLayout(
       labelX,
       labelY,
       relationLabel,
+      incoming: primaryRel.target_key === focusEntity.key,
       relationCount: bucket.relations.length,
       maxImportance: bucket.maxImportance,
       memoryIds: bucket.memoryIds,
@@ -245,4 +249,91 @@ export function resolveEvidenceMemories(
     if (match) result.push(match);
   }
   return result;
+}
+
+
+export type GraphPeriod = "all" | "current" | "historical" | "planned" | "unknown";
+
+export function filterGraphPeriod(graph: SessionKnowledgeGraphResponse, period: GraphPeriod) {
+  if (period === "all") return graph;
+  const degree = new Map<string, number>();
+  const relations = graph.relations.filter(rel => {
+    const status = ["current", "historical", "planned"].includes(rel.temporal_status)
+      ? rel.temporal_status : "unknown";
+    if (status !== period) return false;
+    for (const key of new Set([rel.source_key, rel.target_key])) {
+      degree.set(key, (degree.get(key) || 0) + 1);
+    }
+    return true;
+  });
+  return { ...graph, relations, entities: graph.entities.map(entity => ({
+    ...entity, degree: degree.get(entity.key) || 0,
+  })) };
+}
+
+export function memoryEntities(graph: SessionKnowledgeGraphResponse | null, id: number) {
+  if (!graph) return [];
+  const keys = new Set<string>();
+  for (const rel of graph.relations) {
+    if (rel.memory_ids.includes(id)) {
+      keys.add(rel.source_key);
+      keys.add(rel.target_key);
+    }
+  }
+  return graph.entities.filter(entity => keys.has(entity.key) || entity.memory_ids.includes(id));
+}
+
+export function recordDate(value?: string | null): string {
+  const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[1]} 年 ${Number(match[2])} 月 ${Number(match[3])} 日` : "";
+}
+
+export function relationPeriodText(rel: KnowledgeGraphRelation): string {
+  return [getTemporalStatusLabel(rel.temporal_status) ||
+    (rel.temporal_status === "current" ? "当前" : "时间未明"), rel.temporal_note].filter(Boolean).join(" · ");
+}
+
+export function relationshipRecords(graph: SessionKnowledgeGraphResponse, focus: string) {
+  const dates = new Map(graph.evidence_memories.map(m => [m.id, m.created_at || ""]));
+  return graph.relations.filter(rel => rel.source_key === focus || rel.target_key === focus)
+    .map(rel => {
+      const latest = rel.memory_ids.reduce((value, id) => {
+        const stamp = dates.get(id) || "";
+        return stamp > value ? stamp : value;
+      }, "");
+      return { rel, latest };
+    })
+    .sort((a, b) => b.latest.localeCompare(a.latest) || b.rel.id - a.rel.id);
+}
+
+/** 同一对实体只画一条线，方向和多条关系在星轨档案逐条显示。 */
+export function buildGraphOverview(entities: KnowledgeGraphEntity[], relations: KnowledgeGraphRelation[]) {
+  const ordered = [...entities].sort((a, b) => b.degree - a.degree || a.key.localeCompare(b.key));
+  const rings = Math.ceil((Math.sqrt(1 + Math.max(0, ordered.length - 1)) - 1) / 2);
+  const size = Math.max(560, 192 + rings * 416);
+  let ring = 0;
+  const nodes = ordered.map((entity, index) => {
+    if (index > 4 * ring * (ring + 1)) ring++;
+    const start = 1 + 4 * ring * (ring - 1);
+    const count = Math.min(8 * ring, ordered.length - start);
+    const angle = ring ? (index - start) * 2 * Math.PI / count - Math.PI / 2 + ring * 0.17 : 0;
+    return {
+      entity, index,
+      x: Math.round(size / 2 + Math.cos(angle) * ring * 208),
+      y: Math.round(size / 2 + Math.sin(angle) * ring * 208),
+    };
+  });
+  const positions = new Map(nodes.map(node => [node.entity.key, node]));
+  const edges = new Map<string, { key: string; x: number; y: number; length: number; angle: number }>();
+  for (const rel of relations) {
+    const a = positions.get(rel.source_key);
+    const b = positions.get(rel.target_key);
+    if (!a || !b || a === b) continue;
+    const key = [a.index, b.index].sort().join("-");
+    if (edges.has(key)) continue;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    edges.set(key, { key, x: a.x, y: a.y, length: Math.hypot(dx, dy), angle: Math.atan2(dy, dx) });
+  }
+  return { nodes, edges: [...edges.values()], size };
 }

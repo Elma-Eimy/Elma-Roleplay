@@ -55,6 +55,11 @@
         <text class="content-text">{{ item.content }}</text>
       </view>
 
+      <view v-if="!groupMode" class="detail-link" role="button" @tap.stop="emit('open-detail', item.id)">
+        <text>{{ recordDate(item.created_at) }}</text>
+        <text class="detail-action">详情与溯源 ›</text>
+      </view>
+
       <view v-if="detailsExpanded && hasExtraDetails" class="card-footer">
         <view class="footer-meta">
           <text v-if="item.source_start_message_id || item.source_message_id" class="source-text">
@@ -83,7 +88,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { MemoryChunk } from "@/types/memories";
-import { computeImportanceDots, getMemoryTypeMeta } from "@/utils/memoryGraphView";
+import { computeImportanceDots, getMemoryTypeMeta, recordDate } from "@/utils/memoryGraphView";
 
 const props = withDefaults(
   defineProps<{
@@ -101,6 +106,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  (e: "open-detail", id: number): void;
   (e: "start-edit", item: MemoryChunk): void;
   (e: "update:editing-content", value: string): void;
   (e: "cancel-edit"): void;
@@ -150,6 +156,15 @@ defineExpose({ getMemoryTypeLabel, formatMemorySource, draftContent });
 </script>
 
 <style scoped>
+.detail-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10rpx 0;
+  color: var(--app-color-text-muted, #68766f);
+  font-size: 22rpx;
+}
+.detail-action { font-size: 24rpx; color: var(--app-color-primary-strong, #427a6a); font-weight: 600; }
 .memory-card {
   --seal-color: #3f7e6d;
   --seal-soft: rgba(112, 174, 155, 0.14);

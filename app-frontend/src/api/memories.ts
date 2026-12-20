@@ -14,6 +14,7 @@ import type {
   ConsolidationReviewInput,
   ConsolidationScanMode,
   SessionKnowledgeGraphResponse,
+  MemoryDetail,
 } from "../types/memories";
 
 /** 只读当前故事的记忆后台处理状态。 */
@@ -184,4 +185,10 @@ export async function reviewMemoryConsolidationGroup(sessionId: number, batchId:
 export async function undoMemoryConsolidation(sessionId: number, batchId: number): Promise<MemoryConsolidation> {
   if (USE_MOCK) throw new Error("离线模式不支持撤销整理");
   return request(`/sessions/${sessionId}/memory-consolidations/${batchId}/undo`, { method: "POST" });
+}
+
+
+export async function getMemoryDetail(sessionId: number, memoryId: number): Promise<MemoryDetail> {
+  if (USE_MOCK) return mock.getMemoryDetail(sessionId, memoryId);
+  return request<MemoryDetail>(`/sessions/${sessionId}/memories/${memoryId}`, { method: "GET" });
 }

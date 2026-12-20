@@ -529,3 +529,70 @@ test('buildGroupStageMembers resolves focus priority, portrait fallback, mood, a
   assert.equal(liveFold.state.shouldShowLiveSpeaker.value, true);
   liveFold.scope.stop();
 });
+
+test('single story graph filters pairs, resets on entity jumps and discards stale refreshes', async () => {
+  const pending = [];
+  const props = vue.reactive({ sessionId: 7, refreshToken: 0, jump: null });
+  const f = component('MemoryGraphPanel', props, {
+    '@/utils/memoryGraphView': createLoader()('utils/memoryGraphView.ts'),
+    '@/api/memories': { getSessionKnowledgeGraph: () => new Promise(resolve => pending.push(resolve)) },
+  });
+  const graph = {
+    session_id: 7, default_focus_key: 'a', evidence_memories: [],
+    entities: ['a', 'b', 'c'].map(key => ({ key, name: key, degree: 2 })),
+    relations: ['b', 'c'].map((key, i) => ({
+      id: i, source_key: 'a', target_key: key, memory_ids: [i], importance: 0.8,
+      temporal_status: i ? 'current' : 'historical',
+    })),
+  };
+  pending.shift()(graph);
+  await flush();
+  const s = f.state;
+  s.showProfile(graph.entities[1]);
+  assert.equal(s.records.value.length, 1);
+  s.period.value = 'current';
+  await flush();
+  assert.equal(s.records.value.length, 0);
+  props.jump = { key: 'b', sequence: 1 };
+  await flush();
+  assert.equal(s.focusKey.value, 'b');
+  assert.equal(s.pair.value, null);
+  assert.equal(s.period.value, 'all');
+  props.refreshToken++;
+  await flush();
+  props.sessionId = 8;
+  await flush();
+  pending[1]({ ...graph, session_id: 8 });
+  pending[0](graph);
+  await flush();
+  assert.equal(s.graph.value.session_id, 8);
+  assert.deepEqual(f.emitted.map(e => e.args[0].session_id), [7, 8]);
+  f.scope.stop();
+});
+
+test('memory reader navigates original cards without accepting late results after switching stories', async () => {
+  const pending = [];
+  const props = vue.reactive({ sessionId: 7, memoryId: 15, graph: null });
+  const f = component('MemoryDetailPanel', props, {
+    '@/utils/memoryGraphView': createLoader()('utils/memoryGraphView.ts'),
+    '@/api/memories': { getMemoryDetail: (session_id, id) => new Promise(resolve =>
+      pending.push(() => resolve({ session_id, memory: { id } }))) },
+  });
+  pending.shift()();
+  await flush();
+  f.state.openOrigin(12);
+  pending.shift()();
+  await flush();
+  assert.equal(f.state.detail.value.memory.id, 12);
+  f.state.back();
+  props.sessionId = 8;
+  props.memoryId = 22;
+  await flush();
+  pending[1]();
+  pending[0]();
+  await flush();
+  assert.equal(f.state.detail.value.memory.id, 22);
+  f.state.back();
+  assert.equal(f.emitted[0].event, 'close');
+  f.scope.stop();
+});

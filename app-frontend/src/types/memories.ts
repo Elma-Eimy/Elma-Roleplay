@@ -16,6 +16,14 @@ export interface MemoryChunk {
   consolidation_id?: number | null;
 }
 
+export interface MemoryDetail {
+  session_id: number;
+  memory: MemoryChunk;
+  origins: MemoryChunk[];
+  source_status: "verified" | "unavailable" | "invalid";
+  messages: Array<Pick<Message, "id" | "role" | "content">>;
+}
+
 export type MemoryScope = "all" | "local" | "inherited";
 
 export type MemoryStatus = "active" | "superseded" | "all";
@@ -183,6 +191,7 @@ export interface KnowledgeGraphRelation {
   target_key: string;
   target_name: string;
   relation_type: string;
+  relation_label?: string;
   description: string;
   importance: number;
   temporal_status: "unknown" | "current" | "historical" | "planned" | string;
