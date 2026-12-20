@@ -313,6 +313,77 @@
   }
   ```
 
+## GET `/sessions/{session_id}/knowledge-graph`
+
+只读返回当前单聊故事线可见且证据仍然有效的知识图谱实体、关系三元组及支撑记忆摘要，严格遵守分支 `fork_message_id` 与平行分支隔离规则，且不返回未确认最后一轮的数据。
+
+* **Response (200 OK)**:
+  ```json
+  {
+    "session_id": 1,
+    "default_focus_key": "林深",
+    "stats": {
+      "entity_count": 2,
+      "relation_count": 1,
+      "local_entity_count": 2,
+      "inherited_entity_count": 0
+    },
+    "entities": [
+      {
+        "key": "林深",
+        "id": 10,
+        "name": "林深",
+        "aliases": ["阿深"],
+        "entity_type": "person",
+        "description": "旧城书店店主",
+        "is_local": true,
+        "degree": 1,
+        "memory_ids": [1]
+      },
+      {
+        "key": "樱花签",
+        "id": 11,
+        "name": "樱花签",
+        "aliases": [],
+        "entity_type": "object",
+        "description": "林深赠予的书签",
+        "is_local": true,
+        "degree": 1,
+        "memory_ids": [1]
+      }
+    ],
+    "relations": [
+      {
+        "id": 5,
+        "source_key": "林深",
+        "source_name": "林深",
+        "target_key": "樱花签",
+        "target_name": "樱花签",
+        "relation_type": "赠送",
+        "description": "林深在下雨天送出了樱花签。",
+        "importance": 0.85,
+        "temporal_status": "unknown",
+        "temporal_note": null,
+        "is_local": true,
+        "memory_ids": [1]
+      }
+    ],
+    "evidence_memories": [
+      {
+        "id": 1,
+        "content": "下雨天林深把一枚樱花签送给了我。",
+        "memory_type": "event",
+        "importance_score": 0.85,
+        "is_local": true,
+        "created_at": "2026-05-23T16:00:19"
+      }
+    ]
+  }
+  ```
+* **Errors**:
+  - `404 Not Found`: 会话不存在或缺少对应 `SessionPersona`。
+  - `409 Conflict`: 请求的 `session_id` 属于群聊会话而非单聊会话。
+
 ## GET `/sessions/{session_id}/memories`
 * **Query Parameters**:
   - `q`: Optional content keyword, at most 200 characters.
