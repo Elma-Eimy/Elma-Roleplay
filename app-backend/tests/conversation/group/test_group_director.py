@@ -15,7 +15,7 @@ from unittest.mock import patch
 from application.group_runtime import group_runtime
 from core.locking import is_session_locked
 from core.models import GroupRound, GroupRoundCandidate, GroupContentItem, Character
-from services.conversation.group import director_service as director, history_service as history
+from services.conversation.group import director_service as director, history_service as history, round_service
 from services.conversation.group.session_service import create_group_session, GroupSessionValidationError
 from services.conversation.session_access import SessionKindConflict
 from scripts.group_chat_prototype.worker import _run_round, ReplayModel, _require_workspace
@@ -206,15 +206,44 @@ class DirectorPrototypeTests(unittest.TestCase):
         self.assertEqual(original, self.db.get(GroupRound, old["round_id"]).user_content)
 
 
-    def test_total_deadline_pauses_without_retry(self):
-        async def slow(stage, parameters, replay, group):
-            if stage == "next_action":
-                await asyncio.Event().wait()
-        group, _, result = self.run_case(intercept=slow, timeout=0.5)
+    def assert_resource_pause(self, group, result):
         self.assertEqual("paused", result["finish_reason"])
         self.assertEqual("resource_paused", result["error_code"])
-        self.assertEqual(1, len(result["calls"]))
         self.assertEqual("failed", history.list_group_rounds(group["session_id"], self.db)["rounds"][0]["status"])
+
+    def test_total_deadline_exhausted_before_first_call(self):
+        capture = round_service.capture_group_calls
+
+        def preparation(*args, **kwargs):
+            snapshot = capture(*args, **kwargs)
+            clock.monotonic.return_value = 0.5
+            return snapshot
+
+        with patch.object(round_service, "time") as clock, patch.object(
+                round_service, "capture_group_calls", preparation):
+            clock.monotonic.return_value = 0.0
+            group, _, result = self.run_case(timeout=0.5)
+        self.assert_resource_pause(group, result)
+        self.assertEqual([], result["calls"])
+
+    def test_total_deadline_pauses_without_retry(self):
+        cancelled = []
+
+        async def slow(stage, parameters, replay, group):
+            clock.monotonic.return_value = 0.5
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.append((stage, parameters["timeout"]))
+                raise
+
+        # 只控制整轮预算的时钟，避免数据库准备耗尽预算。事件循环仍用真实时钟触发 wait_for 取消。
+        with patch.object(round_service, "time") as clock:
+            clock.monotonic.return_value = 0.0
+            group, _, result = self.run_case(intercept=slow, timeout=0.5)
+        self.assert_resource_pause(group, result)
+        self.assertEqual(["next_action"], [call["stage"] for call in result["calls"]])
+        self.assertEqual([("next_action", 0.5)], cancelled)
 
     def test_cancellation_marks_candidate_failed_and_releases_whole_round_lock(self):
         group = asyncio.run(create_group_session(self.cards, self.db))
