@@ -3,7 +3,10 @@
     <view v-for="state in states" :key="state.persona_id" class="member-state">
       <view class="member-overview">
         <AvatarImage class="member-portrait" :src="memberImage(state)" />
-        <view class="member-identity"><text class="member-title">{{ memberName(state.persona_id) }}</text><text class="member-mood">{{ state.current_mood || '心情未记录' }}</text></view>
+        <view class="member-identity">
+          <text class="member-title">{{ memberName(state.persona_id) }}</text>
+          <text class="member-mood">{{ state.current_mood || '心情未记录' }}</text>
+        </view>
       </view>
       <AffectionMeter :score="state.affection_score" :label="`对${userNickname || '你'}的好感`" />
       <button class="detail-toggle" :aria-expanded="!!expanded[state.persona_id]" @tap="expanded[state.persona_id] = !expanded[state.persona_id]">{{ expanded[state.persona_id] ? '收起详情' : '状态与关系' }} <text>{{ expanded[state.persona_id] ? '−' : '＋' }}</text></button>
@@ -50,17 +53,17 @@ const insightLabel = (insight: GroupMemberInsight) => insight.kind === "cognitio
 </script>
 
 <style scoped>
-.member-states { display: flex; flex-direction: column; gap: 20rpx; }
-.member-state { padding: 24rpx; border: 1px solid var(--app-color-border); border-radius: 24rpx; background: var(--app-color-background); }
-.member-overview { display: flex; align-items: center; gap: 20rpx; }
-.member-identity { flex: 1; min-width: 0; }
-.member-title { display: block; font-size: 28rpx; font-weight: 650; overflow-wrap: anywhere; }
-.member-portrait { width: 80rpx; height: 80rpx; border-radius: 24rpx; flex-shrink: 0; }
-.member-mood { display: block; margin-top: 6rpx; color: var(--app-color-text-secondary); font-size: 24rpx; }
-.detail-toggle { display: flex; align-items: center; justify-content: space-between; min-height: 80rpx; margin: 0; padding: 12rpx 0 0; background: transparent; color: var(--app-color-primary-strong); font-size: 24rpx; line-height: 1.5; text-align: left; }
+.member-states { display: flex; flex-direction: column; gap: 16rpx; }
+.member-state { padding: 22rpx; border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); border-radius: 22rpx; background: var(--app-color-surface, #ffffff); }
+.member-overview { display: flex; align-items: center; gap: 18rpx; margin-bottom: 14rpx; }
+.member-identity { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.member-title { font-size: 27rpx; font-weight: 650; color: var(--app-color-text-primary, #26332e); overflow-wrap: anywhere; }
+.member-portrait { width: 72rpx; height: 72rpx; border-radius: 20rpx; flex-shrink: 0; background: var(--app-color-surface-muted, #f1f5f3); }
+.member-mood { padding: 3rpx 14rpx; border-radius: 999rpx; background: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14)); color: var(--app-color-primary-strong, #427a6a); font-size: 20rpx; font-weight: 600; flex-shrink: 0; }
+.detail-toggle { display: flex; align-items: center; justify-content: space-between; min-height: 68rpx; margin: 10rpx 0 0; padding: 12rpx 0 0; border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08)); background: transparent; color: var(--app-color-primary-strong, #427a6a); font-size: 23rpx; font-weight: 600; line-height: 1.4; text-align: left; }
 .detail-toggle::after { border: 0; }
-.member-detail { padding-top: 10rpx; }
-.state-label { display: block; margin-top: 20rpx; color: var(--app-color-primary-strong); font-size: 24rpx; font-weight: 600; }
-.state-copy { display: block; margin-top: 10rpx; color: var(--app-color-text-secondary); font-size: 24rpx; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.insight { margin-top: 16rpx; padding-left: 20rpx; border-left: 2px solid var(--app-color-primary-soft); }
+.member-detail { padding-top: 6rpx; display: flex; flex-direction: column; gap: 8rpx; }
+.state-label { display: block; margin-top: 14rpx; color: var(--app-color-primary-strong, #427a6a); font-size: 22rpx; font-weight: 650; }
+.state-copy { display: block; margin-top: 4rpx; color: var(--app-color-text-secondary, #64716b); font-size: 23rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.insight { margin-top: 10rpx; padding: 10rpx 14rpx; border-radius: 0 12rpx 12rpx 0; background: var(--app-color-surface-muted, #f1f5f3); border-left: 4rpx solid var(--app-color-primary, #70ae9b); }
 </style>

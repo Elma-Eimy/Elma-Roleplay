@@ -225,10 +225,34 @@ test('group candidate modal resolves selected status, candidate labels and previ
   }, {});
   assert.equal(f.state.isSelected(22), true);
   assert.equal(f.state.isSelected(21), false);
+  assert.equal(f.state.activeCandidateId.value, 21);
+  assert.equal(f.state.activeCandidate.value.candidate_id, 21);
   assert.equal(f.state.candidateStatus('failed', 'resource_paused'), '已暂停');
   assert.equal(f.state.candidateStatus('failed', 'timeout'), '未完成');
   assert.equal(f.state.candidateStatus('awaiting_confirmation', null), '完整结果');
   assert.deepEqual(JSON.parse(JSON.stringify(f.state.previewPortraits.value)), [{ persona_id: 1, portrait_id: 9, image_path: 'p9.png' }]);
+  f.scope.stop();
+});
+
+test('shared drawer defaults to story tab, supports switching, and resets on reopen or session switch', async () => {
+  const props = vue.reactive({ isOpen: true, sessionId: 10, backgroundMode: 'clean', profile: { name: '甲', character: { id: 1 }, affection: 20, mood: '平静', cognition: null } });
+  const f = component('ChatDrawer', props, {
+    '@/store/chatSettingsStore': { useChatSettingsStore: () => ({}) },
+    '@/api/config': { getBaseUrl: () => 'isolated' },
+    '@/api/characters': { getAvatarUrl: s => s },
+  }, { getSystemInfoSync: () => ({ platform: 'test' }) });
+  assert.equal(f.state.activeTab.value, 'story');
+  assert.equal(f.state.showDebugTools.value, false);
+  f.state.activeTab.value = 'settings';
+  f.state.showDebugTools.value = true;
+  props.sessionId = 11;
+  await flush();
+  assert.equal(f.state.activeTab.value, 'story');
+  assert.equal(f.state.showDebugTools.value, false);
+  f.state.activeTab.value = 'settings';
+  props.isOpen = false;
+  await flush();
+  assert.equal(f.state.activeTab.value, 'story');
   f.scope.stop();
 });
 
@@ -258,6 +282,7 @@ test('group utterances fold avatar and name only for consecutive utterances from
 });
 
 test('memory item card formats labels, source ranges, and propagates inline edits', () => {
+  const realMemoryGraphView = createLoader()('utils/memoryGraphView.ts');
   const f = component('MemoryItemCard', {
     item: {
       id: 7,
@@ -271,7 +296,9 @@ test('memory item card formats labels, source ranges, and propagates inline edit
     isEditing: true,
     editingContent: '原始内容',
     editable: true,
-  }, {});
+  }, {
+    '@/utils/memoryGraphView': realMemoryGraphView,
+  });
   assert.equal(f.state.getMemoryTypeLabel('Preference'), '偏好');
   assert.equal(f.state.getMemoryTypeLabel('unknown_type'), '其他');
   assert.equal(f.state.formatMemorySource({ source_start_message_id: 12, source_message_id: 15 }), '消息 #12–#15');

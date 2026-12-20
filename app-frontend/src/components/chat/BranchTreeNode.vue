@@ -16,48 +16,48 @@
         @longpress="onLongPress"
         @contextmenu.prevent="onLongPress"
       >
-        <!-- 状态徽章 -->
-        <view v-if="(currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId) || node.id === latestSessionId" class="card-badges">
-          <view v-if="currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId" class="current-badge">
-            <view class="current-badge-dot"></view>
-            <text class="current-badge-text">当前宇宙</text>
-          </view>
-          <view v-if="node.id === latestSessionId" class="latest-badge">
-            <text class="latest-badge-text">最新活跃</text>
-          </view>
-        </view>
-
         <!-- 卡片头部信息 -->
         <view class="card-header">
-          <text class="card-title">{{ node.title || '平行宇宙' }}</text>
-          
-          <view class="card-meta">
-            <view v-if="node.persona?.affection_score !== undefined" class="meta-tag affection">
-              <image class="affection-heart-icon-node" src="/static/icons/meta_heart.svg" mode="aspectFit" />
-              <text class="tag-val">{{ node.persona.affection_score }}</text>
+          <text class="card-title">{{ node.title || '未命名故事' }}</text>
+          <view
+            v-if="(currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId) || node.id === latestSessionId"
+            class="card-badges"
+          >
+            <view v-if="currentSessionId !== undefined && currentSessionId !== null && node.id === currentSessionId" class="current-badge">
+              <view class="current-badge-dot"></view>
+              <text class="current-badge-text">当前所在</text>
             </view>
-            <view v-if="node.persona?.current_mood" class="meta-tag mood">
-              <text class="tag-val">{{ node.persona.current_mood }}</text>
+            <view v-if="node.id === latestSessionId" class="latest-badge">
+              <text class="latest-badge-text">最近续写</text>
             </view>
           </view>
         </view>
 
         <!-- 聊天信息预览 -->
-        <text class="card-preview">{{ node.lastMessage || '开启新的聊天...' }}</text>
-        
+        <text class="card-preview">{{ node.lastMessage || '从这里开始新的故事…' }}</text>
+
+        <!-- 状态标签 -->
+        <view v-if="node.persona?.affection_score !== undefined || node.persona?.current_mood" class="card-meta">
+          <view v-if="node.persona?.affection_score !== undefined" class="meta-tag affection">
+            <image class="affection-heart-icon-node" src="/static/icons/meta_heart.svg" mode="aspectFit" />
+            <text class="tag-val">{{ node.persona.affection_score }}</text>
+          </view>
+          <view v-if="node.persona?.current_mood" class="meta-tag mood">
+            <text class="tag-val">{{ node.persona.current_mood }}</text>
+          </view>
+        </view>
+
         <!-- 卡片底部操作栏 -->
         <view class="card-footer">
           <text class="card-date">{{ formattedDate }}</text>
-          
+
           <view class="card-actions">
-            <!-- 从此分叉按钮 -->
             <view class="action-btn branch" @tap.stop="onBranch">
               <image class="action-icon" src="/static/icons/header_plus.svg" mode="aspectFit" />
-              <text class="action-text">分叉新宇宙</text>
+              <text class="action-text">从此分叉</text>
             </view>
-            <!-- 进入时空按钮 -->
             <view class="action-btn enter" @tap.stop="onTap">
-              <text class="action-text enter-text">进入 →</text>
+              <text class="action-text enter-text">继续 ›</text>
             </view>
           </view>
         </view>
@@ -197,69 +197,60 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 
 .node-card:active {
   transform: scale(0.985);
-  border-color: rgba(112, 174, 155, 0.32);
-  box-shadow: 0 6rpx 18rpx rgba(45, 72, 62, 0.08);
+  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
-/* 最新时空的高亮框线 */
+/* 最新故事的高亮框线 */
 .node-card.is-latest {
-  border-color: rgba(112, 174, 155, 0.42);
-  box-shadow: 0 8rpx 22rpx rgba(79, 142, 124, 0.1), 0 0 0 1px rgba(112, 174, 155, 0.18);
-  background: linear-gradient(145deg, var(--app-color-surface, #ffffff), var(--app-color-surface-muted, #f1f5f3));
+  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+  background-color: var(--app-color-surface, #ffffff);
 }
 
 .node-card.is-current {
   border-color: var(--app-color-primary, #70ae9b);
-  box-shadow: 0 10rpx 26rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.16)), 0 0 0 2rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.2));
+  box-shadow: var(--app-shadow-soft, 0 8rpx 22rpx rgba(45, 72, 62, 0.08)), 0 0 0 2rpx var(--app-color-primary-soft, rgba(112, 174, 155, 0.2));
 }
 
 .card-badges {
-  position: absolute;
-  top: -16rpx;
-  right: 20rpx;
   display: flex;
   align-items: center;
-  gap: 10rpx;
-  z-index: 2;
+  gap: 8rpx;
+  flex-shrink: 0;
 }
 
 .current-badge {
   display: inline-flex;
   align-items: center;
   gap: 6rpx;
-  background-color: var(--app-color-surface, #ffffff);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
   border: 1px solid var(--app-color-primary, #70ae9b);
-  border-radius: 8rpx;
+  border-radius: 999rpx;
   padding: 3rpx 12rpx;
-  box-shadow: 0 4rpx 12rpx rgba(45, 72, 62, 0.12);
 }
 
 .current-badge-dot {
-  width: 10rpx;
-  height: 10rpx;
+  width: 8rpx;
+  height: 8rpx;
   border-radius: 50%;
-  background-color: var(--app-color-primary, #70ae9b);
+  background-color: var(--app-color-primary-strong, #427a6a);
 }
 
 .current-badge-text {
-  font-size: 20rpx;
+  font-size: 19rpx;
   color: var(--app-color-primary-strong, #427a6a);
   font-weight: 650;
-  letter-spacing: 0.4px;
 }
 
 .latest-badge {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
-  border-radius: 8rpx;
-  padding: 4rpx 12rpx;
-  box-shadow: 0 4rpx 12rpx rgba(79, 142, 124, 0.24);
+  background-color: var(--app-tone-amber-soft, rgba(186, 134, 78, 0.14));
+  border-radius: 999rpx;
+  padding: 3rpx 12rpx;
 }
 
 .latest-badge-text {
-  font-size: 20rpx;
-  color: #ffffff;
+  font-size: 19rpx;
+  color: var(--app-tone-amber, #a16f37);
   font-weight: 600;
-  letter-spacing: 0.5px;
 }
 
 .card-header {
@@ -270,42 +261,43 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 }
 
 .card-title {
-  font-size: 32rpx;
-  font-weight: 600;
+  font-size: 29rpx;
+  font-weight: 650;
   color: var(--app-color-text-primary, #26332e);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   flex: 1;
+  min-width: 0;
 }
 
 .card-meta {
   display: flex;
+  flex-wrap: wrap;
   gap: 8rpx;
-  flex-shrink: 0;
 }
 
 .meta-tag {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4rpx;
-  font-size: 22rpx;
-  background-color: var(--app-color-background, #f7f9f7);
+  gap: 5rpx;
+  font-size: 20rpx;
+  background-color: var(--app-color-surface-muted, #f1f5f3);
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-  padding: 6rpx 16rpx;
-  border-radius: 40rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
 }
 
 .meta-tag.affection {
   font-weight: 600;
-  color: var(--app-color-danger, #d9655d);
-  background-color: rgba(217, 101, 93, 0.06);
-  border-color: rgba(217, 101, 93, 0.14);
+  color: var(--app-tone-plum, #9c5b6d);
+  background-color: var(--app-tone-plum-soft, rgba(156, 91, 109, 0.13));
+  border-color: transparent;
 }
 
 .affection-heart-icon-node {
-  width: 20rpx;
-  height: 20rpx;
+  width: 18rpx;
+  height: 18rpx;
   flex-shrink: 0;
 }
 
@@ -315,44 +307,46 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 }
 
 .card-preview {
-  font-size: 28rpx;
+  font-size: 25rpx;
   color: var(--app-color-text-secondary, #64716b);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.4;
-  min-height: 38rpx;
+  line-height: 1.5;
+  min-height: 36rpx;
 }
 
 .card-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 4rpx;
+  gap: 12rpx;
+  margin-top: 2rpx;
   border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   padding-top: 12rpx;
 }
 
 .card-date {
-  font-size: 22rpx;
-  color: var(--app-color-text-muted, #89958f);
+  font-size: 21rpx;
+  color: var(--app-color-text-muted, #68766f);
   font-weight: 500;
 }
 
 .card-actions {
   display: flex;
-  gap: 16rpx;
+  gap: 12rpx;
 }
 
 .action-btn {
   display: flex;
   align-items: center;
   gap: 6rpx;
-  padding: 10rpx 20rpx;
-  border-radius: 30rpx;
-  background-color: var(--app-color-background, #f7f9f7);
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  background-color: var(--app-color-surface-muted, #f1f5f3);
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   transition: all 0.2s;
 }
 
@@ -361,32 +355,33 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 }
 
 .action-btn.enter {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  border-color: var(--app-color-primary, #70ae9b);
 }
 
 .action-btn.enter:active {
-  background-color: #427a6a;
+  opacity: 0.85;
 }
 
 .action-icon {
-  width: 26rpx;
-  height: 26rpx;
+  width: 22rpx;
+  height: 22rpx;
   filter: var(--app-icon-filter, none);
 }
 
 .action-text {
-  font-size: 22rpx;
+  font-size: 21rpx;
   font-weight: 600;
   color: var(--app-color-text-secondary, #64716b);
 }
 
 .action-text.enter-text {
-  color: #ffffff;
+  color: var(--app-color-primary-strong, #427a6a);
 }
 
 /* ===== 子节点缩进容器 ===== */
 .children-wrapper {
   position: relative;
-  padding-left: 40rpx;
+  padding-left: 32rpx;
 }
 </style>
