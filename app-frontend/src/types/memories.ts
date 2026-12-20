@@ -156,3 +156,55 @@ export interface ConsolidationScanStatus {
   checked_count: number;
   pending_count: number;
 }
+
+export interface KnowledgeGraphStats {
+  entity_count: number;
+  relation_count: number;
+  local_entity_count: number;
+  inherited_entity_count: number;
+}
+
+export interface KnowledgeGraphEntity {
+  key: string;
+  id: number;
+  name: string;
+  aliases: string[];
+  entity_type: string;
+  description: string;
+  is_local: boolean;
+  degree: number;
+  memory_ids: number[];
+}
+
+export interface KnowledgeGraphRelation {
+  id: number;
+  source_key: string;
+  source_name: string;
+  target_key: string;
+  target_name: string;
+  relation_type: string;
+  description: string;
+  importance: number;
+  temporal_status: "unknown" | "current" | "historical" | "planned" | string;
+  temporal_note: string | null;
+  is_local: boolean;
+  memory_ids: number[];
+}
+
+export interface KnowledgeGraphEvidenceMemory {
+  id: number;
+  content: string;
+  memory_type: string;
+  importance_score: number;
+  is_local: boolean;
+  created_at: string | null;
+}
+
+export interface SessionKnowledgeGraphResponse {
+  session_id: number;
+  default_focus_key: string | null;
+  stats: KnowledgeGraphStats;
+  entities: KnowledgeGraphEntity[];
+  relations: KnowledgeGraphRelation[];
+  evidence_memories: KnowledgeGraphEvidenceMemory[];
+}

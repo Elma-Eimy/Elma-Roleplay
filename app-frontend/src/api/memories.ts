@@ -13,6 +13,7 @@ import type {
   MemoryConsolidationHistory,
   ConsolidationReviewInput,
   ConsolidationScanMode,
+  SessionKnowledgeGraphResponse,
 } from "../types/memories";
 
 /** 只读当前故事的记忆后台处理状态。 */
@@ -30,6 +31,21 @@ export async function triggerSummary(
   return request<TriggerSummaryResponse>(
     `/sessions/${sessionId}/trigger_summary`,
     { method: "POST" }
+  );
+}
+
+/**
+ * 获取会话对应的分支隔离知识图谱实体、关系与支撑记忆证据。
+ * GET /sessions/{session_id}/knowledge-graph
+ */
+export async function getSessionKnowledgeGraph(
+  sessionId: number
+): Promise<SessionKnowledgeGraphResponse> {
+  if (USE_MOCK) return mock.getSessionKnowledgeGraph(sessionId);
+
+  return request<SessionKnowledgeGraphResponse>(
+    `/sessions/${sessionId}/knowledge-graph`,
+    { method: "GET" }
   );
 }
 

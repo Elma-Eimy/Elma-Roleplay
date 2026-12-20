@@ -54,39 +54,39 @@ const draft = computed({
 
 <style scoped>
 .add-memory-container {
-  padding: 18rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
-  background-color: #ffffff;
-  border-top: 1px solid rgba(0, 0, 0, 0.04);
+  padding: 14rpx 28rpx calc(18rpx + env(safe-area-inset-bottom));
+  background-color: var(--app-color-surface, #ffffff);
+  border-top: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   flex-shrink: 0;
 }
 
 .add-trigger {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 18rpx 20rpx;
-  border: 1px solid rgba(88, 86, 214, 0.1);
+  gap: 14rpx;
+  padding: 14rpx 18rpx;
+  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.1));
   border-radius: 18rpx;
-  background-color: rgba(88, 86, 214, 0.055);
-  transition: transform 0.2s, background-color 0.2s;
+  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.1));
+  transition: transform 0.16s ease, background-color 0.16s ease;
 }
 
 .add-trigger:active {
   transform: scale(0.99);
-  background-color: rgba(88, 86, 214, 0.09);
+  background-color: var(--app-color-surface-muted, #f1f5f3);
 }
 
 .add-trigger-icon {
-  width: 54rpx;
-  height: 54rpx;
+  width: 48rpx;
+  height: 48rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   border-radius: 50%;
-  background-color: #5856d6;
+  background-color: var(--app-color-primary-strong, #427a6a);
   color: #ffffff;
-  font-size: 36rpx;
+  font-size: 32rpx;
   font-weight: 400;
   line-height: 1;
 }
@@ -94,7 +94,7 @@ const draft = computed({
 .add-trigger-copy {
   display: flex;
   flex-direction: column;
-  gap: 3rpx;
+  gap: 2rpx;
 }
 
 .add-trigger-title {
@@ -111,7 +111,7 @@ const draft = computed({
 .add-composer {
   display: flex;
   flex-direction: column;
-  gap: 14rpx;
+  gap: 12rpx;
 }
 
 .add-composer-header {
@@ -127,29 +127,29 @@ const draft = computed({
 }
 
 .add-composer-cancel {
-  padding: 8rpx 0 8rpx 20rpx;
+  padding: 6rpx 0 6rpx 20rpx;
   color: var(--app-color-text-secondary, #64716b);
   font-size: 23rpx;
 }
 
 .add-textarea {
   width: 100%;
-  height: 140rpx;
+  height: 132rpx;
   background-color: var(--app-color-background, #f7f9f7);
   border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 16rpx;
   padding: 16rpx 20rpx;
   font-size: 26rpx;
   color: var(--app-color-text-primary, #26332e);
-  line-height: 1.4;
+  line-height: 1.45;
   box-sizing: border-box;
 }
 
 .add-submit-btn {
   width: 100%;
   height: 68rpx;
-  background-color: rgba(38, 51, 46, 0.06);
-  border-radius: 16rpx;
+  background-color: var(--app-color-surface-muted, rgba(38, 51, 46, 0.06));
+  border-radius: 999rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -157,7 +157,7 @@ const draft = computed({
 }
 
 .add-submit-btn.is-active {
-  background-color: var(--app-color-primary-strong, #4f8e7c);
+  background-color: var(--app-color-primary-strong, #427a6a);
 }
 
 .submit-btn-text {
