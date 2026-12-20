@@ -93,9 +93,8 @@ defineProps<{
   padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 18rpx;
-  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.84));
-  backdrop-filter: blur(18px);
+  gap: 16rpx;
+  background-color: var(--app-color-surface, #ffffff);
 }
 
 .card-header {

@@ -278,3 +278,73 @@ export function formatYuan(value: number | null): string {
   if (value > 0 && value < 0.0001) return "<¥0.0001";
   return "¥" + value.toFixed(value > 0 && value < 1 ? 4 : 2);
 }
+
+export function addIsoDays(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const utcMs = Date.UTC(y, (m || 1) - 1, d || 1) + deltaDays * 86_400_000;
+  return new Date(utcMs).toISOString().slice(0, 10);
+}
+
+export function trimDailyPointsToExistingSpan(
+  points: TokenUsageDailyPoint[],
+  earliestDate?: string | null,
+): TokenUsageDailyPoint[] {
+  if (!earliestDate || !points.length) return points;
+  const trimmed = points.filter((point) => point.date >= earliestDate);
+  return trimmed.length > 0 ? trimmed : points.slice(-1);
+}
+
+export function computePeriodCursorStep(
+  range: {
+    days: number;
+    start_date: string;
+    end_date: string;
+    earliest_date?: string | null;
+    today?: string;
+  },
+  direction: -1 | 1,
+): { canMove: boolean; nextEndDate: string | null } {
+  const days = range.days;
+  if (!Number.isFinite(days) || days <= 0) {
+    return { canMove: false, nextEndDate: null };
+  }
+  const today = range.today || range.end_date;
+  const earliest = range.earliest_date || null;
+
+  if (direction < 0) {
+    if (!earliest || range.start_date <= earliest) {
+      return { canMove: false, nextEndDate: null };
+    }
+    const minEnd = addIsoDays(earliest, days - 1);
+    const rawPrev = addIsoDays(range.end_date, -days);
+    const nextEnd = rawPrev < minEnd ? minEnd : rawPrev;
+    if (nextEnd >= range.end_date) {
+      return { canMove: false, nextEndDate: null };
+    }
+    return { canMove: true, nextEndDate: nextEnd };
+  }
+
+  if (range.end_date >= today) {
+    return { canMove: false, nextEndDate: null };
+  }
+  const rawNext = addIsoDays(range.end_date, days);
+  if (rawNext >= today) {
+    return { canMove: true, nextEndDate: null };
+  }
+  return { canMove: true, nextEndDate: rawNext };
+}
+
+export function clampWindowEnd(
+  totalCount: number,
+  currentEnd: number,
+  windowSize: number,
+  direction: -1 | 1,
+): number {
+  const safeTotal = Math.max(0, Math.floor(totalCount));
+  const safeWindow = Math.max(1, Math.floor(windowSize));
+  if (safeTotal <= safeWindow) return safeTotal;
+  if (direction < 0) {
+    return Math.max(safeWindow, currentEnd - safeWindow);
+  }
+  return Math.min(safeTotal, currentEnd + safeWindow);
+}

@@ -183,14 +183,46 @@ export function getMockTokenUsageDashboard(
     return true;
   });
 
-  const currentRows = days > 0 ? filtered.filter((row) => row.daysAgo < days) : filtered;
-  const prevRows =
-    days > 0 ? filtered.filter((row) => row.daysAgo >= days && row.daysAgo < days * 2) : [];
+  const todayStr = formatLocalDate(nowMs, tzOffsetMinutes, 0);
+  const earliestDaysAgo = filtered.reduce<number | null>(
+    (max, row) => (max === null || row.daysAgo > max ? row.daysAgo : max),
+    null,
+  );
+  const earliestDate =
+    earliestDaysAgo === null
+      ? null
+      : formatLocalDate(nowMs, tzOffsetMinutes, earliestDaysAgo);
 
-  const endDate = formatLocalDate(nowMs, tzOffsetMinutes, 0);
+  let endOffsetDays = 0;
+  if (days > 0 && params.endDate) {
+    const cleanEnd = params.endDate.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanEnd) && cleanEnd <= todayStr) {
+      const [ty, tm, td] = todayStr.split("-").map(Number);
+      const [ey, em, ed] = cleanEnd.split("-").map(Number);
+      const diffMs = Date.UTC(ty, tm - 1, td) - Date.UTC(ey, em - 1, ed);
+      endOffsetDays = Math.max(0, Math.round(diffMs / 86_400_000));
+    }
+  }
+
+  const currentRows =
+    days > 0
+      ? filtered.filter(
+          (row) => row.daysAgo >= endOffsetDays && row.daysAgo < endOffsetDays + days,
+        )
+      : filtered;
+  const prevRows =
+    days > 0
+      ? filtered.filter(
+          (row) =>
+            row.daysAgo >= endOffsetDays + days &&
+            row.daysAgo < endOffsetDays + days * 2,
+        )
+      : [];
+
+  const endDate = formatLocalDate(nowMs, tzOffsetMinutes, endOffsetDays);
   const startDaysAgo =
     days > 0
-      ? days - 1
+      ? endOffsetDays + days - 1
       : currentRows.reduce((max, row) => Math.max(max, row.daysAgo), 0);
   const startDate = formatLocalDate(nowMs, tzOffsetMinutes, startDaysAgo);
 
@@ -287,9 +319,9 @@ export function getMockTokenUsageDashboard(
   }
 
   const grandTotal = promptTotal + completionTotal;
-  const spanDays = Math.min(365, startDaysAgo + 1);
+  const spanDays = Math.min(365, startDaysAgo - endOffsetDays + 1);
   const dailyTrend: TokenUsageDailyPoint[] = [];
-  for (let offset = spanDays - 1; offset >= 0; offset -= 1) {
+  for (let offset = endOffsetDays + spanDays - 1; offset >= endOffsetDays; offset -= 1) {
     const dateStr = formatLocalDate(nowMs, tzOffsetMinutes, offset);
     const entry = dayMap.get(dateStr);
     const prompt = entry?.prompt ?? 0;
@@ -400,6 +432,8 @@ export function getMockTokenUsageDashboard(
       days,
       start_date: startDate,
       end_date: endDate,
+      earliest_date: earliestDate,
+      today: todayStr,
       tz_offset_minutes: tzOffsetMinutes,
       task_type: taskFilter,
       model: modelFilter,

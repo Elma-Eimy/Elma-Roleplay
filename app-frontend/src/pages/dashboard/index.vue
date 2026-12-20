@@ -78,6 +78,30 @@
               <text class="filter-chip-text">模型：{{ selectedModel }} ×</text>
             </view>
           </view>
+
+          <view v-if="selectedDays > 0 && dashboard && (prevStep.canMove || nextStep.canMove || isViewingHistory)" class="cursor-bar">
+            <button
+              class="cursor-btn"
+              :disabled="!prevStep.canMove || isLoading"
+              aria-label="上一周期"
+              @tap="stepPeriod(-1)"
+            >‹</button>
+            <view class="cursor-center">
+              <text class="cursor-range">{{ periodLabel }}</text>
+              <button
+                v-if="isViewingHistory"
+                class="cursor-today"
+                :disabled="isLoading"
+                @tap="resetToToday"
+              >回今天</button>
+            </view>
+            <button
+              class="cursor-btn"
+              :disabled="!nextStep.canMove || isLoading"
+              aria-label="下一周期"
+              @tap="stepPeriod(1)"
+            >›</button>
+          </view>
         </view>
 
         <!-- 首次加载骨架屏 -->
@@ -106,18 +130,18 @@
           class="state-wrap"
         >
           <AppEmptyState
-            :title="selectedDays === 0 ? '故事账本尚未落笔' : `近 ${selectedDays} 天暂无记录`"
+            :title="selectedDays === 0 ? '故事账本尚未落笔' : '当前区间暂无记录'"
             :description="
               selectedDays === 0
                 ? '系统已开启全链路用量采集。从下一次单聊、群聊或记忆整理开始，每次 Prompt 消耗与缓存命中都会自动记入这里。'
-                : '当前时间窗口内没有模型调用记录，你可以切换查看全部历史或回到会话开启新故事。'
+                : '当前时间窗口内没有模型调用记录，你可以切换查看累计记录或回到会话开启新故事。'
             "
           >
             <template #actions>
               <AppPrimaryButton
-                :label="selectedDays === 0 ? '回到会话' : '查看全部历史'"
+                :label="selectedDays === 0 ? '回到会话' : (isViewingHistory ? '回到今天' : '查看累计记录')"
                 block
-                @tap="selectedDays === 0 ? goToSessions() : selectDays(0)"
+                @tap="selectedDays === 0 ? goToSessions() : (isViewingHistory ? resetToToday() : selectDays(0))"
               />
             </template>
           </AppEmptyState>
@@ -156,20 +180,23 @@
                   <view class="meter-fill" :style="{ width: dashboard.summary.cache_hit_rate * 100 + '%' }"></view>
                 </view>
                 <view class="legend">
-                  <text>命中 {{ formatCompactTokens(dashboard.summary.cached_tokens) }}</text>
-                  <text>未命中 {{ formatCompactTokens(dashboard.summary.uncached_prompt_tokens) }}</text>
-                  <text>输出 {{ formatCompactTokens(dashboard.summary.completion_tokens) }}</text>
+                  <view class="legend-group">
+                    <text class="legend-item"><text class="legend-dot is-hit">●</text> 命中 {{ formatCompactTokens(dashboard.summary.cached_tokens) }}</text>
+                    <text class="legend-item"><text class="legend-dot is-miss">●</text> 未命中 {{ formatCompactTokens(dashboard.summary.uncached_prompt_tokens) }}</text>
+                  </view>
+                  <view class="legend-divider" aria-hidden="true"></view>
+                  <text class="legend-item"><text class="legend-dot is-out">●</text> 输出 {{ formatCompactTokens(dashboard.summary.completion_tokens) }}</text>
                 </view>
               </view>
             </view>
             <view class="stats">
               <view class="stat">
                 <text>{{ partial ? "部分估算" : "预计费用" }}</text>
-                <text class="figure">{{ formatYuan(quote.cost) }}</text>
+                <text class="figure" :class="{ 'is-empty': quote.cost === null }">{{ formatYuan(quote.cost) }}</text>
               </view>
               <view class="stat">
                 <text>缓存{{ (quote.saved ?? 0) < 0 ? "额外费用" : "节省" }}</text>
-                <text class="figure accent">{{ formatYuan(quote.saved === null ? null : Math.abs(quote.saved)) }}</text>
+                <text class="figure accent" :class="{ 'is-empty': quote.saved === null }">{{ formatYuan(quote.saved === null ? null : Math.abs(quote.saved)) }}</text>
               </view>
               <view class="stat">
                 <text>调用次数</text>
@@ -178,13 +205,18 @@
             </view>
             <view class="settings-line">
               <text class="coverage">{{ costNote }}</text>
-              <button v-if="dashboard.by_model.length" class="price-link" :disabled="isLoading" @tap="editing = !editing">{{ editing ? "收起" : "设置单价" }} ›</button>
+              <button v-if="dashboard.by_model.length" class="price-link" :disabled="isLoading" @tap="editing = !editing">{{ editing ? "收起单价" : "设置单价 ›" }}</button>
             </view>
           </view>
           <DashboardPricing v-if="editing" :models="modelNames" :prices="prices" :storage-key="priceKey"
             @save="savePrices" @close="editing = false" />
 
-          <DashboardTrendChart :points="dashboard.daily_trend" :summary="dashboard.summary" />
+          <DashboardTrendChart
+            :points="visibleDailyTrend"
+            :summary="dashboard.summary"
+            :window-size="selectedDays === 7 ? 7 : 15"
+            :allow-paging="selectedDays === 0"
+          />
 
           <!-- 4. 按任务与模型用量画廊 -->
           <view class="breakdown-grid">
@@ -236,6 +268,8 @@ import {
   validPrice,
   type ModelPrice,
   getTaskMeta,
+  trimDailyPointsToExistingSpan,
+  computePeriodCursorStep,
 } from "@/utils/dashboardLedger";
 import { onServerChange } from "@/utils/connectionEvents";
 import AppSoftGlow from "@/components/common/AppSoftGlow.vue";
@@ -253,9 +287,8 @@ import DashboardRecentCalls from "@/components/dashboard/DashboardRecentCalls.vu
 
 const RANGE_OPTIONS: Array<{ label: string; value: TokenUsageDaysOption }> = [
   { label: "7 天", value: 7 },
-  { label: "30 天", value: 30 },
-  { label: "90 天", value: 90 },
-  { label: "全部", value: 0 },
+  { label: "15 天", value: 15 },
+  { label: "累计", value: 0 },
 ];
 
 const MODEL_COLORS = [
@@ -269,7 +302,8 @@ const MODEL_COLORS = [
 const chatSettingsStore = useChatSettingsStore();
 const isMockMode = USE_MOCK;
 
-const selectedDays = ref<TokenUsageDaysOption>(30);
+const selectedDays = ref<TokenUsageDaysOption>(7);
+const selectedEndDate = ref<string | null>(null);
 const selectedTask = ref<TokenUsageTaskType | null>(null);
 const selectedModel = ref<string | null>(null);
 const dashboard = ref<TokenUsageDashboardResponse | null>(null);
@@ -319,18 +353,36 @@ async function loadDashboard() {
   try {
     const result = await getTokenUsageDashboard({
       days: selectedDays.value,
+      endDate: selectedDays.value > 0 ? selectedEndDate.value : null,
       taskType: selectedTask.value,
       model: selectedModel.value,
     });
     if (seq !== activeRequestSeq) return;
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !result.summary ||
+      !result.range ||
+      !Array.isArray(result.daily_trend) ||
+      !Array.isArray(result.by_task) ||
+      !Array.isArray(result.by_model) ||
+      !Array.isArray(result.recent_calls)
+    ) {
+      throw new Error("账本响应格式异常，请检查服务器连接地址");
+    }
     dashboard.value = result;
   } catch (err) {
     if (seq !== activeRequestSeq) return;
     // 刷新失败时保留上次结果，筛选条件同步回到该份数据的范围。
     if (dashboard.value) {
-      selectedDays.value = dashboard.value.range.days as TokenUsageDaysOption;
-      selectedTask.value = dashboard.value.range.task_type as TokenUsageTaskType | null;
-      selectedModel.value = dashboard.value.range.model;
+      const range = dashboard.value.range;
+      selectedDays.value = range.days as TokenUsageDaysOption;
+      selectedEndDate.value =
+        range.days > 0 && range.today && range.end_date < range.today
+          ? range.end_date
+          : null;
+      selectedTask.value = range.task_type as TokenUsageTaskType | null;
+      selectedModel.value = range.model;
     }
     errorMessage.value =
       err instanceof Error ? err.message : "请检查服务器连接与访问密钥后重试";
@@ -346,8 +398,23 @@ function refreshLedger() {
 }
 
 function selectDays(days: TokenUsageDaysOption) {
-  if (selectedDays.value === days) return;
+  if (selectedDays.value === days && selectedEndDate.value === null) return;
   selectedDays.value = days;
+  selectedEndDate.value = null;
+  void loadDashboard();
+}
+
+function stepPeriod(direction: -1 | 1) {
+  if (!dashboard.value || isLoading.value) return;
+  const step = computePeriodCursorStep(dashboard.value.range, direction);
+  if (!step.canMove) return;
+  selectedEndDate.value = step.nextEndDate;
+  void loadDashboard();
+}
+
+function resetToToday() {
+  if (!isViewingHistory.value || isLoading.value) return;
+  selectedEndDate.value = null;
   void loadDashboard();
 }
 
@@ -369,14 +436,51 @@ function goToSessions() {
   });
 }
 
+const prevStep = computed(() =>
+  dashboard.value
+    ? computePeriodCursorStep(dashboard.value.range, -1)
+    : { canMove: false, nextEndDate: null },
+);
+
+const nextStep = computed(() =>
+  dashboard.value
+    ? computePeriodCursorStep(dashboard.value.range, 1)
+    : { canMove: false, nextEndDate: null },
+);
+
+const isViewingHistory = computed(() =>
+  Boolean(
+    dashboard.value &&
+      dashboard.value.range.days > 0 &&
+      dashboard.value.range.today &&
+      dashboard.value.range.end_date < dashboard.value.range.today,
+  ),
+);
+
+const visibleDailyTrend = computed(() =>
+  dashboard.value
+    ? trimDailyPointsToExistingSpan(
+        dashboard.value.daily_trend,
+        dashboard.value.range.earliest_date,
+      )
+    : [],
+);
+
 const periodLabel = computed(() => {
   if (!dashboard.value) return "";
-  if (dashboard.value.range.days === 0) {
-    const { range, daily_trend } = dashboard.value;
+  const { range, daily_trend } = dashboard.value;
+  if (range.days === 0) {
     const capped = daily_trend.length > 0 && daily_trend[0].date > range.start_date;
-    return `${range.start_date} 起全部${capped ? "（趋势仅近 365 天）" : ""}`;
+    return `${range.start_date} 起累计${capped ? "（趋势仅近 365 天）" : ""}`;
   }
-  return `${dashboard.value.range.start_date} — ${dashboard.value.range.end_date}`;
+  const effectiveStart =
+    range.earliest_date && range.earliest_date > range.start_date
+      ? range.earliest_date
+      : range.start_date;
+  if (effectiveStart >= range.end_date) {
+    return range.end_date;
+  }
+  return `${effectiveStart} — ${range.end_date}`;
 });
 
 const tokenDelta = computed(() => {
@@ -431,6 +535,7 @@ onMounted(() => {
   stopServerListener = onServerChange(() => {
     readPrices();
     dashboard.value = null;
+    selectedEndDate.value = null;
     selectedTask.value = null;
     selectedModel.value = null;
     void loadDashboard();
@@ -445,6 +550,9 @@ onUnmounted(() => {
 });
 
 onShow(() => {
+  // #ifndef H5
+  uni.hideTabBar({ animation: false });
+  // #endif
   readPrices();
   void loadDashboard();
 });

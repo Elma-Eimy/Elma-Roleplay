@@ -8,13 +8,18 @@ import type {
 export async function getTokenUsageDashboard(
   params: TokenUsageQueryParams = {},
 ): Promise<TokenUsageDashboardResponse> {
-  const days = params.days ?? 30;
+  const days = params.days ?? 15;
   const tzOffsetMinutes =
     params.tzOffsetMinutes ?? -new Date().getTimezoneOffset();
+  const endDate =
+    days > 0 && params.endDate && params.endDate.trim()
+      ? params.endDate.trim()
+      : null;
 
   if (USE_MOCK) {
     return getMockTokenUsageDashboard({
       days,
+      endDate,
       tzOffsetMinutes,
       taskType: params.taskType ?? null,
       model: params.model ?? null,
@@ -25,6 +30,9 @@ export async function getTokenUsageDashboard(
     `days=${encodeURIComponent(String(days))}`,
     `tz_offset_minutes=${encodeURIComponent(String(tzOffsetMinutes))}`,
   ];
+  if (endDate) {
+    queryParts.push(`end_date=${encodeURIComponent(endDate)}`);
+  }
   if (params.taskType) {
     queryParts.push(`task_type=${encodeURIComponent(params.taskType)}`);
   }

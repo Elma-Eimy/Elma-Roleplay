@@ -8,10 +8,11 @@ export type TokenUsageTaskType =
   | "tts_preprocess"
   | "other";
 
-export type TokenUsageDaysOption = 7 | 30 | 90 | 0;
+export type TokenUsageDaysOption = 7 | 15 | 0;
 
 export interface TokenUsageQueryParams {
-  days?: TokenUsageDaysOption;
+  days?: number;
+  endDate?: string | null;
   tzOffsetMinutes?: number;
   taskType?: TokenUsageTaskType | null;
   model?: string | null;
@@ -28,6 +29,8 @@ export interface TokenUsageRange {
   days: number;
   start_date: string;
   end_date: string;
+  earliest_date?: string | null;
+  today?: string;
   tz_offset_minutes: number;
   task_type: string | null;
   model: string | null;

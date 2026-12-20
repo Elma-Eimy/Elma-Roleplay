@@ -156,3 +156,155 @@ test("model prices handle free tiers, missing prices, cache premiums and reasoni
   assert.equal(ledger.formatYuan(0.00001), "<¥0.0001");
   assert.equal(ledger.estimateUsage([{ ...row, total_tokens: 42 }], [rate]).incomplete, true);
 });
+
+test("cursor helpers clamp sliding windows to real history without inventing empty leading days", () => {
+  const { ledger, mockApi } = loadDashboardModules();
+
+  const makePoints = (startIso, count) =>
+    Array.from({ length: count }, (_, i) => ({
+      date: ledger.addIsoDays(startIso, i),
+      calls: 1,
+      prompt_tokens: 100,
+      cached_tokens: 50,
+      uncached_prompt_tokens: 50,
+      completion_tokens: 20,
+      reasoning_tokens: 0,
+      total_tokens: 120,
+      cache_hit_rate: 0.5,
+    }));
+
+  const sevenPoints = makePoints("2026-12-14", 7);
+  assert.equal(ledger.trimDailyPointsToExistingSpan(sevenPoints, "2026-12-20").length, 1);
+  assert.equal(ledger.trimDailyPointsToExistingSpan(sevenPoints, "2026-12-20")[0].date, "2026-12-20");
+  assert.equal(ledger.trimDailyPointsToExistingSpan(sevenPoints, null).length, 7);
+
+  // 1 天数据：不可往前也不可往后
+  assert.deepEqual(
+    {
+      ...ledger.computePeriodCursorStep(
+        {
+          days: 7,
+          start_date: "2026-12-14",
+          end_date: "2026-12-20",
+          earliest_date: "2026-12-20",
+          today: "2026-12-20",
+        },
+        -1,
+      ),
+    },
+    { canMove: false, nextEndDate: null },
+  );
+  assert.deepEqual(
+    {
+      ...ledger.computePeriodCursorStep(
+        {
+          days: 7,
+          start_date: "2026-12-14",
+          end_date: "2026-12-20",
+          earliest_date: "2026-12-20",
+          today: "2026-12-20",
+        },
+        1,
+      ),
+    },
+    { canMove: false, nextEndDate: null },
+  );
+
+  // 8 天数据（12-13..12-20），7 天窗口：12-14..12-20 -> 12-13..12-19 (end=12-19) -> 不能再往前 -> 往后回到 null
+  const prev8 = ledger.computePeriodCursorStep(
+    {
+      days: 7,
+      start_date: "2026-12-14",
+      end_date: "2026-12-20",
+      earliest_date: "2026-12-13",
+      today: "2026-12-20",
+    },
+    -1,
+  );
+  assert.deepEqual({ ...prev8 }, { canMove: true, nextEndDate: "2026-12-19" });
+  assert.deepEqual(
+    {
+      ...ledger.computePeriodCursorStep(
+        {
+          days: 7,
+          start_date: "2026-12-13",
+          end_date: "2026-12-19",
+          earliest_date: "2026-12-13",
+          today: "2026-12-20",
+        },
+        -1,
+      ),
+    },
+    { canMove: false, nextEndDate: null },
+  );
+  assert.deepEqual(
+    {
+      ...ledger.computePeriodCursorStep(
+        {
+          days: 7,
+          start_date: "2026-12-13",
+          end_date: "2026-12-19",
+          earliest_date: "2026-12-13",
+          today: "2026-12-20",
+        },
+        1,
+      ),
+    },
+    { canMove: true, nextEndDate: null },
+  );
+
+  // 10 天数据（12-11..12-20），7 天窗口：12-14..12-20 -> 12-11..12-17 (end=12-17)
+  assert.deepEqual(
+    {
+      ...ledger.computePeriodCursorStep(
+        {
+          days: 7,
+          start_date: "2026-12-14",
+          end_date: "2026-12-20",
+          earliest_date: "2026-12-11",
+          today: "2026-12-20",
+        },
+        -1,
+      ),
+    },
+    { canMove: true, nextEndDate: "2026-12-17" },
+  );
+
+  // 20 天数据（12-01..12-20），15 天窗口：12-06..12-20 -> 12-01..12-15 (end=12-15)
+  assert.deepEqual(
+    {
+      ...ledger.computePeriodCursorStep(
+        {
+          days: 15,
+          start_date: "2026-12-06",
+          end_date: "2026-12-20",
+          earliest_date: "2026-12-01",
+          today: "2026-12-20",
+        },
+        -1,
+      ),
+    },
+    { canMove: true, nextEndDate: "2026-12-15" },
+  );
+
+  // clampWindowEnd：贴边保持窗口长度
+  assert.equal(ledger.clampWindowEnd(10, 10, 7, -1), 7);
+  assert.equal(ledger.clampWindowEnd(10, 7, 7, 1), 10);
+  assert.equal(ledger.clampWindowEnd(20, 20, 15, -1), 15);
+  assert.equal(ledger.clampWindowEnd(5, 5, 15, -1), 5);
+
+  // Mock dashboard endDate + earliest_date / today
+  const fixedNow = Date.UTC(2026, 11, 20, 12, 0, 0);
+  const latest = mockApi.getMockTokenUsageDashboard({ days: 7, tzOffsetMinutes: 480 }, fixedNow);
+  assert.equal(latest.range.today, "2026-12-20");
+  assert.ok(typeof latest.range.earliest_date === "string" && latest.range.earliest_date < latest.range.today);
+  const earlier = mockApi.getMockTokenUsageDashboard(
+    { days: 7, endDate: "2026-12-13", tzOffsetMinutes: 480 },
+    fixedNow,
+  );
+  assert.equal(earlier.range.end_date, "2026-12-13");
+  assert.equal(earlier.range.start_date, "2026-12-07");
+  assert.equal(earlier.range.today, "2026-12-20");
+  assert.equal(earlier.daily_trend.length, 7);
+  assert.equal(earlier.daily_trend[6].date, "2026-12-13");
+});
