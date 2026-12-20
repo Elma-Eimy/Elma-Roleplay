@@ -107,3 +107,22 @@ test("applyThemeChrome degrades gracefully when uni chrome APIs or DOM are absen
   assert.equal(applyThemeChrome("light"), "light");
   assert.equal(applyThemeChrome("warm"), "warm");
 });
+
+test("applyThemeChrome skips setTabBarStyle on APP-PLUS while syncing nav and background colors", () => {
+  const uniCalls = { nav: [], bg: [], tab: [] };
+  const fakeUni = {
+    setNavigationBarColor: (opts) => uniCalls.nav.push(opts),
+    setBackgroundColor: (opts) => uniCalls.bg.push(opts),
+    setTabBarStyle: (opts) => uniCalls.tab.push(opts),
+  };
+
+  const { applyThemeChrome } = createLoader({
+    platform: "APP-PLUS",
+    globals: { uni: fakeUni },
+  })("utils/themeChrome.ts");
+
+  assert.equal(applyThemeChrome("dark"), "dark");
+  assert.equal(uniCalls.nav.length, 1);
+  assert.equal(uniCalls.bg.length, 1);
+  assert.equal(uniCalls.tab.length, 0);
+});

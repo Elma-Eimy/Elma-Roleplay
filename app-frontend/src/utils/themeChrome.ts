@@ -129,6 +129,7 @@ function applyPaletteToHost(
     // 非页面上下文或平台不支持时静默忽略
   }
 
+  // #ifndef APP-PLUS
   try {
     const setTabBarStyle = uniHost.setTabBarStyle as
       | ((options: {
@@ -149,6 +150,7 @@ function applyPaletteToHost(
   } catch {
     // 非 TabBar 页面或平台不支持时静默忽略
   }
+  // #endif
 }
 
 function ensureSystemThemeListener(): void {

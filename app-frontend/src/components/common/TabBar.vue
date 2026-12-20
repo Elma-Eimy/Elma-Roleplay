@@ -124,10 +124,26 @@ const switchTab = (url: string) => {
 
   if (targetTab === props.activeTab) return;
 
+  const readErrMsg = (err: unknown) =>
+    err && typeof err === "object" && "errMsg" in err && typeof (err as { errMsg?: unknown }).errMsg === "string"
+      ? (err as { errMsg: string }).errMsg
+      : "";
+
   uni.switchTab({
     url,
-    // 避免快速重复点击导航时产生未处理的 Promise 拒绝。
-    fail: () => {},
+    fail: (err) => {
+      if (/locked/i.test(readErrMsg(err))) return;
+      uni.reLaunch({
+        url,
+        fail: (relaunchErr) => {
+          const detail = readErrMsg(relaunchErr) || readErrMsg(err);
+          uni.showToast({
+            title: detail ? `页面切换失败：${detail}` : "页面切换失败，请重试",
+            icon: "none",
+          });
+        },
+      });
+    },
   });
 };
 </script>

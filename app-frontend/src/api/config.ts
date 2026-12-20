@@ -326,7 +326,35 @@ export async function request<T>(
       header: headers,
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve(res.data as T);
+          if (res.statusCode === 204) {
+            resolve(undefined as T);
+            return;
+          }
+          let payload: unknown = res.data;
+          if (typeof payload === "string") {
+            const trimmed = payload.trim();
+            if (trimmed) {
+              try {
+                payload = JSON.parse(trimmed);
+              } catch {
+                reject(
+                  new Error(
+                    `[API Error ${res.statusCode}] ${endpoint}: 服务器返回了非 JSON 响应，请检查服务器连接地址`
+                  )
+                );
+                return;
+              }
+            }
+          }
+          if (!payload || typeof payload !== "object") {
+            reject(
+              new Error(
+                `[API Error ${res.statusCode}] ${endpoint}: 服务器返回了无效的响应结构，请检查服务器连接地址`
+              )
+            );
+            return;
+          }
+          resolve(payload as T);
         } else {
           const errMsg = typeof res.data === "string" ? res.data : JSON.stringify(res.data);
           reject(new Error(`[API Error ${res.statusCode}] ${endpoint}: ${errMsg}`));

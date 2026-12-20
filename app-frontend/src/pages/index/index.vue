@@ -393,6 +393,9 @@ isAndroid = uni.getSystemInfoSync().platform === 'android';
 const fetchSingleSessions = async (): Promise<HomeSingleSession[]> => {
   try {
     const response = await getRecentSessions(RECENT_SESSION_LIMIT);
+    if (!response || !Array.isArray(response.sessions)) {
+      throw new Error("最近会话响应格式异常");
+    }
     return response.sessions.map(decorateRecentSession);
   } catch (error) {
     // 仅在旧后端尚未提供聚合接口时回退，网络故障时避免制造更多请求。
@@ -407,7 +410,8 @@ const fetchSingleSessions = async (): Promise<HomeSingleSession[]> => {
   const promises = personaStore.characterList.map(async (char) => {
     try {
       const res = await getAllSessions(char.id);
-      const decorated = res.sessions.map((s) => ({
+      const sessions = Array.isArray(res?.sessions) ? res.sessions : [];
+      const decorated = sessions.map((s) => ({
         ...s,
         characterName: char.name,
         characterAvatar: char.avatar_path,
@@ -429,7 +433,7 @@ const fetchSingleSessions = async (): Promise<HomeSingleSession[]> => {
 const fetchGroupSessions = async (): Promise<GroupSessionDetail[]> => {
   try {
     const response = await getGroupSessions(RECENT_SESSION_LIMIT, 0);
-    return response.sessions ?? [];
+    return Array.isArray(response?.sessions) ? response.sessions : [];
   } catch (error) {
     console.warn("Failed to load group sessions", error);
     return [];

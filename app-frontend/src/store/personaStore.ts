@@ -106,18 +106,22 @@ export const usePersonaStore = defineStore("persona", () => {
     try {
       const res = await getCharacters(limit, offset);
       if (!current()) return 0;
+      if (!res || !Array.isArray(res.characters)) {
+        throw new Error("角色列表响应格式异常");
+      }
+      const characters = res.characters;
       if (append) {
         const seen = new Set(characterList.value.map((item) => item.id));
-        const incoming = res.characters.filter((item) => !seen.has(item.id));
+        const incoming = characters.filter((item) => !seen.has(item.id));
         characterList.value = [...characterList.value, ...incoming];
-        characterListHasMore.value = limit !== undefined ? res.characters.length >= limit : false;
+        characterListHasMore.value = limit !== undefined ? characters.length >= limit : false;
       } else {
-        characterList.value = res.characters;
+        characterList.value = characters;
         characterListLoaded.value = true;
         characterListDirty.value = false;
-        characterListHasMore.value = limit !== undefined ? res.characters.length >= limit : false;
+        characterListHasMore.value = limit !== undefined ? characters.length >= limit : false;
       }
-      return res.characters.length;
+      return characters.length;
     } catch (e) {
       console.error("Failed to load characters", e);
       return 0;
