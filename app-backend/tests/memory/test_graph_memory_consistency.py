@@ -179,6 +179,81 @@ class GraphMemoryConsistencyTests(unittest.TestCase):
         self.assertNotIn("北塔", context)
         self.assertNotIn("南塔", context)
 
+    def test_knowledge_graph_read_model_merges_aliases_and_respects_branch_boundaries(self):
+        from services.memory import session_memory_query_service as query_service
+        from routers.session_memories import get_session_knowledge_graph
+        from fastapi import HTTPException
+
+        first = self.fact(
+            entities=[
+                {"name": "小红", "entity_type": "person", "aliases": ["红红"], "description": "主角"},
+                {"name": "蛋糕", "entity_type": "object", "description": "草莓蛋糕"},
+            ]
+        )
+        # 父故事在子故事分叉之后的未来关系不应泄露到子故事图谱
+        self.fact(
+            description="小红后来把蛋糕藏在北塔。",
+            relation="hid",
+            entities=[{"name": "北塔", "entity_type": "location", "description": "禁地"}],
+        )
+        parent_graph = query_service.query_session_knowledge_graph(
+            session_id=self.parent_session.id, db=self.db
+        )
+        self.assertEqual(self.parent_session.id, parent_graph["session_id"])
+        self.assertEqual(3, parent_graph["stats"]["entity_count"])
+        self.assertEqual(2, parent_graph["stats"]["relation_count"])
+        hong = next(item for item in parent_graph["entities"] if item["name"] == "小红")
+        self.assertEqual(["红红"], hong["aliases"])
+        self.assertIn(first.id, hong["memory_ids"])
+        self.assertTrue(any(mem["id"] == first.id for mem in parent_graph["evidence_memories"]))
+
+        child_graph = get_session_knowledge_graph(self.child_session.id, self.db)
+        child_names = {item["name"] for item in child_graph["entities"]}
+        self.assertIn("小红", child_names)
+        self.assertIn("蛋糕", child_names)
+        self.assertNotIn("北塔", child_names)
+        self.assertEqual(0, child_graph["stats"]["local_entity_count"])
+        self.assertEqual(2, child_graph["stats"]["inherited_entity_count"])
+
+        # 删除支撑记忆后，关联实体与关系应立即失效
+        delete_memory_chunk(first.id, self.db)
+        after_delete = query_service.query_session_knowledge_graph(
+            session_id=self.child_session.id, db=self.db
+        )
+        self.assertEqual(0, after_delete["stats"]["entity_count"])
+        self.assertEqual(0, after_delete["stats"]["relation_count"])
+        self.assertEqual([], after_delete["evidence_memories"])
+
+        # 删除末轮确认消息后，未确认轮次不得出现在父图谱
+        confirmation = self.db.query(ChatMessage).filter(
+            ChatMessage.session_id == self.parent_session.id,
+            ChatMessage.role == MessageRole.user,
+        ).order_by(ChatMessage.id.desc()).first()
+        self.db.delete(confirmation)
+        self.db.commit()
+        unconfirmed = query_service.query_session_knowledge_graph(
+            session_id=self.parent_session.id, db=self.db
+        )
+        self.assertEqual(0, unconfirmed["stats"]["relation_count"])
+
+        with self.assertRaises(HTTPException) as ctx:
+            get_session_knowledge_graph(999999, self.db)
+        self.assertEqual(404, ctx.exception.status_code)
+
+    def test_knowledge_graph_self_loop_counts_degree_once(self):
+        from services.memory import session_memory_query_service as query_service
+
+        self._upsert(
+            self.parent_persona,
+            [{"name": "小红", "entity_type": "person", "description": "自省中"}],
+            [{"source": "小红", "target": "小红", "relation_type": "reflects", "description": "小红在反思。", "importance": 0.7}],
+        )
+        graph = query_service.query_session_knowledge_graph(
+            session_id=self.parent_session.id, db=self.db
+        )
+        hong = next(item for item in graph["entities"] if item["name"] == "小红")
+        self.assertEqual(1, hong["degree"])
+
 
 class GraphExtractionIntegrationTests(unittest.TestCase):
     setUp = extraction_fixture.MemoryCardExtractionFixture.setUp

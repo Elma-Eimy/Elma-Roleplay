@@ -321,3 +321,14 @@ def get_character_memory_overview(
         "offset": offset,
         "has_more": page["has_more"],
     }
+
+
+def query_session_knowledge_graph(*, session_id: int, db: DBSession) -> dict:
+    """Return the branch-aware knowledge graph read model for a single-chat session."""
+    from services.memory import graph_service
+
+    session = get_single_session(session_id, db)
+    if session is None or session.persona is None:
+        raise MemoryQueryNotFoundError("Session or Persona not found")
+    payload = graph_service.build_persona_knowledge_graph(session.persona.id, db)
+    return {"session_id": session_id, **payload}

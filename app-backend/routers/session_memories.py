@@ -68,6 +68,18 @@ def trigger_cognition_update(session_id: int, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/{session_id}/knowledge-graph")
+def get_session_knowledge_graph(session_id: int, db: Session = Depends(get_db)):
+    """只读返回当前故事分支隔离后的知识图谱实体、关系与支撑记忆证据。"""
+    try:
+        return session_memory_query_service.query_session_knowledge_graph(
+            session_id=session_id,
+            db=db,
+        )
+    except session_memory_query_service.MemoryQueryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/{session_id}/memories")
 def get_session_memories(
     session_id: int,

@@ -349,6 +349,193 @@ def retrieve_graph_recall(
 
 
 @session_kind_agnostic('按显式人格隔离图谱，调用方负责选择成员')
+def build_persona_knowledge_graph(
+    persona_id: int,
+    db: Session,
+    *,
+    before_message_id: int | None = None,
+) -> dict:
+    """Build a branch-aware read model of entities, relations, and supporting memories."""
+    ancestor_ids = get_ancestor_persona_ids(persona_id, db) or [persona_id]
+    persona_priority = {pid: index for index, pid in enumerate(ancestor_ids)}
+    entities, relations = load_graph_view(persona_id, db, before_message_id)
+    if not entities:
+        return {
+            "default_focus_key": None,
+            "stats": {
+                "entity_count": 0,
+                "relation_count": 0,
+                "local_entity_count": 0,
+                "inherited_entity_count": 0,
+            },
+            "entities": [],
+            "relations": [],
+            "evidence_memories": [],
+        }
+
+    effective_entities = _effective_entities(entities, persona_priority)
+    entity_memory_ids: dict[str, list[int]] = defaultdict(list)
+    for row in sorted(
+        entities,
+        key=lambda item: (
+            persona_priority.get(item.persona_id, 999),
+            -(item.source_message_id_bound or 0),
+            -item.id,
+        ),
+    ):
+        key = normalize_entity_name(row.name)
+        if key in effective_entities:
+            entity_memory_ids[key].extend(_memory_ids(row))
+
+    entity_by_id = {entity.id: entity for entity in entities}
+    all_relation_support_ids = {mid for relation in relations for mid in _memory_ids(relation)}
+    all_entity_support_ids = {mid for mids in entity_memory_ids.values() for mid in mids}
+    all_support_ids = all_relation_support_ids | all_entity_support_ids
+    memory_rows = (
+        {
+            row.id: row
+            for row in db.query(MemoryChunk).filter(MemoryChunk.id.in_(all_support_ids)).all()
+        }
+        if all_support_ids
+        else {}
+    )
+    temporal = {
+        mid: (row.temporal_status or "unknown", row.temporal_note or "")
+        for mid, row in memory_rows.items()
+    }
+
+    effective_relations: dict[tuple[str, str, str], GraphRelation] = {}
+    for relation in sorted(
+        relations,
+        key=lambda item: (
+            persona_priority.get(item.persona_id, 999),
+            -(item.source_message_id_bound or 0),
+            -item.id,
+        ),
+    ):
+        source = entity_by_id.get(relation.source_id)
+        target = entity_by_id.get(relation.target_id)
+        if source is None or target is None:
+            continue
+        source_key = normalize_entity_name(source.name)
+        target_key = normalize_entity_name(target.name)
+        if source_key not in effective_entities or target_key not in effective_entities:
+            continue
+        temporal_key = sorted({temporal[mid] for mid in _memory_ids(relation) if mid in temporal})
+        relation_key = json.dumps([_relation_type_key(relation.relation_type), temporal_key], ensure_ascii=False)
+        triple = (source_key, relation_key, target_key)
+        if triple not in effective_relations:
+            effective_relations[triple] = relation
+
+    degrees: dict[str, int] = defaultdict(int)
+    relation_items = []
+    used_support_ids = set()
+    for (source_key, _relation_key, target_key), relation in effective_relations.items():
+        source_entity = effective_entities[source_key]
+        target_entity = effective_entities[target_key]
+        degrees[source_key] += 1
+        if target_key != source_key:
+            degrees[target_key] += 1
+        support_ids = list(dict.fromkeys(_memory_ids(relation)))
+        used_support_ids.update(support_ids)
+        statuses = [temporal[mid][0] for mid in support_ids if mid in temporal]
+        notes = [temporal[mid][1].strip() for mid in support_ids if mid in temporal and temporal[mid][1].strip()]
+        temporal_status = next((status for status in statuses if status and status != "unknown"), "unknown")
+        temporal_note = notes[0] if notes else None
+        importance = max(0.0, min(1.0, float(relation.importance if relation.importance is not None else 0.5)))
+        relation_items.append({
+            "id": relation.id,
+            "source_key": source_key,
+            "source_name": source_entity.name,
+            "target_key": target_key,
+            "target_name": target_entity.name,
+            "relation_type": relation.relation_type or "related",
+            "description": relation.description or "",
+            "importance": importance,
+            "temporal_status": temporal_status,
+            "temporal_note": temporal_note,
+            "is_local": relation.persona_id == persona_id,
+            "memory_ids": support_ids,
+        })
+
+    relation_items.sort(
+        key=lambda item: (
+            -item["importance"],
+            not item["is_local"],
+            item["source_name"].casefold(),
+            item["target_name"].casefold(),
+            item["id"],
+        )
+    )
+
+    entity_items = []
+    for key, view in effective_entities.items():
+        support_ids = list(dict.fromkeys(entity_memory_ids.get(key, [])))
+        used_support_ids.update(support_ids)
+        entity_items.append({
+            "key": key,
+            "id": view.id,
+            "name": view.name,
+            "aliases": _load_aliases(view.aliases),
+            "entity_type": view.entity_type or "concept",
+            "description": view.description or "",
+            "is_local": view.persona_id == persona_id,
+            "degree": degrees.get(key, 0),
+            "memory_ids": support_ids,
+        })
+
+    entity_items.sort(
+        key=lambda item: (
+            -item["degree"],
+            not item["is_local"],
+            item["name"].casefold(),
+            item["id"],
+        )
+    )
+
+    persona = db.get(SessionPersona, persona_id)
+    character_name = persona.character.name if persona and persona.character else ""
+    preferred_keys = []
+    if character_name:
+        preferred_keys.append(normalize_entity_name(character_name))
+    preferred_keys.extend([normalize_entity_name("用户"), normalize_entity_name("user")])
+
+    entity_by_key = {item["key"]: item for item in entity_items}
+    default_focus_key = next(
+        (key for key in preferred_keys if key in entity_by_key and entity_by_key[key]["degree"] > 0),
+        entity_items[0]["key"] if entity_items else None,
+    )
+
+    evidence_memories = []
+    for mid in sorted(used_support_ids, reverse=True):
+        chunk = memory_rows.get(mid)
+        if chunk is None:
+            continue
+        evidence_memories.append({
+            "id": chunk.id,
+            "content": chunk.content,
+            "memory_type": chunk.memory_type.value if chunk.memory_type else "fact",
+            "importance_score": float(chunk.importance_score if chunk.importance_score is not None else 0.5),
+            "is_local": chunk.persona_id == persona_id,
+            "created_at": chunk.created_at.isoformat() if chunk.created_at else None,
+        })
+
+    local_entity_count = sum(1 for item in entity_items if item["is_local"])
+    return {
+        "default_focus_key": default_focus_key,
+        "stats": {
+            "entity_count": len(entity_items),
+            "relation_count": len(relation_items),
+            "local_entity_count": local_entity_count,
+            "inherited_entity_count": len(entity_items) - local_entity_count,
+        },
+        "entities": entity_items,
+        "relations": relation_items,
+        "evidence_memories": evidence_memories,
+    }
+
+
+@session_kind_agnostic('按显式人格隔离图谱，调用方负责选择成员')
 def retrieve_graph_context(
     persona_id: int, query_text: str, db: Session, *, before_message_id: int | None = None,
 ) -> str:

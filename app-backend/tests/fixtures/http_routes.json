@@ -96,6 +96,10 @@
   ],
   [
     "GET",
+    "/sessions/{session_id}/knowledge-graph"
+  ],
+  [
+    "GET",
     "/sessions/{session_id}/memories"
   ],
   [
