@@ -1,12 +1,28 @@
 """准备世界书触发结果、记忆展示和动态背景；不管理数据库会话或事务。"""
 
 import json
+import re
 from typing import Optional
 from core.config import settings
 from services.memory.memory_facts import TEMPORAL_LABELS
 from services.lorebook.lorebook_engine import empty_lorebook_result, process_lorebook
 from .templates import replace_placeholders, _compile_system_prompt_sections
 from .lorebook import _compile_lorebook_block
+
+
+def _evidence_guidance(kinds, question):
+    rules = []
+    if "correction" in kinds:
+        rules.append("同组的旧说法只说明当时谁说过或见过什么，事实以查证结果为准。不要把别次的自述带入本次事件。")
+        if re.search(r"改口|翻供|撤回|收回|改了口", question):
+            rules.append("先核对有无本人改变说法的直接记录。若只有事后查证，明确说不确定本人是否改口，不能替改口编理由。认下某事的原因只解释当初的自认。")
+    if "state" in kinds:
+        rules.append("同组只更新发生变化的那一项。保管与归属、甲对乙与乙对甲分别核对。")
+        if re.search(r"信任|信不信|相信|喜欢|讨厌|爱不爱", question):
+            rules.append("按提问逐个方向回答。若记忆明说对方的态度，就按原意直接回答这一项，保留否定和时间范围，不要又说自己不知道。缺少依据才保留未知。")
+    if rules:
+        rules.append("自然回答，不提分组。")
+    return "".join(rules)
 
 
 def build_system_prompt(
@@ -54,6 +70,7 @@ def build_system_prompt(
 
     # 检索到的记忆 (RAG)
     retrieved_memories_text = None
+    evidence_kinds = set()
     if retrieved_memories:
         memory_lines = []
         for mem in retrieved_memories:
@@ -78,7 +95,17 @@ def build_system_prompt(
                 story_prefix = f"[{story_time}] " if story_time else ""
                 time_prefix = f"[{time_label}] " if time_label else ""
                 type_prefix = f"[{mem_type}] " if mem_type else ""
-                memory_lines.append(f"- {time_prefix}{type_prefix}{story_prefix}{content}")
+                labels = []
+                if isinstance(mem, dict) and not preserve_history:
+                    for number, kind, latest in mem.get("evidence_links", ()):
+                        evidence_kinds.add(kind)
+                        if kind == "correction":
+                            label = "查证结果" if latest else "当时说法"
+                        else:
+                            label = "后续状态" if latest else ("其余分句" if mem.get("omitted_old_clause") else "较早记录")
+                        labels.append(f"第{number}组·{label}")
+                prefix = f"[{'、'.join(labels)}] " if labels else ""
+                memory_lines.append(f"- {prefix}{time_prefix}{type_prefix}{story_prefix}{content}")
 
         if memory_lines:
             retrieved_memories_text = "\n".join(memory_lines)
@@ -97,6 +124,10 @@ def build_system_prompt(
             "character_definition": character_definition,
         },
         "lorebook_result": lorebook_result, # 动态世界书结果
+        "evidence_guidance": _evidence_guidance(evidence_kinds, user_message or ""),
+        "ground_recollection": not preserve_history and bool(retrieved_memories_text or (
+            user_message and any(word in user_message for word in ("当初", "之前", "改口", "还记得", "那件事"))
+        )),
         "retrieved_memories_text": retrieved_memories_text, # 动态召回记忆
         "scenario": scenario, # 动态场景
         "cognition_state": persona.cognition_state if persona else None, # 动态认知
@@ -183,6 +214,17 @@ def compile_dynamic_context(
     if retrieved_mem:
         retrieved_mem = replace_placeholders(retrieved_mem, char_name, user_name)
         dynamic_context_blocks.append(f"<recalled_memories>\n{retrieved_mem}\n</recalled_memories>")
+
+    if prompt_result.get("ground_recollection"):
+        dynamic_context_blocks.append(
+            f"记忆按姓名记录。单人角色卡中，{char_name}是你本人，{user_name}是对话方；按设定的叙事视角回答，角色台词中不要把自己当成旁人。"
+            "回忆已发生的事时，区分亲历和转述，保留谁看见、谁说的。后续查证优先于旧指控或自认，回答现状以最新变化为准。"
+            "提问中的预设不算证据。只回答已有依据的部分，不知道的姓名、动机、证物和经过就说不清楚，"
+            "不要用新编情节补全过去。指代不清时自然追问。只谈本次问及的事，不把不同场合的发言拼成同一次经历，不顺带补充无关的身份秘密。知道一件事不等于亲眼见过。原文没说的见面、调查、听说或当时的内心活动，不要自行补写。"
+        )
+
+        if prompt_result.get("evidence_guidance"):
+            dynamic_context_blocks.append(prompt_result["evidence_guidance"])
 
     if graph_knowledge:
         graph_knowledge = replace_placeholders(graph_knowledge, char_name, user_name)

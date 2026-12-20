@@ -51,7 +51,13 @@ def build_contextual_retrieval_query(
     current_text = _clip_middle(current_text, max_chars - len(current_prefix))
     current_block = current_prefix + current_text
 
-    if context_turns == 0 or not current_text:
+    # A complete question about a new topic should not inherit every name from
+    # the preceding scene. Keep the window for terse or referential follow-ups.
+    first = re.split(r"[，。！？,!?]", current_text, maxsplit=1)[0]
+    standalone = (len(re.findall(r"[一-鿿]", first)) >= 6
+                  and not re.search(r"那件|这件|刚才|方才|上次|当初|那时|之前|后来|刚刚|当时|那边|这里|那里|"
+                                    r"这个|那个|[他她它]|这事|那事|接下来|刚说|上回|怎么样|这回|刚提到|接着|然后|怎么办", first))
+    if standalone or context_turns == 0 or not current_text:
         return current_block
 
     # 一轮对话通常包含一条用户消息和一条活跃的助手回复。

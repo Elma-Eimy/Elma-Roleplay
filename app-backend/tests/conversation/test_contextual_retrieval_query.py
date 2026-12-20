@@ -65,6 +65,14 @@ class ContextualRetrievalQueryTests(unittest.TestCase):
         self.db.refresh(message)
         return message
 
+    def test_new_topic_uses_question_only_but_pronoun_keeps_context(self):
+        self._append(MessageRole.user, "阿宁交还了钥匙。")
+        current = self._append(MessageRole.user, "明天午饭吃什么？")
+        query = build_contextual_retrieval_query(self.session_id, current, self.db)
+        self.assertEqual("当前问题：明天午饭吃什么？", query)
+        follow = self._append(MessageRole.user, "你为什么还会信任她呢？")
+        self.assertIn("阿宁交还了钥匙", build_contextual_retrieval_query(self.session_id, follow, self.db))
+
     def test_current_question_is_enriched_with_three_recent_turns(self):
         old_user = self._append(MessageRole.user, "old topic that should expire")
         self._append(MessageRole.assistant, "old answer that should expire")
