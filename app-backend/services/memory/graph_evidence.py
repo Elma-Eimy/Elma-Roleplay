@@ -25,6 +25,11 @@ def snapshot_sources(messages) -> list[dict]:
 
 @session_kind_agnostic('按人格及来源消息归属检查证据，不使用单聊人格快捷属性')
 def sources_are_current(persona_id, sources, db):
+    return bool(verified_source_messages(persona_id, sources, db))
+
+
+@session_kind_agnostic('按人格及来源消息归属检查证据，不使用单聊人格快捷属性')
+def verified_source_messages(persona_id, sources, db):
     expected = {item["id"]: item for item in sources or []}
     persona = db.get(SessionPersona, persona_id)
     session_id = persona.session_id if persona else -1
@@ -35,9 +40,10 @@ def sources_are_current(persona_id, sources, db):
     latest_user = db.query(ChatMessage.id).filter(
         ChatMessage.session_id == session_id, ChatMessage.is_active.is_(True),
         ChatMessage.role == MessageRole.user).order_by(ChatMessage.id.desc()).first()
-    return (bool(expected) and len(actual) == len(expected) and latest_user is not None
+    valid = (bool(expected) and len(actual) == len(expected) and latest_user is not None
             and all(message.id < latest_user.id and
                     message_fingerprint(message) == expected[message.id]["hash"] for message in actual))
+    return sorted(actual, key=lambda row: row.id) if valid else []
 
 
 def _parse_evidence(raw):
@@ -77,7 +83,7 @@ def memory_evidence_is_current(persona_id, memory_id, fingerprint, db):
 
 
 @session_kind_agnostic('按人格及来源消息归属检查证据，不使用单聊人格快捷属性')
-def load_graph_view(persona_id, db, before_message_id=None):
+def load_graph_view(persona_id, db, before_message_id=None, *, relation_sources=None, fact_sources=None):
     segments = build_branch_turn_segments(persona_id, db)
     sessions = {segment["persona_id"]: segment["session_id"] for segment in segments}
 
@@ -129,7 +135,24 @@ def load_graph_view(persona_id, db, before_message_id=None):
                    content_fingerprint(memories[item["id"]].content) == item["hash"]
                    for item in data["memories"])
 
-    return [row for row in entities if valid(row)], [row for row in relations if valid(row)]
+    visible_entities = [row for row in entities if valid(row)]
+    visible_relations = [row for row in relations if valid(row)]
+    if fact_sources is not None:
+        from services.memory.memory_facts import perceived_text
+        for row in visible_entities + visible_relations:
+            data = parsed[id(row)]
+            ids = {item["id"] for item in data["messages"]}
+            for item in data["memories"]:
+                card = memories[item["id"]]
+                bound = card.source_message_id_bound or card.source_message_id
+                if bound in ids and card.persona_id == row.persona_id and card.id not in fact_sources:
+                    fact_sources[card.id] = (card, perceived_text(messages[bound].content))
+    if relation_sources is not None:
+        from services.memory.memory_facts import perceived_text
+        for row in visible_relations:
+            last = messages[row.source_message_id_bound]
+            relation_sources[row.id] = (last.role.value, perceived_text(last.content))
+    return visible_entities, visible_relations
 
 
 class GraphEvidenceWriter:

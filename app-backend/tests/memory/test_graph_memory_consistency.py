@@ -111,6 +111,136 @@ class GraphMemoryConsistencyTests(unittest.TestCase):
         self.assertEqual("", retrieve_graph_context(self.parent_persona.id, "红红", self.db))
         self.assertIn("新近", self.context())
 
+    def test_cross_batch_rename_is_reversible_and_branch_local(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        self._upsert(self.parent_persona, [{"name": "夏宁", "aliases": ["小宁"], "entity_type": "person"}],
+                     [{"source": "夏宁", "target": "旧港", "relation_type": "visited", "description": "夏宁到过旧港"}])
+        rename = self._upsert(self.parent_persona,
+                              [{"name": "夏星", "aliases": ["夏宁"], "entity_type": "person"}], [])
+        self._upsert(self.parent_persona, [], [{"source": "小宁", "target": "新港", "relation_type": "visited"}])
+        graph = build_persona_knowledge_graph(self.parent_persona.id, self.db)
+        self.assertEqual({"夏星"}, {r["source_name"] for r in graph["relations"]})
+        self.assertIn("旧港", retrieve_graph_context(self.parent_persona.id, "夏星", self.db))
+        child = build_persona_knowledge_graph(self.child_persona.id, self.db)
+        self.assertEqual(["夏宁"], [r["source_name"] for r in child["relations"]])
+        update_memory_chunk(rename.id, "旧名归属有误", .8, self.db)
+        self.assertEqual("", retrieve_graph_context(self.parent_persona.id, "夏星", self.db))
+        self.assertIn("旧港", retrieve_graph_context(self.parent_persona.id, "小宁", self.db))
+
+    def test_shared_nickname_is_not_an_identity_or_recall_seed(self):
+        from services.memory.graph_service import extraction_name_hints, retrieve_graph_recall
+        for name in ["夏川", "夏禾"]:
+            self._upsert(self.parent_persona, [{"name": name, "aliases": ["小夏"], "description": name}], [])
+        self.assertEqual("", retrieve_graph_recall(self.parent_persona.id, "小夏", self.db).context)
+        self.assertEqual([{"mention": "小夏", "ambiguous": True}],
+                         extraction_name_hints(self.parent_persona.id, self.db, "小夏", 999))
+        self.assertIn("夏禾", retrieve_graph_recall(self.parent_persona.id, "夏禾", self.db).context)
+
+    def test_trust_direction_history_and_reversal(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        def state(a, b, key):
+            card = self._upsert(self.parent_persona, [], [{"source": a, "target": b,
+                "relation_type": key, "description": f"{a}-{key}-{b}", "importance": .9}])
+            card.temporal_status = "current"
+            self.db.commit()
+            return card
+
+        state("甲", "乙", "trusts")
+        state("乙", "甲", "trusts")
+        change = state("甲", "乙", "distrusts")
+        graph = build_persona_knowledge_graph(self.parent_persona.id, self.db)
+        self.assertEqual({("甲", "trusts", "historical"), ("乙", "trusts", "current"),
+                          ("甲", "distrusts", "current")},
+                         {(r["source_name"], r["relation_type"], r["temporal_status"]) for r in graph["relations"]})
+        text = retrieve_graph_context(self.parent_persona.id, "甲", self.db)
+        self.assertNotIn("甲-trusts-乙", text)
+        self.assertIn("乙-trusts-甲", text)
+        self.assertIn("甲-trusts-乙", retrieve_graph_context(self.parent_persona.id, "甲", self.db,
+                                                          before_message_id=change.source_message_id))
+        state("甲", "乙", "trusts")
+        self.assertNotIn("甲-distrusts-乙", retrieve_graph_context(self.parent_persona.id, "甲", self.db))
+
+    def test_typed_identity_stub_survives_newer_untyped_relation_endpoint(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        self._upsert(self.parent_persona, [{"name": "夏宁", "entity_type": "person",
+                     "_identity_only": True, "aliases": ["阿宁"]}], [])
+        self._upsert(self.parent_persona, [], [
+            {"source": "夏宁", "target": "钥匙", "relation_type": "holds", "importance": .8}])
+        graph = build_persona_knowledge_graph(self.parent_persona.id, self.db)
+        node = next(item for item in graph["entities"] if item["name"] == "夏宁")
+        self.assertEqual("person", node["entity_type"])
+        self.assertEqual(["阿宁"], node["aliases"])
+
+    def test_past_event_with_verified_present_trust_result(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        edge = {"source": "林墨", "target": "夏星", "importance": .9}
+        old = self._upsert(self.parent_persona, [], [
+            dict(edge, relation_type="distrusts", description="林墨不信任夏星")])
+        old.temporal_status = "current"
+        self.db.commit()
+
+        def append_event(text):
+            card = self._upsert(self.parent_persona, [], [
+                dict(edge, relation_type="trusts", description="查明真相后林墨重新信任夏星")],
+                message_text=text)
+            card.temporal_status = "historical"
+            self.db.commit()
+            graph = build_persona_knowledge_graph(self.parent_persona.id, self.db)
+            return {row["relation_type"]: row["temporal_status"] for row in graph["relations"]
+                    if row["memory_ids"] in ([old.id], [card.id])}
+
+        for text in ("那时我重新信任夏星了。", "现在我重新信任夏星了？", "现在我重新信任夏川了。",
+                     "现在夏川重新信任夏星了。", "【角色不知情】现在我重新信任夏星了。"):
+            with self.subTest(text=text):
+                self.assertEqual({"trusts": "historical", "distrusts": "current"}, append_event(text))
+        self.assertEqual({"trusts": "current", "distrusts": "historical"},
+                         append_event("我查明了真相。现在我重新信任夏星了。"))
+        self.assertNotIn("林墨不信任夏星", retrieve_graph_context(self.parent_persona.id, "夏星", self.db))
+
+    def test_handover_ends_old_custody_without_changing_ownership(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        for source, kind, desc in [
+            ("甲", "owns", "钥匙属于甲"), ("乙", "safekeeps", "乙保管钥匙"),
+            ("丙", "holds", "乙把钥匙交给丙，现在由丙持有"),
+        ]:
+            card = self._upsert(self.parent_persona, [], [{"source": source, "target": "钥匙",
+                "relation_type": kind, "description": desc, "importance": .9}])
+            card.temporal_status = "current"
+            self.db.commit()
+        graph = build_persona_knowledge_graph(self.parent_persona.id, self.db)
+        self.assertEqual({"甲": "current", "乙": "historical", "丙": "current"},
+                         {r["source_name"]: r["temporal_status"] for r in graph["relations"]})
+        self.assertNotIn("乙保管钥匙", retrieve_graph_context(self.parent_persona.id, "钥匙", self.db))
+
+    def test_historical_handover_with_explicit_current_holder(self):
+        from services.memory.session_memory_query_service import query_session_knowledge_graph
+        self._upsert(self.parent_persona, [], [
+            {"source": "甲", "target": "钥匙", "relation_type": "safekeeps",
+             "description": "钥匙当时交给了甲，由甲代管。"},
+            {"source": "乙", "target": "钥匙", "relation_type": "safekeeps",
+             "description": "钥匙已交给乙，目前由乙保管。"},
+        ]).temporal_status = "historical"
+        self.db.commit()
+        graph = query_session_knowledge_graph(session_id=self.parent_session.id, db=self.db)
+        self.assertEqual({"甲": "historical", "乙": "current"},
+                         {r["source_name"]: r["temporal_status"] for r in graph["relations"]})
+
+    def test_paired_handover_updates_both_parties_on_one_event_card(self):
+        from services.memory.session_memory_query_service import query_session_knowledge_graph
+        self._upsert(self.parent_persona, [], [
+            {"source": "甲", "target": "锁", "relation_type": "safekeeps", "description": "甲保管锁"},
+        ]).temporal_status = "current"
+        self.db.commit()
+        self._upsert(self.parent_persona, [], [
+            {"source": "甲", "target": "锁", "relation_type": "no_longer_safekeeps", "description": "甲不再保管锁"},
+            {"source": "乙", "target": "锁", "relation_type": "safekeeps", "description": "甲把锁交给乙保管"},
+        ]).temporal_status = "historical"
+        self.db.commit()
+        graph = query_session_knowledge_graph(session_id=self.parent_session.id, db=self.db)
+        self.assertEqual({("甲", "safekeeps"): "historical", ("甲", "no_longer_safekeeps"): "current",
+                          ("乙", "safekeeps"): "current"},
+                         {(r["source_name"], r["relation_type"]): r["temporal_status"] for r in graph["relations"]})
+
     def test_prompt_time_boundary_excludes_later_current_facts(self):
         memory = self.fact()
         self.assertEqual("", retrieve_graph_context(self.parent_persona.id, "小红", self.db,
@@ -202,6 +332,8 @@ class GraphMemoryConsistencyTests(unittest.TestCase):
         self.assertEqual(self.parent_session.id, parent_graph["session_id"])
         self.assertEqual(3, parent_graph["stats"]["entity_count"])
         self.assertEqual(2, parent_graph["stats"]["relation_count"])
+        labels = {r["relation_type"]: r["relation_label"] for r in parent_graph["relations"]}
+        self.assertEqual({"likes": "喜欢", "hid": "hid"}, labels)
         hong = next(item for item in parent_graph["entities"] if item["name"] == "小红")
         self.assertEqual(["红红"], hong["aliases"])
         self.assertIn(first.id, hong["memory_ids"])
@@ -239,6 +371,34 @@ class GraphMemoryConsistencyTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as ctx:
             get_session_knowledge_graph(999999, self.db)
         self.assertEqual(404, ctx.exception.status_code)
+
+    def test_missing_endpoints_are_typed_from_identity_and_same_edge_only(self):
+        from services.memory.session_memory_query_service import query_session_knowledge_graph
+
+        character = self.parent_persona.character.name
+        self._upsert(self.parent_persona, [], [
+            {"source": "用户", "target": "展览", "relation_type": "planned_for"},
+            {"source": character, "target": "展览", "relation_type": "planned_for"},
+            {"source": "展览", "target": "北馆", "relation_type": "venue"},
+        ])
+        graph = query_session_knowledge_graph(session_id=self.parent_session.id, db=self.db)
+        kinds = {e["name"]: e["entity_type"] for e in graph["entities"]}
+        self.assertEqual({"用户": "person", character: "person", "展览": "event", "北馆": "concept"}, kinds)
+        self.assertTrue(all(e["memory_ids"] for e in graph["entities"]))
+
+    def test_former_office_does_not_inherit_current_time_from_shared_card(self):
+        from services.memory.session_memory_query_service import query_session_knowledge_graph
+
+        memory = self._upsert(self.parent_persona, [], [
+            {"source": "甲", "target": "白帆号", "relation_type": "formerly_captain_of"},
+            {"source": "乙", "target": "蓝队", "relation_type": "leader_of"},
+        ])
+        memory.temporal_status, memory.temporal_note = "current", "本周"
+        self.db.commit()
+        graph = query_session_knowledge_graph(session_id=self.parent_session.id, db=self.db)
+        times = {r["source_name"]: (r["temporal_status"], r["temporal_note"]) for r in graph["relations"]}
+        self.assertEqual({"甲": ("historical", None), "乙": ("current", "本周")}, times)
+        self.assertEqual("current", memory.temporal_status)
 
     def test_knowledge_graph_self_loop_counts_degree_once(self):
         from services.memory import session_memory_query_service as query_service
@@ -294,6 +454,88 @@ class GraphExtractionIntegrationTests(unittest.TestCase):
         self.assertIn("Doubao", retrieve_graph_context(self.persona.id, "用户", self.db))
         delete_memory_chunk(cat.id, self.db)
         self.assertEqual("", retrieve_graph_context(self.persona.id, "用户", self.db))
+
+    def test_graph_validation_before_jobs_preserves_exact_support_and_skips_bad_rows(self):
+        payload = self.payload()
+        edge = payload["relations"][0]
+        payload["relations"] += [
+            {**edge, "source": "Doubao", "target": "用户", "relation_type": "Owned By"},
+            {**edge, "memory_indices": [0, 2]},
+            {**edge, "memory_indices": [True]},
+            {**edge, "source": "她"}, {**edge, "relation_type": {}},
+        ]
+        payload["entities"][0].update(aliases=["豆包", "她", "豆包", None], entity_type="character")
+        with self.assertLogs(extraction.logger, level="INFO") as logs:
+            self.assertEqual(2, self.run_extraction(payload))
+        summary = next(msg for msg in logs.output if "[GRAPH EXTRACTION]" in msg)
+        self.assertIn("'invalid_evidence': 2", summary)
+        self.assertIn("'duplicate': 1", summary)
+        self.assertNotIn("Doubao", summary)
+        relation = self.db.query(GraphRelation).one()
+        self.assertEqual("owns", relation.relation_type)
+        self.assertEqual(1, len(json.loads(relation.evidence_json)["memories"]))
+        entity = self.db.query(GraphEntity).filter_by(is_stub=False).one()
+        self.assertEqual(("person", ["豆包"]), (entity.entity_type, json.loads(entity.aliases)))
+
+    def test_mixed_office_split_preserves_source_and_separate_support(self):
+        payload = self.payload()
+        payload["memories"] = [dict(payload["memories"][2], temporal_status="current",
+            content="蓝队队长是何岚；夏川不是队长，夏川曾任青帆号船长，三年前已卸任。")]
+        payload["entities"] = [{"name": "夏川", "entity_type": "person",
+                                "description": "曾任船长", "memory_indices": [0]}]
+        payload["relations"] = [
+            {"source": "何岚", "target": "蓝队", "relation_type": "leader_of",
+             "description": "何岚是蓝队队长", "memory_indices": [0]},
+            {"source": "夏川", "target": "青帆号", "relation_type": "former_captain_of",
+             "description": "夏川已卸任船长", "memory_indices": [0]},
+            {"source": "无效", "target": "蓝队", "relation_type": "member_of", "memory_indices": [1]},
+        ]
+        self.assertEqual(2, self.run_extraction(payload))
+        rows = {m.temporal_status: m for m in self.db.query(MemoryChunk)}
+        self.assertEqual("蓝队队长是何岚；夏川不是队长。", rows["current"].content)
+        self.assertEqual("夏川曾任青帆号船长，三年前已卸任。", rows["historical"].content)
+        self.assertEqual({self.messages[3].id}, {m.source_message_id for m in rows.values()})
+        def support(row):
+            return {m["id"] for m in json.loads(row.evidence_json)["memories"]}
+        self.assertEqual({"leader_of": {rows["current"].id}, "former_captain_of": {rows["historical"].id}},
+                         {r.relation_type: support(r) for r in self.db.query(GraphRelation)})
+        self.assertEqual({m.id for m in rows.values()}, support(self.db.query(GraphEntity).filter_by(is_stub=False).one()))
+
+    def test_alias_survives_unrelated_card_edit_but_not_its_own_evidence(self):
+        from services.memory.session_memory_query_service import query_session_knowledge_graph
+        payload = self.payload()
+        payload["memories"][1].update(content="夏宁的昵称是阿宁。", memory_type="fact")
+        payload["memories"][2].update(content="夏宁目前在医院工作。")
+        payload["entities"] = [{"name": "夏宁", "entity_type": "person", "aliases": ["阿宁"],
+                                "description": "在医院工作", "memory_indices": [1, 2]}]
+        payload["relations"] = []
+        with patch.object(extraction, "resolve_memory_relationship_via_llm", return_value={"relation": "coexist"}):
+            self.assertEqual(2, self.run_extraction(payload))
+        identity, job = self.db.query(MemoryChunk).order_by(MemoryChunk.id).all()
+        update_memory_chunk(job.id, "已更换工作", .8, self.db)
+        node, = query_session_knowledge_graph(session_id=self.session_id, db=self.db)["entities"]
+        self.assertEqual(["阿宁"], node["aliases"])
+        self.assertEqual([identity.id], node["memory_ids"])
+        self.assertFalse(node["description"])
+        update_memory_chunk(identity.id, "称呼记录有误", .8, self.db)
+        self.assertEqual([], query_session_knowledge_graph(session_id=self.session_id, db=self.db)["entities"])
+
+    def test_reported_claim_cannot_create_identity_or_edges(self):
+        from services.memory.memory_facts import perceived_text
+        self.assertEqual("前文【不可见内容已略】【公开】后文", perceived_text("前文【角色不知情】秘密\n隐情【公开】后文"))
+        payload = self.payload()
+        payload["memories"][2]["knowledge_status"] = "reported"
+        self.assertEqual(2, self.run_extraction(payload))
+        self.assertTrue(any(m.content.startswith("【转述】") for m in self.db.query(MemoryChunk)))
+        self.assertEqual(0, self.db.query(GraphRelation).count())
+        self.assertEqual(0, self.db.query(GraphEntity).count())
+
+    def test_invalid_containers_leave_memory_intact(self):
+        payload = self.payload()
+        payload.update(entities={}, relations="invalid")
+        self.assertEqual(2, self.run_extraction(payload))
+        self.assertEqual(0, self.db.query(GraphEntity).count())
+        self.assertEqual(0, self.db.query(GraphRelation).count())
 
     def test_old_model_output_without_indices_uses_conservative_batch_dependencies(self):
         payload = self.payload()

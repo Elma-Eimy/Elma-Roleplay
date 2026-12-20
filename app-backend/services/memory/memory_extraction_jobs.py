@@ -16,7 +16,7 @@ from services.memory.memory_event_buffer import (
     load_event_snapshot, plan_events, apply_event_plan, bind_buffered_graph_dependencies,
     resolve_graph_dependencies,
 )
-from services.memory.memory_facts import temporal_is_compatible, merge_temporal
+from services.memory.memory_facts import temporal_is_compatible, merge_temporal, uncertain_fact
 from services.infrastructure.token_usage import usage_context
 
 logger = logging.getLogger("uvicorn.error.memory_extraction")
@@ -259,10 +259,13 @@ def _plan(data, db):
         candidates += [item for item in virtual if item["memory_type"] == card["memory_type"]
                        and temporal_is_compatible(item["temporal_status"], item["temporal_note"], card["temporal_status"], card["temporal_note"])]
         db.rollback()
+        candidates = [item for item in candidates if uncertain_fact(item["content"]) == uncertain_fact(card["content"])]
         decision, matched = None, None
         if candidates:
             with usage_context("memory", persona_session_id):
                 decision = extraction.resolve_memory_relationship_via_llm(candidates, card)
+            if uncertain_fact(card["content"]) and decision["relation"] == "replace":
+                decision = {"relation": "coexist"}
             if decision["relation"] != "coexist":
                 matched = candidates[0] if len(candidates) == 1 else next(
                     item for item in candidates if item["id"] == decision["matched_memory_id"])

@@ -62,6 +62,15 @@ class CognitionServiceTests(unittest.TestCase):
         with patch.object(cognition, "get_llm_provider", return_value=provider):
             return cognition.update_cognition_state(self.pid, self.db)
 
+    def test_hidden_narration_is_redacted_before_model_call(self):
+        self.db.get(ChatMessage, self.uid).content = "你好【仅作者可见】海底密信【公开】再见"
+        self.db.commit()
+        requests = []
+        self.update(lambda _, kwargs: requests.append(kwargs["messages"][-1]["content"]))
+        self.assertEqual(1, len(requests))
+        self.assertNotIn("海底密信", requests[0])
+        self.assertIn("再见", requests[0])
+
     def assert_original(self):
         self.db.expire_all()
         persona = self.db.get(SessionPersona, self.pid)

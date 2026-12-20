@@ -1,5 +1,19 @@
 """Shared fact representation for semantic and graph recall (SQLite-owned)."""
 import json
+import re
+
+_PRIVATE = re.compile(r"【(?:角色不知情|角色不可见|仅作者可见|秘密旁白)】.*?(?=【公开】|$)", re.S)
+UNCERTAIN_PREFIXES = {"reported": "【转述】", "inferred": "【推测】"}
+
+
+def perceived_text(text):
+    """Explicit off-screen spans end at the next public marker or message boundary."""
+    return _PRIVATE.sub("【不可见内容已略】", text or "")
+
+
+def uncertain_fact(text):
+    return text.startswith(tuple(UNCERTAIN_PREFIXES.values()))
+
 
 TEMPORAL_STATUSES = {"unknown", "current", "historical", "planned"}
 TEMPORAL_LABELS = {"current": "当前事实", "historical": "历史", "planned": "计划，尚未确认发生"}
@@ -96,18 +110,23 @@ def fact_sources_current(chunk, db, _visited=None):
         return len(originals) >= 2 and all(fact_sources_current(row, db, visited) for row in originals)
     if chunk.source_evidence_json is None:
         return True
-    from services.memory.graph_evidence import sources_are_current
+    return bool(verified_fact_messages(chunk, db))
+
+
+def verified_fact_messages(chunk, db):
+    """Return only the precise rows checked against this card's message fingerprints."""
+    from services.memory.graph_evidence import verified_source_messages
     try:
         sources = json.loads(chunk.source_evidence_json)
         if not isinstance(sources, list) or not sources or any(
             not isinstance(item, dict) or type(item.get("id")) is not int
             or not isinstance(item.get("hash"), str) or len(item["hash"]) != 64 for item in sources
         ):
-            return False
+            return []
         ids = [item["id"] for item in sources]
         bound = chunk.source_message_id_bound or chunk.source_message_id
         if min(ids) != chunk.source_start_message_id or max(ids) != bound:
-            return False
-        return sources_are_current(chunk.persona_id, sources, db)
+            return []
+        return verified_source_messages(chunk.persona_id, sources, db)
     except (TypeError, ValueError):
-        return False
+        return []
