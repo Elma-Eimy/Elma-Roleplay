@@ -75,7 +75,7 @@
 ### 6. 长期记忆 RAG、知识图谱与整理
 
 - **故事线隔离与混合检索**：按角色与故事线/继承链隔离 ChromaDB 集合与 SQLite 记忆卡；单次 SQLite CTE 查询替代 N+1 查询，采用 **余弦相似度 60% + 重要性 20% + 时间衰减 20%** 与代际折减精排。
-- **知识图谱双向增强（Graph RAG）**：从记忆提取实体（含别名规范化）与关系，按分叉边界及记忆替代链校验来源证据，支持两层邻接遍历并与语义命中记忆共同去重、按统一预算注入 Prompt；详情见 [图谱与记忆一致性](../docs/features/GRAPH_MEMORY_CONSISTENCY.md)。
+- **知识图谱双向增强（Graph RAG）**：从记忆提取实体与关系，校验候选并统一关系词、方向与中文标签，区分自认与查证结果，按可核验的澄清更新实体描述，按分叉边界及记忆替代链校验来源证据，支持两层邻接遍历并与语义命中记忆共同去重、按统一预算注入 Prompt；详情见 [图谱与记忆一致性](../docs/features/GRAPH_MEMORY_CONSISTENCY.md)。
 - **存量记忆整理**：支持“检查新增与变更”与“重新检查全部”，按记忆类型隔离调用模型、逐组预览编辑与原子应用/撤销，通过 `memory_consolidation_scans` 跟踪指纹进度。
 
 ### 7. 角色卡解析、CHARX、多立绘与独立世界书
@@ -97,7 +97,7 @@
 
 1. **分支边界与交接窗口**：`sessions.fork_message_id` 隔离祖先未来消息；自动提纯仅处理严格早于最新 active 用户消息的已确认轮次，`effective_trigger = min(memory_extract_history_limit, context_history_limit - memory_handoff_margin)`（默认 `context_history_limit=10`、`margin=2` 时在 8 条触发；如调大至 15 则在 13 条触发）。
 2. **单聊滚动上下文压缩**：`services/conversation/context_compression.py` 独立维护已淘汰窗口的滚动摘要并固定注入，未满批次或压缩失败时保留原文不推进覆盖边界；只读状态由 `GET /sessions/{session_id}/context-compression` 查询。详见 [会话上下文压缩](../docs/features/CONTEXT_COMPRESSION.md)。
-3. **上下文化检索查询**：默认承接最近 3 个用户轮次（上限 2400 字符，公平分配历史代表片段）构建一次组合查询，同时服务向量检索与 Graph RAG，解决人称代词指代脱离语境问题。
+3. **上下文化检索查询**：单聊对较完整且没有明显指代的中文问题只检索本轮内容。短问、指代和其他需承接语境的输入默认结合最近 3 个用户轮次（上限 2400 字符）。向量与图谱共用一次查询，按本轮话题筛选图谱补充卡，优先提供已核验的澄清及状态更新。
 4. **语义卡片、来源追溯与版本替代**：单批最多 8 张卡（硬上限 500 字符），保留 `source_start_message_id` 到 `source_message_id` 最小区间及 `source_message_id_bound` 上界；写入时结合近期同类 SQLite 卡与向量近邻判断 `same / replace / coexist`，以 `supersedes_id` 保留旧版本而不改写祖先记忆。
 5. **进行中事件缓冲与后台 Worker**：跨批进展通过 `memory_event_buffers` 缓冲并在收尾或达阈值时落为带 `event_id` 的阶段卡；提取与重排交由 `memory_extraction_jobs` 与独立 `memory_retry_worker` 在写事务外执行，详见 [进行中事件](../docs/features/MEMORY_EVENTS.md)。
 6. **Outbox 事务发件箱与安全降级**：SQLite 提交与向量同步、头像/缩略图/音频物理删除在同一事务中写入 `outbox_jobs`，由后台线程按 5 秒轮询、5 分钟租约与指数退避幂等执行；向量库短时故障时检索安全降级为空，不阻断对话。
