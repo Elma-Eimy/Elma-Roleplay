@@ -4,29 +4,37 @@
     :class="{ 'is-android': isAndroid }"
     :style="wrapperStyle"
   >
-    <view v-if="showModelSettings" class="reasoning-toggle-row">
-      <view
-        class="reasoning-toggle-btn"
-        :class="{ 'is-reasoning': useReasoning }"
-        role="button"
-        aria-label="模型与生成设置"
-        tabindex="0"
-        @tap="emit('open-model-settings')"
-        @keydown.enter.prevent="emit('open-model-settings')"
-        @keydown.space.prevent="emit('open-model-settings')"
-      >
-        <image
-          class="reasoning-icon"
-          :src="
-            useReasoning
-              ? '/static/icons/chat_sparkle_active.svg'
-              : '/static/icons/chat_sparkle.svg'
-          "
-          mode="aspectFit"
-        />
-        <text class="reasoning-label">
-          {{ modelSummary }} ⌄
-        </text>
+    <view v-if="showModelSettings || ($slots && ($slots['toolbar-extra'] || $slots['toolbar-right']))" class="reasoning-toggle-row">
+      <view class="composer-toolbar-leading">
+        <view
+          v-if="showModelSettings"
+          class="reasoning-toggle-btn"
+          :class="{ 'is-reasoning': useReasoning }"
+          role="button"
+          aria-label="模型与生成设置"
+          tabindex="0"
+          @tap="emit('open-model-settings')"
+          @keydown.enter.prevent="emit('open-model-settings')"
+          @keydown.space.prevent="emit('open-model-settings')"
+        >
+          <image
+            class="reasoning-icon"
+            :src="
+              useReasoning
+                ? '/static/icons/chat_sparkle_active.svg'
+                : '/static/icons/chat_sparkle.svg'
+            "
+            mode="aspectFit"
+          />
+          <text class="reasoning-label">
+            {{ modelSummary }}
+          </text>
+          <text class="reasoning-caret" aria-hidden="true">▾</text>
+        </view>
+        <slot name="toolbar-extra" />
+      </view>
+      <view class="composer-toolbar-trailing">
+        <slot name="toolbar-right" />
       </view>
     </view>
 
@@ -118,6 +126,7 @@ const props = withDefaults(defineProps<{
   maxlength?: number;
   showModelSettings?: boolean;
   characterName?: string;
+  placeholder?: string;
 }>(), {
   isGenerating: false,
   canStop: false,
@@ -127,10 +136,11 @@ const props = withDefaults(defineProps<{
   maxlength: -1,
   showModelSettings: true,
   characterName: "",
+  placeholder: "",
 });
 
 const placeholderText = computed(() => {
-  if (!props.isGenerating) return "写下接下来的故事…";
+  if (!props.isGenerating) return props.placeholder?.trim() || "写下接下来的故事…";
   const name = props.characterName?.trim();
   return name && name !== "Unknown" ? `${name} 正在回应…` : "正在回应…";
 });
@@ -177,13 +187,33 @@ const handleInput = (event: Event) => {
 .reasoning-toggle-row {
   display: flex;
   align-items: center;
-  margin-bottom: 8rpx;
-  padding-left: 10rpx;
+  justify-content: space-between;
+  gap: 12rpx;
+  margin-bottom: 10rpx;
+  padding: 0 6rpx;
+}
+
+.composer-toolbar-leading {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.composer-toolbar-trailing {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10rpx;
+  flex-shrink: 0;
 }
 
 .reasoning-toggle-btn {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   min-height: 46rpx;
   gap: 7rpx;
   padding: 0 16rpx;
@@ -212,10 +242,22 @@ const handleInput = (event: Event) => {
 }
 
 .reasoning-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 21rpx;
   font-weight: 600;
   color: var(--app-color-text-secondary, #7c8983);
+  line-height: 1.3;
+}
+
+.reasoning-caret {
+  flex-shrink: 0;
+  font-size: 18rpx;
   line-height: 1;
+  color: var(--app-color-text-muted, #7c8983);
+  margin-left: -2rpx;
 }
 
 .reasoning-toggle-btn.is-reasoning .reasoning-label {
@@ -360,8 +402,4 @@ const handleInput = (event: Event) => {
 .keyboard-spacer {
   transition: height 0.1s ease-out;
 }
-</style>
-
-<style scoped>
-.reasoning-label { max-width: 70vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

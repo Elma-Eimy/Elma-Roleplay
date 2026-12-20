@@ -14,7 +14,12 @@ assert.deepEqual(compiled.errors, []);
 const code = compiled.code
   .replace(/import \{([\s\S]*?)\} from "vue"/, (_, names) => `const {${names.replace(/ as /g, ": ")}} = vue;`)
   .replace("export function render", "function render");
-const render = vm.runInNewContext(`${code}\nrender`, { vue });
+const render = vm.runInNewContext(`${code}\nrender`, {
+  vue: {
+    ...vue,
+    renderSlot: (slots, name) => (slots && typeof slots[name] === "function" ? slots[name]() : null),
+  },
+});
 
 function find(node, className) {
   if (!node || typeof node !== "object") return null;
@@ -41,6 +46,25 @@ test("composer blocks both send gestures while disabled or generating and honors
     assert.equal(events.length, disabled || sendDisabled || isGenerating ? 0 : 2);
     assert.equal(find(tree, "reasoning-toggle-row"), null);
   }
+});
+
+test("composer renders toolbar slots alongside model settings row", () => {
+  const tree = render({
+    modelValue: "", disabled: false, sendDisabled: false, isGenerating: false, maxlength: 20000,
+    showModelSettings: true, useReasoning: false, modelSummary: "Demo",
+    isAndroid: false, isFocused: false, wrapperStyle: {}, keyboardHeight: 0, placeholderText: "",
+    $slots: {
+      "toolbar-extra": () => vue.h("span", { class: "mock-extra" }, "pacing"),
+      "toolbar-right": () => vue.h("span", { class: "mock-right" }, "observe"),
+    },
+    emit() {}, handleInput() {},
+  }, []);
+  assert.ok(find(tree, "reasoning-toggle-row"));
+  const leading = find(tree, "composer-toolbar-leading");
+  const trailing = find(tree, "composer-toolbar-trailing");
+  assert.ok(leading && find(leading, "reasoning-toggle-btn"));
+  assert.ok(leading && find(leading, "mock-extra"));
+  assert.ok(trailing && find(trailing, "mock-right"));
 });
 
 test("shared chat markdown retains dialogue and state formatting while escaping raw HTML", () => {

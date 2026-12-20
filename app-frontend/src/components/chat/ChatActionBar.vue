@@ -2,6 +2,7 @@
   <view
     v-if="items.length"
     class="chat-action-bar"
+    :class="{ 'is-subtle': subtle }"
     @longpress.stop=""
     @contextmenu.prevent.stop=""
   >
@@ -52,9 +53,12 @@ export interface ChatActionBarItem {
   danger?: boolean;
 }
 
-defineProps<{
+withDefaults(defineProps<{
   items: ChatActionBarItem[];
-}>();
+  subtle?: boolean;
+}>(), {
+  subtle: false,
+});
 
 const emit = defineEmits<{
   (event: "select", key: string): void;
@@ -169,5 +173,47 @@ const emit = defineEmits<{
 @keyframes bounce {
   from { height: 6rpx; }
   to { height: 18rpx; }
+}
+
+.chat-action-bar.is-subtle {
+  opacity: 0.56;
+  transition: opacity var(--app-motion-fast, 160ms) ease;
+}
+
+.chat-action-bar.is-subtle .action-bar-btn {
+  min-height: 44rpx;
+  padding: 0 12rpx;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--app-color-text-muted, #68766f);
+}
+
+.chat-action-bar.is-subtle .action-bar-icon {
+  width: 20rpx;
+  height: 20rpx;
+  opacity: 0.65;
+}
+
+.chat-action-bar.is-subtle .action-bar-label {
+  font-size: 21rpx;
+  font-weight: 500;
+}
+
+@media (hover: hover) {
+  .chat-action-bar.is-subtle:hover {
+    opacity: 0.96;
+  }
+
+  .chat-action-bar.is-subtle .action-bar-btn:hover {
+    background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.64));
+    border-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
+    color: var(--app-color-text-secondary, #64716b);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-action-bar.is-subtle {
+    transition: none;
+  }
 }
 </style>

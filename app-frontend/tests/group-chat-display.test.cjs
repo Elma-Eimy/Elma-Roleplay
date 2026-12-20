@@ -197,13 +197,16 @@ test('routine progress stays in the composer while errors and stale history stay
   assert.equal(f.view.composerFeedback.value, '');
   f.state.operationError.value = '结果待确认，请重新查询，勿重复发送。';
   assert.match(f.view.composerFeedback.value, /重新查询/);
+  assert.equal(f.view.showFeedbackBanner.value, true);
   f.state.operationError.value = '';
   f.state.historyStale.value = true;
   assert.match(f.view.composerFeedback.value, /刷新/);
+  assert.equal(f.view.showFeedbackBanner.value, true);
   f.state.historyStale.value = false;
   f.state.operationBusy.value = false;
   f.state.notice.value = '操作已完成，当前采用内容以最新轮次为准。';
   assert.equal(f.view.composerFeedback.value, '');
+  assert.equal(f.view.showFeedbackBanner.value, false);
   f.scope.stop();
 });
 
@@ -224,10 +227,16 @@ test('composer shows the scheduled speaker and hands back only after a natural s
   const round = { round_id: 7, candidate_id: 42, status: 'awaiting_confirmation', confirmed: false, finish_reason: 'wait_user' };
   f.state.rounds.value = [{ ...round, candidate_id: 41 }];
   assert.equal(f.view.composerFeedback.value, '');
+  assert.equal(f.view.showFeedbackBanner.value, false);
+  assert.equal(f.view.composerPlaceholder.value, '');
   f.state.rounds.value = [round];
   assert.equal(f.view.composerFeedback.value, '轮到你了');
+  assert.equal(f.view.showFeedbackBanner.value, false);
+  assert.match(f.view.composerPlaceholder.value, /轮到你了/);
   f.state.rounds.value = [{ ...round, status: 'failed', error_code: 'resource_paused' }];
   assert.equal(f.view.composerFeedback.value, '');
+  assert.equal(f.view.showFeedbackBanner.value, false);
+  assert.equal(f.view.composerPlaceholder.value, '');
   f.scope.stop();
 });
 
