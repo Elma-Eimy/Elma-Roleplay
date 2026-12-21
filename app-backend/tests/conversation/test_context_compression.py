@@ -73,6 +73,30 @@ class ContextCompressionTests(unittest.TestCase):
     def prepare(self, current, compress=True):
         return asyncio.run(compression.prepare_context(self.session_id, current.id, self.db, compress=compress))
 
+    def test_private_spans_are_absent_from_compression_and_lorebook_but_originals_survive(self):
+        messages, current = self.history()
+        messages[0].content = "来信。【角色不知情】密令在北塔。"
+        messages[-1].content = "雨停了。【角色不可见】银印失踪。"
+        current.content = "开门。【秘密旁白】钥匙在窗下。\n【公开】你听见了吗？"
+        self.db.commit()
+        snapshot = self.prepare(current)
+        request = self.provider.generate_async.call_args.kwargs["messages"]
+        self.assertNotIn("密令", str(request))
+        self.assertIn("来信", str(request))
+        with patch("services.conversation.prompting.context.process_lorebook", return_value={}) as scan:
+            prompt = build_chat_messages(self.character, self.persona, snapshot.remaining, current.content,
+                                         parent_history=[{"role": "user", "content": "【仅作者可见】内奸是阿宁。"}],
+                                         context_summary=snapshot.summary)
+        for secret in ("密令", "银印", "钥匙", "内奸"):
+            self.assertNotIn(secret, str(prompt))
+            self.assertNotIn(secret, str(scan.call_args))
+        self.assertIn("你听见了吗", prompt[-2]["content"])
+        self.assertIn("雨停了", str(prompt))
+        self.db.expire_all()
+        self.assertIn("密令", messages[0].content)
+        self.assertIn("银印", messages[-1].content)
+        self.assertIn("钥匙", current.content)
+
     def test_incremental_summary_and_restart_keep_contiguous_history(self):
         messages, current = self.history()
         snapshot = self.prepare(current)

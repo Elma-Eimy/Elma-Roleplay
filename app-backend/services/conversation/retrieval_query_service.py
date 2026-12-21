@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from core.config import settings
 from core.models import ChatMessage, MessageRole
+from services.memory.memory_facts import perceived_text
 
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -46,7 +47,9 @@ def build_contextual_retrieval_query(
     max_chars = max(200, int(settings.APP_RETRIEVAL_QUERY_MAX_CHARS))
     context_turns = max(0, min(10, int(settings.APP_RETRIEVAL_CONTEXT_TURNS)))
 
-    current_text = _normalize_text(user_msg.content)
+    current_text = _normalize_text(perceived_text(user_msg.content, placeholder=" "))
+    if not current_text:
+        return ""
     current_prefix = "\u5f53\u524d\u95ee\u9898\uff1a"
     current_text = _clip_middle(current_text, max_chars - len(current_prefix))
     current_block = current_prefix + current_text
@@ -97,7 +100,7 @@ def build_contextual_retrieval_query(
     # 冗长的角色扮演回复绝不能消耗掉所有预算，从而将配置好的三轮查询默默变成仅针对最后一轮的查询。
     line_specs: list[dict] = []
     for recency, record in enumerate(selected_desc):
-        text = _normalize_text(record.content)
+        text = _normalize_text(perceived_text(record.content, placeholder=" "))
         if not text:
             continue
         role_label = (

@@ -5,6 +5,7 @@ import json
 from typing import Optional
 from core.config import settings
 from services.lorebook.lorebook_engine import empty_lorebook_result
+from services.memory.memory_facts import perceived_text
 from .templates import (
     DEFAULT_MAIN_RP_PROMPT, DEFAULT_POST_HISTORY_INSTRUCTIONS,
     OUTPUT_FORMAT_INSTRUCTIONS, ROLE_STATE_INSTRUCTIONS, DYNAMIC_CONTEXT_HEADER,
@@ -41,6 +42,15 @@ def build_chat_messages(
     _group_current_segments: list[str] | None = None,
 ) -> list:
     """编排纯编译步骤；业务查询和事务处理由调用方完成。"""
+    if _group_messages is None:
+        # Worldbook scanning and the final dialogue must see the same public text.
+        def visible_history(rows):
+            return [{**row, "content": perceived_text(row["content"])} for row in rows or []]
+
+        recent_history = visible_history(recent_history)
+        parent_history = visible_history(parent_history)
+        user_message = perceived_text(user_message)
+        context_summary = perceived_text(context_summary)
     char_name = character.name or "AI"
     user_name = user_nickname or "用户"
     prompt_result = build_system_prompt(
