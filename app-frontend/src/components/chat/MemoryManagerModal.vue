@@ -6,7 +6,6 @@
       </view>
       <view class="modal-header">
         <view class="header-title-row">
-          <image class="title-icon" src="/static/icons/settings_database.svg" mode="aspectFit" />
           <view class="header-copy">
             <text class="modal-title">{{ groupPersonaId ? "记忆手记" : "记忆与图谱" }}</text>
             <text class="modal-subtitle">
@@ -132,30 +131,31 @@
           </view>
         </view>
 
-        <view v-else-if="filteredMemories.length === 0" class="empty-state">
+        <view v-else-if="memories.length === 0" class="empty-state">
           <image class="empty-icon" src="/static/icons/drawer_brain.svg" mode="aspectFit" />
           <text class="empty-title">{{ emptyStateTitle }}</text>
           <text class="empty-text">{{ emptyStateDescription }}</text>
         </view>
 
-        <template v-else>
-          <MemoryItemCard
-            v-for="item in filteredMemories"
-            :key="item.id"
-            :item="item"
-            :is-editing="editingId === item.id"
-            :editing-content="editingContent"
-            :editable="!readOnly && item.is_local && !item.consolidation_id && !item.is_superseded"
-            :local-label="localLabel"
-            :group-mode="Boolean(groupPersonaId)"
-            @open-detail="openDetail"
-            @start-edit="startInlineEdit"
-            @update:editing-content="editingContent = $event"
-            @cancel-edit="cancelInlineEdit"
-            @save-edit="saveInlineEdit"
-            @delete="deleteMemory"
-          />
-        </template>
+        <view v-else>
+          <view v-for="row in timeline" :key="row.id" class="timeline-entry">
+            <text v-if="row.heading" class="timeline-date">{{ row.heading }}</text>
+            <MemoryItemCard
+              :item="row.item"
+              :is-editing="editingId === row.item.id"
+              :editing-content="editingContent"
+              :editable="!readOnly && row.item.is_local && !row.item.consolidation_id && !row.item.is_superseded"
+              :local-label="localLabel"
+              :group-mode="Boolean(groupPersonaId)"
+              @open-detail="openDetail"
+              @start-edit="startInlineEdit"
+              @update:editing-content="editingContent = $event"
+              @cancel-edit="cancelInlineEdit"
+              @save-edit="saveInlineEdit"
+              @delete="deleteMemory"
+            />
+          </view>
+        </view>
 
         <view v-if="!isLoading && memories.length > 0" class="list-footer">
           <text v-if="isMoreLoading" class="footer-text">正在加载更多...</text>
@@ -187,6 +187,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from "vue";
+import { recordDate } from "@/utils/memoryGraphView";
 import { deleteGroupMemberMemory, getGroupMemberMemories, updateGroupMemberMemory } from "@/api/groupSessions";
 import MemoryProcessingPanel from "./MemoryProcessingPanel.vue";
 import MemoryConsolidationPanel from "./MemoryConsolidationPanel.vue";
@@ -465,8 +466,15 @@ const loadMore = async () => {
   }
 };
 
-const filteredMemories = computed(() => {
-  return memories.value;
+// 只合并相邻日期，保留服务端分页顺序。
+const timeline = computed(() => {
+  let previous = "";
+  return memories.value.map((item) => {
+    const date = recordDate(item.created_at) || "日期未记录";
+    const heading = date === previous ? "" : date;
+    previous = date;
+    return { id: item.id, item, heading };
+  });
 });
 
 const emptyStateTitle = computed(() => {
@@ -654,32 +662,26 @@ const addMemory = async () => {
 }
 .processing-container { padding: 8rpx 28rpx 4rpx; flex-shrink: 0; }
 .mode-segmented-wrap {
-  padding: 12rpx 28rpx 4rpx;
+  padding: 0 32rpx;
   flex-shrink: 0;
+  background-color: var(--app-color-surface, #fff);
 }
 .mode-segmented {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 5rpx;
-  border-radius: 999rpx;
-  background-color: var(--app-color-surface-muted, #f1f5f3);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  display: flex;
+  gap: 44rpx;
 }
 .mode-seg-item {
-  height: 54rpx;
+  height: 72rpx;
   display: flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 999rpx;
-  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+  border-bottom: 4rpx solid transparent;
+  transition: border-color 0.18s ease;
 }
 .mode-seg-item.is-active {
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
-  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-  box-shadow: var(--app-shadow-soft, 0 4rpx 12rpx rgba(45, 72, 62, 0.06));
+  border-color: var(--app-color-primary-strong, #427a6a);
 }
 .mode-seg-text {
-  font-size: 24rpx;
+  font-size: 28rpx;
   font-weight: 560;
   color: var(--app-color-text-secondary, #64716b);
 }
@@ -769,12 +771,11 @@ const addMemory = async () => {
 
 /* Header */
 .modal-header {
-  padding: 10rpx 28rpx 18rpx;
+  padding: 12rpx 32rpx;
   display: flex;
   justify-content: space-between;
   align-items: center;
   background-color: var(--app-color-surface, #ffffff);
-  border-bottom: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   flex-shrink: 0;
 }
 
@@ -792,23 +793,15 @@ const addMemory = async () => {
   min-width: 0;
 }
 
-.title-icon {
-  width: 36rpx;
-  height: 36rpx;
-  opacity: 0.85;
-  flex-shrink: 0;
-  filter: var(--app-icon-filter, none);
-}
-
 .modal-title {
-  font-size: 31rpx;
+  font-size: 36rpx;
   font-weight: 700;
   color: var(--app-color-text-primary, #26332e);
   letter-spacing: -0.3px;
 }
 
 .modal-subtitle {
-  font-size: 20rpx;
+  font-size: 23rpx;
   line-height: 1.35;
   color: var(--app-color-text-secondary, #64716b);
   overflow: hidden;
@@ -901,10 +894,8 @@ const addMemory = async () => {
   justify-content: center;
   gap: 8rpx;
   height: 48rpx;
-  padding: 0 18rpx;
+  padding: 0 10rpx;
   border-radius: 999rpx;
-  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.72));
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
 }
 
@@ -914,12 +905,11 @@ const addMemory = async () => {
 
 .filter-tab.is-active {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
-  border-color: var(--app-color-primary, #70ae9b);
 }
 
 .filter-tab-text {
   color: var(--app-color-text-secondary, #64716b);
-  font-size: 22rpx;
+  font-size: 24rpx;
   font-weight: 560;
   white-space: nowrap;
 }
@@ -932,14 +922,13 @@ const addMemory = async () => {
 .filter-tab-count {
   min-width: 26rpx;
   height: 26rpx;
-  padding: 0 6rpx;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 13rpx;
   color: var(--app-color-text-muted, #68766f);
-  background-color: var(--app-color-surface-muted, #f1f5f3);
-  font-size: 18rpx;
+  font-size: 21rpx;
   font-weight: 620;
   line-height: 1;
 }
@@ -956,6 +945,35 @@ const addMemory = async () => {
   min-height: 0;
   padding: 6rpx 28rpx 16rpx;
   box-sizing: border-box;
+}
+
+.timeline-entry {
+  margin-left: 10rpx;
+  border-left: 1px solid var(--app-color-border-strong, #cfddd7);
+  padding: 0 0 16rpx 26rpx;
+}
+
+.timeline-date {
+  display: block;
+  position: relative;
+  padding: 14rpx 0 18rpx;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: var(--app-color-text-secondary, #526b62);
+  font-weight: 600;
+}
+
+.timeline-date::before {
+  content: "";
+  position: absolute;
+  left: -27rpx;
+  top: 31rpx;
+  transform: translate(-50%, -50%);
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background-color: var(--app-color-primary-strong, #427a6a);
+  box-shadow: 0 0 0 6rpx var(--app-color-background, #f7f9f7);
 }
 
 .empty-state {

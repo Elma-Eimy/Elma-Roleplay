@@ -307,6 +307,10 @@ export function recordDate(value?: string | null): string {
   return match ? `${match[1]} 年 ${Number(match[2])} 月 ${Number(match[3])} 日` : "";
 }
 
+export function recordTime(value?: string | null): string {
+  return value?.match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/)?.[1] ?? "";
+}
+
 export function relationPeriodText(rel: KnowledgeGraphRelation): string {
   return [getTemporalStatusLabel(rel.temporal_status) ||
     (rel.temporal_status === "current" ? "当前" : "时间未明"), rel.temporal_note].filter(Boolean).join(" · ");

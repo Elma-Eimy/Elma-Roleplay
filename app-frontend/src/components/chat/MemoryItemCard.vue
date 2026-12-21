@@ -3,7 +3,7 @@
     class="memory-card"
     :class="[
       `tone-${typeMeta.tone}`,
-      { 'is-inherited': !item.is_local, 'is-superseded': item.is_superseded },
+      { 'is-superseded': item.is_superseded },
     ]"
   >
     <view v-if="isEditing" class="edit-mode-container">
@@ -31,14 +31,7 @@
           <text v-if="item.indexed === false" class="pending-index-dot">待索引</text>
         </view>
         <view class="top-right-tools">
-          <view class="importance-dots" :aria-label="`重要度 ${importanceDots} / 5`">
-            <view
-              v-for="idx in 5"
-              :key="idx"
-              class="imp-dot"
-              :class="{ 'is-filled': idx <= importanceDots }"
-            ></view>
-          </view>
+          <text v-if="groupMode" class="card-time">{{ recordTime(item.created_at) }}</text>
           <view
             v-if="hasExtraDetails"
             class="more-trigger"
@@ -56,8 +49,8 @@
       </view>
 
       <view v-if="!groupMode" class="detail-link" role="button" @tap.stop="emit('open-detail', item.id)">
-        <text>{{ recordDate(item.created_at) }}</text>
-        <text class="detail-action">详情与溯源 ›</text>
+        <text>{{ recordTime(item.created_at) }}</text>
+        <text class="detail-action">查看来源 ›</text>
       </view>
 
       <view v-if="detailsExpanded && hasExtraDetails" class="card-footer">
@@ -88,7 +81,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { MemoryChunk } from "@/types/memories";
-import { computeImportanceDots, getMemoryTypeMeta, recordDate } from "@/utils/memoryGraphView";
+import { getMemoryTypeMeta, recordTime } from "@/utils/memoryGraphView";
 
 const props = withDefaults(
   defineProps<{
@@ -144,11 +137,11 @@ const formatMemorySource = (item: MemoryChunk) => {
 };
 
 const typeMeta = computed(() => getMemoryTypeMeta(props.item.memory_type));
-const importanceDots = computed(() => computeImportanceDots(props.item.importance_score));
 const hasExtraDetails = computed(
   () =>
     props.editable
     || !!(props.item.source_start_message_id || props.item.source_message_id)
+    || props.item.importance_score != null
     || props.item.indexed !== undefined
 );
 
@@ -162,31 +155,24 @@ defineExpose({ getMemoryTypeLabel, formatMemorySource, draftContent });
   justify-content: space-between;
   padding: 10rpx 0;
   color: var(--app-color-text-muted, #68766f);
-  font-size: 22rpx;
+  font-size: 24rpx;
+  margin-top: 8rpx;
 }
+.card-time { font-size: 22rpx; color: var(--app-color-text-muted, #68766f); }
 .detail-action { font-size: 24rpx; color: var(--app-color-primary-strong, #427a6a); font-weight: 600; }
 .memory-card {
   --seal-color: #3f7e6d;
-  --seal-soft: rgba(112, 174, 155, 0.14);
   background-color: var(--app-color-surface, #ffffff);
-  border-radius: 20rpx;
-  padding: 20rpx 22rpx 20rpx 24rpx;
-  margin-bottom: 16rpx;
-  box-shadow: var(--app-shadow-soft, 0 6rpx 18rpx rgba(45, 72, 62, 0.05));
+  border-radius: 24rpx;
+  padding: 20rpx 26rpx 16rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-  border-left: 5rpx solid var(--seal-color);
-  transition: transform 0.16s ease, border-color 0.16s ease;
 }
 
-.tone-pine { --seal-color: var(--app-tone-pine, #3f7e6d); --seal-soft: var(--app-tone-pine-soft, rgba(112, 174, 155, 0.14)); }
-.tone-plum { --seal-color: var(--app-tone-plum, #9c5b6d); --seal-soft: var(--app-tone-plum-soft, rgba(156, 91, 109, 0.13)); }
-.tone-amber { --seal-color: var(--app-tone-amber, #a16f37); --seal-soft: var(--app-tone-amber-soft, rgba(186, 134, 78, 0.14)); }
-.tone-mist { --seal-color: var(--app-tone-mist, #4a6f9c); --seal-soft: var(--app-tone-mist-soft, rgba(104, 148, 200, 0.14)); }
-.tone-slate { --seal-color: var(--app-tone-slate, #64716b); --seal-soft: var(--app-tone-slate-soft, rgba(100, 113, 107, 0.12)); }
-
-.memory-card.is-inherited {
-  border-left-style: dashed;
-}
+.tone-pine { --seal-color: var(--app-tone-pine, #3f7e6d); }
+.tone-plum { --seal-color: var(--app-tone-plum, #9c5b6d); }
+.tone-amber { --seal-color: var(--app-tone-amber, #a16f37); }
+.tone-mist { --seal-color: var(--app-tone-mist, #4a6f9c); }
+.tone-slate { --seal-color: var(--app-tone-slate, #64716b); }
 
 .memory-card.is-superseded {
   opacity: 0.62;
@@ -211,17 +197,14 @@ defineExpose({ getMemoryTypeLabel, formatMemorySource, draftContent });
 }
 
 .memory-type-badge {
-  font-size: 19rpx;
+  font-size: 24rpx;
   font-weight: 650;
   color: var(--seal-color);
-  background-color: var(--seal-soft);
-  padding: 3rpx 12rpx;
-  border-radius: 8rpx;
   line-height: 1.4;
 }
 
 .origin-badge {
-  font-size: 18rpx;
+  font-size: 21rpx;
   font-weight: 560;
   color: var(--app-color-text-secondary, #64716b);
   background-color: var(--app-color-surface-muted, #f1f5f3);
@@ -253,26 +236,9 @@ defineExpose({ getMemoryTypeLabel, formatMemorySource, draftContent });
   flex-shrink: 0;
 }
 
-.importance-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 5rpx;
-}
-
-.imp-dot {
-  width: 7rpx;
-  height: 7rpx;
-  border-radius: 50%;
-  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-}
-
-.imp-dot.is-filled {
-  background-color: var(--seal-color);
-}
-
 .more-trigger {
-  min-width: 44rpx;
-  height: 36rpx;
+  min-width: 56rpx;
+  height: 48rpx;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -296,9 +262,9 @@ defineExpose({ getMemoryTypeLabel, formatMemorySource, draftContent });
 }
 
 .content-text {
-  font-size: 27rpx;
+  font-size: 29rpx;
   color: var(--app-color-text-primary, #26332e);
-  line-height: 1.66;
+  line-height: 1.75;
   word-break: break-word;
 }
 

@@ -46,6 +46,7 @@ test('shared memory browser scopes group requests and rejects single-chat writes
   const requests = [], singleCalls = [], groupEdits = [], groupDeletes = [];
   const props = vue.reactive({ isOpen:true, sessionId:42, groupPersonaId:1, readOnly:false });
   const f = component('MemoryManagerModal', props, {
+    '@/utils/memoryGraphView': createLoader()('utils/memoryGraphView.ts'),
     '@/api/groupSessions': {
       getGroupMemberMemories: (...args) => new Promise(resolve => requests.push({args, resolve})),
       updateGroupMemberMemory: async (...args) => { groupEdits.push(args); return { message: 'ok', memory: { id: args[2], content: args[3] } }; },
@@ -58,6 +59,12 @@ test('shared memory browser scopes group requests and rejects single-chat writes
     hideLoading: () => {},
     showModal: ({ success }) => success && success({ confirm: true }),
   });
+  f.state.memories.value = ["2026-12-21T09:30", "2026-12-21T08:00", null, "2026-12-21"].map(
+    (created_at, id) => ({ id, created_at })
+  );
+  assert.deepEqual(Array.from(f.state.timeline.value, row => row.heading),
+    ["2026 年 12 月 21 日", "", "日期未记录", "2026 年 12 月 21 日"]);
+  f.state.memories.value = [];
   assert.deepEqual(requests[0].args.slice(0,2), [42,1]);
   props.groupPersonaId = 2; await flush();
   requests[1].resolve({items:[{id:22,content:'member2',is_local:false,is_superseded:false},{id:23,content:'member2 local',is_local:true,is_superseded:false}],facets:{},has_more:false,offset:0}); await flush();
@@ -86,6 +93,7 @@ test('memory modal cancels inline edit on readOnly and ignores delayed delete co
   const requests = [], groupDeletes = [], pendingModals = [];
   const props = vue.reactive({ isOpen: true, sessionId: 42, groupPersonaId: 1, readOnly: false });
   const f = component('MemoryManagerModal', props, {
+    '@/utils/memoryGraphView': createLoader()('utils/memoryGraphView.ts'),
     '@/api/groupSessions': {
       getGroupMemberMemories: (...args) => new Promise(resolve => requests.push({ args, resolve })),
       updateGroupMemberMemory: async () => ({}),

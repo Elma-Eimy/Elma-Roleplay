@@ -55,6 +55,13 @@ test("graph refresh follows renamed and merged entities only in the same story",
   assert.equal(view.graphRefreshLookup(old, next)("lin"), undefined);
 });
 
+test("timeline keeps the recorded clock alongside its date and tolerates missing times", () => {
+  assert.equal(view.recordTime("2026-12-21T22:16:00Z"), "22:16");
+  assert.equal(view.recordTime("2026-12-21 07:05:12"), "07:05");
+  assert.equal(view.recordTime("2026-12-21"), "");
+  assert.equal(view.recordTime(null), "");
+});
+
 test("buildFocusOrbitLayout caps satellites, ranks by importance, and computes radial coordinates", () => {
   const graph = makeGraph();
   const layout = view.buildFocusOrbitLayout(graph, null, 6);
