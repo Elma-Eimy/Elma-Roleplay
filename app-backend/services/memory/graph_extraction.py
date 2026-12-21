@@ -7,7 +7,9 @@ from collections import Counter
 from services.memory.fact_corrections import correction_clause, disputed_objects, guard_description, unsupported_participation
 from services.memory.memory_facts import uncertain_fact
 from services.memory.graph_service import GENERIC_ALIAS_KEYS, normalize_entity_name, sanitize_entity_aliases
-from services.memory.graph_vocabulary import FORMER_ROLES, RELATION_LABELS, canonical_edge, relation_key
+from services.memory.graph_vocabulary import (
+    FORMER_ROLES, KNOWLEDGE_RELATIONS, RELATION_LABELS, canonical_edge, relation_key,
+)
 
 _TYPES = {
     "person": "person", "人物": "person", "character": "person", "role": "person", "user": "person",
@@ -147,7 +149,43 @@ def _conflict(edge, support):
     return None
 
 
-def validate_graph_output(entities, relations, cards):
+def _knowledge_clause(edge, support, public_messages):
+    """Require a complete statement in both the indexed card and its public source."""
+    if len(support) != 1 or not public_messages or edge["source"] == edge["target"]:
+        return None
+    card = support[0]
+    if card.get("temporal_status") == "planned":
+        return None
+    person, topic = re.escape(edge["source"]), re.escape(edge["target"])
+    patterns = {
+        "aware_of": rf"{person}(?:已经|已|现在|终于|才)?(?:知道|得知|知晓)了?{topic}",
+        "unaware_of": rf"{person}(?:尚|还|仍|并)?(?:不知道|不知晓|未得知){topic}",
+        "witnessed": rf"{person}(?:曾|曾经)?(?:亲眼(?:看见|见到|看到)|亲眼目睹|目睹)了?{topic}",
+        "was_told": rf"(?:(?P<speaker>[一-鿿A-Za-z]{{1,12}})(?:告诉|告知)了?{person}|{person}被告知了?){topic}",
+    }
+    pattern = patterns[edge["relation_type"]]
+    start, end = card.get("source_start_message_id"), card.get("source_message_id")
+    if type(start) is not int or type(end) is not int:
+        return None
+
+    def sentences(text):
+        return {part.strip() for part in re.split(r"[。！；;\n]|【公开】", text)}
+
+    original = {part for mid, text in public_messages.items() if start <= mid <= end
+                for part in sentences(text)}
+    for clause in sorted(sentences(card["content"]) & original):
+        match = re.fullmatch(pattern, clause)
+        if not match:
+            continue
+        speaker = match.groupdict().get("speaker") or ""
+        if speaker == edge["source"] or re.search(
+                r"不|没|未|别|打算|计划|准备|希望|将|想|要|会|可能|如果|假如|听说|据说|猜测|否认|让|请|应该|可以", speaker):
+            continue
+        return clause + "。"
+    return None
+
+
+def validate_graph_output(entities, relations, cards, *, public_messages=None):
     """Return only public fields. Never accept model-supplied internal evidence bindings."""
     retained = {card["_extraction_index"]: card for card in cards}
     remap = {idx: card["_extraction_index"] for card in cards for idx in card.get("_absorbed_indices", ())}
@@ -191,6 +229,12 @@ def validate_graph_output(entities, relations, cards):
                     row["description"] = safe
             if field == "relations":
                 support = [retained[i] for i in row["memory_indices"]] if "memory_indices" in item else []
+                if row["relation_type"] in KNOWLEDGE_RELATIONS:
+                    clause = _knowledge_clause(row, support, public_messages)
+                    if not clause:
+                        stats["unsupported_knowledge"] += 1
+                        continue
+                    row["description"] = clause
                 reason = _conflict(row, support)
                 if reason:
                     if reason == "unconfirmed_participation" and row["relation_type"] == "participated_in":

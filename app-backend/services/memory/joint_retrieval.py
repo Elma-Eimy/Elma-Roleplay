@@ -71,7 +71,7 @@ def _current_clauses(content, retired):
     """Omit only complete, verbatim obsolete clauses. Never splice a partial statement."""
     clauses = re.findall(r"[^。；;\n]+[。；;\n]*", content)
     kept = [part for part in clauses if part.strip().rstrip("。；;") not in retired]
-    if not kept or len(kept) == len(clauses):
+    if len(kept) == len(clauses):
         return content
     return "".join(kept).strip()
 
@@ -89,24 +89,28 @@ def retrieve_joint_memories(persona_id, character_id, query, db, *, before_messa
                      if type(item.get("id")) is int and "turns_passed" in item}
     # SQLite is the authority even when vector metadata or text is stale.
     semantic_rows = {row.id: row for row in db.query(MemoryChunk).filter(
-        visible, MemoryChunk.id.not_in(hidden), MemoryChunk.id.in_(semantic_ids)).all()}
+        visible, MemoryChunk.id.not_in(hidden), MemoryChunk.id.in_(semantic_ids)).all()} if semantic_ids else {}
     seeds = tuple(mid for mid in semantic_ids if mid in semantic_rows)
     # Semantic hits may be summaries while graph evidence still names originals.
     original_ids = [row[0] for row in db.query(MemoryConsolidationSource.source_id).filter(
-        MemoryConsolidationSource.summary_id.in_(seeds)).all()]
+        MemoryConsolidationSource.summary_id.in_(seeds)).all()] if seeds else []
     graph_seeds = tuple(dict.fromkeys([*seeds, *original_ids]))
     graph = retrieve_graph_recall(persona_id, query, db,
-                                  before_message_id=before_message_id, seed_memory_ids=graph_seeds)
+                                  before_message_id=before_message_id, seed_memory_ids=graph_seeds, include_context=False)
+    if not seeds and not graph.memory_ids and not graph.identity_ids:
+        return []
+
     changed_ids = set(graph.changed_memory_ids)
     relevant = set(graph_seeds) | set(graph.memory_ids) | set(graph.identity_ids)
     corrections = {old: new for old, new in graph.corrections if old in relevant}
     updates = [(old, new) for old, new in (*graph.corrections, *graph.state_updates) if old in relevant]
     support_ids = [new for _, new in updates] + list(graph.identity_ids) + list(graph.memory_ids)
     # Use the active summary for compacted sources; never inject hidden originals.
+    hidden_sources = (set(support_ids) | changed_ids | set(corrections)) & hidden
     summaries = db.query(MemoryConsolidationSource.source_id, MemoryChunk.id).join(
         MemoryChunk, MemoryChunk.id == MemoryConsolidationSource.summary_id).filter(
-        MemoryConsolidationSource.source_id.in_((set(support_ids) | changed_ids | set(corrections)) & hidden),
-        visible, MemoryChunk.id.not_in(hidden)).order_by(MemoryChunk.id).all()
+        MemoryConsolidationSource.source_id.in_(hidden_sources),
+        visible, MemoryChunk.id.not_in(hidden)).order_by(MemoryChunk.id).all() if hidden_sources else []
     summary_by_source = {}
     for source_id, summary_id in summaries:
         summary_by_source.setdefault(source_id, []).append(summary_id)
@@ -116,15 +120,30 @@ def retrieve_joint_memories(persona_id, character_id, query, db, *, before_messa
                                    for mid in summary_by_source.get(source_id, [source_id])))
     graph_rows = {row.id: row for row in db.query(MemoryChunk).filter(
         visible, MemoryChunk.id.not_in(hidden), MemoryChunk.id.in_(graph_ids),
-        MemoryChunk.importance_score >= settings.APP_RETRIEVAL_MIN_IMPORTANCE).all()}
-    candidates = [(semantic_rows[mid], "semantic") for mid in seeds]
-    candidates.extend((graph_rows[mid], "graph") for mid in graph_ids if mid in graph_rows)
+        MemoryChunk.importance_score >= settings.APP_RETRIEVAL_MIN_IMPORTANCE).all()} if graph_ids else {}
+    question = query.split("\n", 1)[0]
+    proof_text = {}
+    knowledge = {}
+    for mid, label in graph.knowledge:
+        knowledge.setdefault(mid, set()).add(label)
+    for group in graph.namesakes:
+        for mid, sentence in group.proofs:
+            proof_text[mid] = proof_text.get(mid, "") + sentence
+
+    def relevant_person(row):
+        if row.id in graph.other_people_knowledge:
+            return False
+        return row.id not in graph.retired_identities and (row.id in proof_text or all(
+            not group.excludes(row.content) for group in graph.namesakes))
+
+    candidates = [(semantic_rows[mid], "semantic") for mid in seeds if relevant_person(semantic_rows[mid])]
+    candidates.extend((graph_rows[mid], "graph") for mid in graph_ids
+                      if mid in graph_rows and relevant_person(graph_rows[mid]))
     identity_ids = {mid for source in graph.identity_ids for mid in summary_by_source.get(source, [source])}
     candidates = _focus_candidates(candidates, query, graph, identity_ids)
     selected_ids = {row.id for row, _ in candidates}
     # If the user refers to a retraction without naming the event, prefer
     # a linked claim and its clarification over unrelated uses of the same verb.
-    question = query.split("\n", 1)[0]
     if (not graph.subject_names and re.search(r"改口|翻供|翻案|澄清|认错|平反", question)
             and re.search(r"那件|这件|那事|这事|刚才|上次", question)
             and not any(name in normalize_entity_name(question) for name in graph.person_names)
@@ -136,7 +155,8 @@ def retrieve_joint_memories(persona_id, character_id, query, db, *, before_messa
     required = {mid for old, new in updates
                 if selected_ids.intersection(summary_by_source.get(old, [old]))
                 for mid in summary_by_source.get(new, [new])}
-    candidates.extend((graph_rows[mid], "graph") for mid in sorted(required - selected_ids) if mid in graph_rows)
+    candidates.extend((graph_rows[mid], "graph") for mid in sorted(required - selected_ids)
+                      if mid in graph_rows and relevant_person(graph_rows[mid]))
     outdated = changed_ids | corrected_ids
     candidates.sort(key=lambda pair: (pair[0].id not in required, pair[0].id in outdated))
     result, seen_ids, seen_content, used_chars = [], set(), set(), 0
@@ -150,14 +170,22 @@ def retrieve_joint_memories(persona_id, character_id, query, db, *, before_messa
     for row, channel in candidates:
         identity = ("".join(c.casefold() for c in row.content if c.isalnum()),
                     row.temporal_status, row.temporal_note)
-        if row.id in seen_ids or identity in seen_content or not fact_sources_current(row, db):
+        if row.id in seen_ids or identity in seen_content or not fact_sources_current(
+                row, db, viewer_id=persona_id, before_message_id=before_message_id):
             continue
         payload = fact_payload(row)
-        if row.id in retired:
+        if row.id in knowledge and row.id not in proof_text:
+            payload["knowledge_labels"] = sorted(knowledge[row.id])
+        if row.id in proof_text:
+            payload["content"] = proof_text[row.id]
+            payload["namesake_evidence"] = True
+        elif row.id in retired:
             # Only suppress when the verified successor has actually fit in this prompt.
             replaced = {clause for new, clause in retired[row.id] if new in seen_ids}
             if replaced:
                 payload["content"] = _current_clauses(row.content, replaced)
+                if not payload["content"]:
+                    continue
                 if payload["content"] != row.content:
                     payload["omitted_old_clause"] = True
         # Includes a reserve for type, story-time labels and line punctuation.
@@ -168,7 +196,7 @@ def retrieve_joint_memories(persona_id, character_id, query, db, *, before_messa
             note = "；".join(filter(None, [note, change_note]))
         if row.id in corrected_ids:
             note = "；".join(filter(None, [note, "旧记录涉及已澄清的事实，指控或自认不能证明实际参与；事后查清也不证明当事人亲自改口"]))
-        cost = len(row.content) + len(note or "") + 80
+        cost = len(payload["content"]) + len(note or "") + 80
         if used_chars + cost > MAX_FACT_CHARS:
             continue
         if len(result) >= MAX_FACTS:

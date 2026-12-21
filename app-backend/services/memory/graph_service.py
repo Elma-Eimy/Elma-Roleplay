@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from services.conversation.session_access import session_kind_agnostic
+import hashlib
 import json
 import re
 import unicodedata
@@ -12,11 +13,14 @@ from dataclasses import dataclass, replace
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from core.models import GraphEntity, GraphRelation, SessionPersona, MemoryChunk
+from core.models import GraphEntity, GraphRelation, SessionPersona
 from services.memory.persona_lineage import get_ancestor_persona_ids
-from services.memory.graph_vocabulary import FORMER_ROLES, relation_key as canonical_relation_key, relation_label
+from services.memory.graph_vocabulary import (
+    FORMER_ROLES, KNOWLEDGE_RELATIONS, relation_key as canonical_relation_key, relation_label,
+)
 from services.memory.fact_corrections import correction_clause, disputed_objects, guard_description
-from services.memory.graph_evidence import GraphEvidenceWriter, load_graph_view
+from services.memory.graph_evidence import GraphEvidenceWriter, GraphSources, load_graph_view
+from services.memory.graph_homonyms import Namesakes, find_namesakes, focus_namesakes
 
 
 GENERIC_ALIAS_KEYS = {
@@ -51,6 +55,10 @@ class GraphRecall:
     subject_names: tuple[str, ...] = ()
     state_updates: tuple[tuple[int, int], ...] = ()
     retired_clauses: tuple[tuple[int, int, str], ...] = ()
+    namesakes: tuple[Namesakes, ...] = ()
+    retired_identities: tuple[int, ...] = ()
+    knowledge: tuple[tuple[int, str], ...] = ()
+    other_people_knowledge: tuple[int, ...] = ()
 
 
 def _memory_ids(row):
@@ -82,14 +90,13 @@ def _load_aliases(raw: object) -> list[str]:
 
 def sanitize_entity_aliases(raw: object, canonical_name: str) -> list[str]:
     canonical_key = normalize_entity_name(canonical_name)
-    generic_keys = {normalize_entity_name(value) for value in GENERIC_ALIAS_KEYS}
     aliases = []
     seen = {canonical_key}
     for alias in _load_aliases(raw):
         if len(alias) > MAX_ALIAS_CHARS:
             continue
         key = normalize_entity_name(alias)
-        if not key or key in seen or key in generic_keys:
+        if not key or key in seen or key in GENERIC_ALIAS_KEYS:
             continue
         aliases.append(alias)
         seen.add(key)
@@ -124,16 +131,18 @@ def upsert_graph_data(
         return
     ancestor_ids = get_ancestor_persona_ids(persona_id, db) or [persona_id]
     priority = {pid: index for index, pid in enumerate(ancestor_ids)}
-    old_entities, _ = load_graph_view(persona_id, db)
-    effective = list(_effective_entities(old_entities, priority).values())
+    old_entities, _ = load_graph_view(persona_id, db, entities_only=True)
+    effective = {}
+    for entity in old_entities:
+        _record_entity(effective, entity, priority)
 
     def identity(raw_name):
         name = str(raw_name or "").strip()
-        if not normalize_entity_name(name):
+        key = normalize_entity_name(name)
+        if not key:
             return None, None
         # 别名用于召回，不能把旧别名推断复制为不带其原始依据的新身份事实。
-        known = next((entity for entity in effective
-                      if normalize_entity_name(entity.name) == normalize_entity_name(name)), None)
+        known = effective.get(key)
         return (known.name if known else name), known
 
     persona = db.get(SessionPersona, persona_id) if entities or relations else None
@@ -160,8 +169,7 @@ def upsert_graph_data(
         )
         db.add(entity)
         db.flush()
-        old_entities.append(entity)
-        effective = list(_effective_entities(old_entities, priority).values())
+        _record_entity(effective, entity, priority)
 
     # 每条边使用相同证据下的身份桩，不把其他事实的描述复制成新的证据。
     stubs = {}
@@ -180,7 +188,9 @@ def upsert_graph_data(
         event_endpoint = (source_name if relation_type == "venue" else
                           target_name if relation_type in ("planned_for", "participated_in", "cancelled_plan") else None)
         for name in (source_name, target_name):
-            kind = "person" if normalize_entity_name(name) in people else "event" if name == event_endpoint else "concept"
+            is_person = normalize_entity_name(name) in people or (
+                name == source_name and relation_type in KNOWLEDGE_RELATIONS)
+            kind = "person" if is_person else "event" if name == event_endpoint else "concept"
             key = (name, evidence["evidence_json"])
             if key not in stubs:
                 entity = GraphEntity(
@@ -207,20 +217,20 @@ def upsert_graph_data(
     db.flush()
 
 
-def _effective_entities(
-    entities: list[GraphEntity],
-    persona_priority: dict[int, int],
-) -> dict[str, EntityView]:
-    effective: dict[str, GraphEntity] = {}
-    for entity in sorted(
-        entities,
-        key=lambda item: (bool(item.is_stub), bool(item.is_stub and item.entity_type == "concept"),
-                          persona_priority.get(item.persona_id, 999),
-                          -(item.source_message_id_bound or 0), -item.id),
-    ):
-        key = normalize_entity_name(entity.name)
-        if key and key not in effective:
-            effective[key] = entity
+def _record_entity(effective, entity, priority):
+    def rank(row):
+        return (bool(row.is_stub), bool(row.is_stub and row.entity_type == "concept"),
+                priority.get(row.persona_id, 999), -(row.source_message_id_bound or 0), -row.id)
+
+    key = normalize_entity_name(entity.name)
+    if key and (key not in effective or rank(entity) < rank(effective[key])):
+        effective[key] = entity
+
+
+def _effective_entities(entities, persona_priority):
+    effective = {}
+    for entity in entities:
+        _record_entity(effective, entity, persona_priority)
     aliases = defaultdict(list)
     for entity in sorted(entities, key=lambda item: (
         persona_priority.get(item.persona_id, 999), -(item.source_message_id_bound or 0), -item.id,
@@ -276,10 +286,94 @@ def _project_entities(entities, priority):
     return views, by_id, ambiguous
 
 
+def _identity_support(entities, entity_keys, matched_keys, ambiguous, fact_sources, focus):
+    """Follow visible alias evidence towards the current name, skipping shared nicknames."""
+    links = defaultdict(list)
+    pending = set()
+    support = set()
+    for row in entities:
+        key = entity_keys[row.id]
+        if key not in matched_keys:
+            continue
+        aliases = _load_aliases(row.aliases)
+        if not aliases:
+            continue
+        for mid in _memory_ids(row):
+            if mid not in fact_sources:
+                continue
+            text = fact_sources[mid][0].content
+            if row.name not in text or not re.search(r"改名|更名|昵称|别名|旧名|曾用名|都被.{0,8}叫", text):
+                continue
+            owner = normalize_entity_name(row.name)
+            for alias in aliases:
+                mention = normalize_entity_name(alias)
+                if not mention or mention in ambiguous or alias not in text:
+                    continue
+                links[mention].append((owner, mid))
+                if mention in focus:
+                    pending.add(mention)
+                if key in focus and re.search(r"改名|更名|旧名|曾用名", text):
+                    support.add(mid)
+
+    while pending:
+        for owner, mid in links.pop(pending.pop(), ()):
+            support.add(mid)
+            if owner in links:
+                pending.add(owner)
+    return support
+
+
+def _separate_namesakes(entities, relations, facts, groups, anchors=None):
+    """Project the same assignment onto full entities and per-edge endpoint stubs."""
+    if not groups:
+        return entities, relations
+    reserved = set(groups) | {label for group in groups.values() for label in group.labels}
+    projected = []
+    for row in entities:
+        group = groups.get(row.name)
+        name = row.name
+        original_aliases = _load_aliases(row.aliases)
+        aliases = [alias for alias in original_aliases if alias not in reserved]
+        if group:
+            labels = set()
+            for mid in _memory_ids(row):
+                if mid not in facts or mid in group.proof_ids:
+                    continue
+                card, source = facts[mid]
+                if group.name in card.content:
+                    mentions = group.matches(card.content)
+                    if len(mentions) != 1 or not mentions.issubset(group.matches(source)):
+                        labels.clear()
+                        break
+                    labels.update(mentions)
+            if len(labels) != 1:
+                continue
+            name = labels.pop()
+            if anchors is not None:
+                anchors[name] = min(row.id, anchors.get(name, row.id))
+        elif len(aliases) == len(original_aliases):
+            projected.append(row)
+            continue
+        # Detached projection: never change the stored spelling or its source evidence.
+        projected.append(GraphEntity(
+            id=row.id, persona_id=row.persona_id, name=name, aliases=_dump_aliases(aliases),
+            description=row.description, entity_type="person" if group else row.entity_type,
+            source_message_id_bound=row.source_message_id_bound, is_stub=row.is_stub,
+            evidence_json=row.evidence_json,
+        ))
+    ids = {row.id for row in projected}
+    return projected, [r for r in relations if r.source_id in ids and r.target_id in ids]
+
+
 @session_kind_agnostic("只读当前人格在本批消息之前可见的实体名，不提供历史剧情")
-def extraction_name_hints(persona_id, db, text, before_message_id):
+def extraction_name_hints(persona_id, db, text, before_message_id, *, known_groups=None):
     """Only prompt with mentions, never attach historical aliases as fresh evidence."""
-    entities, _ = load_graph_view(persona_id, db, before_message_id)
+    sources = GraphSources()
+    entities, _ = load_graph_view(persona_id, db, before_message_id, sources=sources)
+    groups = find_namesakes(entities, sources.facts)
+    if known_groups is not None:
+        known_groups.update(groups)
+    namesakes = {normalize_entity_name(name) for name in groups}
     _, keys, _ = _project_entities(entities, {})
     query = normalize_entity_name(text)
     owners = defaultdict(set)
@@ -291,13 +385,14 @@ def extraction_name_hints(persona_id, db, text, before_message_id):
     result = []
     for key in sorted(owners, key=lambda value: (-len(value), value))[:12]:
         # Supply only the spelling present in the new text, not an inferred legal name.
-        result.append({"mention": key, "ambiguous": len(owners[key]) > 1})
+        result.append({"mention": key, "ambiguous": key in namesakes or len(owners[key]) > 1})
     return result
 
 
 # Only explicit opposite states of the same ordered pair compete. Historical and
 # planned cards never overwrite the latest confirmed state.
 _STATE_FAMILY = {
+    **{key: "knowledge" for key in KNOWLEDGE_RELATIONS},
     "safekeeps": "custody", "no_longer_safekeeps": "custody",
     "trusts": "trust", "distrusts": "trust",
     "likes": "preference", "dislikes": "preference",
@@ -378,7 +473,8 @@ def _restored_trust(description, times, evidence, source, target, character):
     return bool(match and (match[1] != "我" or speaker == source))
 
 
-def _project_relations(relations, keys, temporal, priority, relation_sources, character):
+def _project_relations(relations, keys, sources, priority, character):
+    temporal = sources.temporal
     effective = {}
     previous = {}
     latest = {}
@@ -408,7 +504,7 @@ def _project_relations(relations, keys, temporal, priority, relation_sources, ch
                   and len(custody[(target, _memory_ids(row))]) == 2)
         if (_custody_state(kind, row.description or "", times, paired)
                 or (kind == "trusts" and _restored_trust(
-                    row.description or "", times, relation_sources.get(row.id), source, target, character))):
+                    row.description or "", times, sources.relations.get(row.id), source, target, character))):
             times = [("current", "")]
             resulting_state.add(row.id)
         current = bool(times) and all(status == "current" for status, _ in times)
@@ -428,8 +524,10 @@ def _project_relations(relations, keys, temporal, priority, relation_sources, ch
                 source, target = sorted((source, target))
             pair = (source, target)
             state = (family, pair)
-            latest_kind, newest = latest.setdefault(state, (kind, row))
-            if latest_kind != kind and newest.source_message_id_bound != row.source_message_id_bound:
+            # Learning by disclosure and seeing the event can both be true.
+            polarity = "aware" if family == "knowledge" and kind != "unaware_of" else kind
+            latest_kind, newest = latest.setdefault(state, (polarity, row))
+            if latest_kind != polarity and newest.source_message_id_bound != row.source_message_id_bound:
                 previous[row.id] = newest
             # Notes vary across batches, but these are versions of one current state.
             times = [("current", "")]
@@ -441,79 +539,96 @@ def _project_relations(relations, keys, temporal, priority, relation_sources, ch
 @session_kind_agnostic('按显式人格隔离图谱，调用方负责选择成员')
 def retrieve_graph_recall(
     persona_id: int, query_text: str, db: Session, *, before_message_id: int | None = None,
-    seed_memory_ids: tuple[int, ...] = (),
+    seed_memory_ids: tuple[int, ...] = (), include_context: bool = True,
 ) -> GraphRecall:
     """Match canonical names/aliases and return deterministic true 1/2-hop context."""
     if not query_text:
         return GraphRecall()
 
+    query_key = normalize_entity_name(query_text)
+
+    def matches_name(row):
+        return any(key in query_key for key in _entity_match_keys(row))
+
+    sources = GraphSources()
+    entities, relations = load_graph_view(persona_id, db, before_message_id, sources=sources,
+                                          matches_name=None if seed_memory_ids else matches_name)
+    if not entities:
+        return GraphRecall()
+
+    fact_sources = sources.facts
     ancestor_ids = get_ancestor_persona_ids(persona_id, db) or [persona_id]
     persona_priority = {pid: index for index, pid in enumerate(ancestor_ids)}
     persona = db.get(SessionPersona, persona_id)
     character_name = persona.character.name if persona and persona.character else ""
-    relation_sources, fact_sources = {}, {}
-    entities, relations = load_graph_view(persona_id, db, before_message_id,
-                                          relation_sources=relation_sources, fact_sources=fact_sources)
-    if not entities:
-        return GraphRecall()
-
+    retired = {}
+    groups = find_namesakes(entities, fact_sources, superseded=retired)
+    relevant_groups = focus_namesakes(groups, query_text)
+    proofs = {mid for group in relevant_groups for mid in group.proof_ids}
+    proofs.update(new for old, new in retired.items() if old in seed_memory_ids)
+    entities, relations = _separate_namesakes(entities, relations, fact_sources, groups)
     effective_entities, entity_keys, ambiguous = _project_entities(entities, persona_priority)
     corrections = _reconcile_descriptions(effective_entities, entities, entity_keys, fact_sources)
-    query_key = normalize_entity_name(query_text)
     matched_keys = set()
-    seeds = set(seed_memory_ids)
+    seeds = {mid for mid in seed_memory_ids if mid not in retired and (mid not in fact_sources or not any(
+        group.excludes(fact_sources[mid][0].content) for group in relevant_groups))}
+    selected_people = {normalize_entity_name(label) for group in relevant_groups for label in group.selected}
+    excluded = {normalize_entity_name(label) for group in relevant_groups
+                for label in group.labels if label not in group.selected}
     # 语义命中卡关联的实体也可以成为种子；不要求用户问题写出实体名。
     seeded_keys = {entity_keys[entity.id] for entity in entities
                    if seeds.intersection(_memory_ids(entity))}
     for canonical_key, entity in effective_entities.items():
+        if canonical_key in excluded:
+            continue
         match_keys = (_entity_match_keys(entity) - ambiguous) | {canonical_key}
-        if canonical_key in seeded_keys or any(key and key in query_key for key in match_keys):
+        if (canonical_key in selected_people or canonical_key in seeded_keys
+                or any(key and key in query_key for key in match_keys)):
             matched_keys.add(canonical_key)
     if not matched_keys:
-        return GraphRecall()
+        return GraphRecall(identity_ids=tuple(sorted(proofs)), namesakes=relevant_groups,
+                           retired_identities=tuple(retired))
 
     # A later description can have different support from a name change.
     # Recover the visible identity evidence itself, never infer a shared nickname.
-    identity_ids = set()
     person_names = set()
     subject_names = set()
     focus = normalize_entity_name(query_text.split("\n", 1)[0])
     for key in matched_keys:
         entity = effective_entities[key]
         if entity.entity_type == "person":
-            person_names.update(_entity_match_keys(entity))
+            person_names.update(_entity_match_keys(entity) - ambiguous)
         elif entity.entity_type in {"object", "event", "place", "organization"}:
             names = _entity_match_keys(entity) - ambiguous
             if any(len(name) > 1 and name in focus for name in names):
                 subject_names.update(names)
-    for row in entities:
-        key = entity_keys[row.id]
-        if key not in matched_keys:
-            continue
-        aliases = _load_aliases(row.aliases)
-        if not aliases:
-            continue
-        for mid in _memory_ids(row):
-            if mid not in fact_sources:
-                continue
-            text = fact_sources[mid][0].content
-            mentioned_alias = any(normalize_entity_name(alias) in focus and alias in text for alias in aliases)
-            renamed = (key in focus and row.name in text and any(alias in text for alias in aliases)
-                       and re.search(r"改名|更名|旧名|曾用名", text))
-            if (row.name in text and (mentioned_alias or renamed)
-                    and re.search(r"改名|更名|昵称|别名|旧名|曾用名|都被.{0,8}叫", text)):
-                identity_ids.add(mid)
-    support_ids = {mid for relation in relations for mid in _memory_ids(relation)}
-    temporal = {row.id: (row.temporal_status, row.temporal_note or "")
-                for row in db.query(MemoryChunk).filter(MemoryChunk.id.in_(support_ids)).all()}
+    identity_ids = proofs | _identity_support(entities, entity_keys, matched_keys, ambiguous, fact_sources, focus)
     effective_relations, previous, _ = _project_relations(
-        relations, entity_keys, temporal, persona_priority, relation_sources, normalize_entity_name(character_name))
+        relations, entity_keys, sources, persona_priority, normalize_entity_name(character_name))
 
+    knowledge_owners = defaultdict(set)
+    for (owner, _, _), row in effective_relations.items():
+        if canonical_relation_key(row.relation_type) in KNOWLEDGE_RELATIONS:
+            for mid in _memory_ids(row):
+                knowledge_owners[mid].add(owner)
+    named = set()
+    knowledge_question = re.search(r"知情|知道|得知|目睹|亲眼|获悉|被告知|听说", focus)
+    if knowledge_question:
+        named = {key for key, view in effective_entities.items() if view.entity_type == "person"
+                 and any(name in focus for name in _entity_match_keys(view) - ambiguous)}
+    include_past = knowledge_question and re.search(r"过去|当时|之前|以前|曾经|当初|最初|何时|什么时候", focus)
+    other_people = {mid for mid, owners in knowledge_owners.items() if named and named.isdisjoint(owners)}
     adjacency: dict[str, list[tuple[tuple[str, str, str], GraphRelation, str]]] = defaultdict(list)
     for triple, relation in effective_relations.items():
-        if relation.id in previous or (relation.importance or 0.0) < settings.APP_GRAPH_MIN_IMPORTANCE:
+        knowledge_edge = canonical_relation_key(relation.relation_type) in KNOWLEDGE_RELATIONS
+        if relation.id in previous and not (include_past and knowledge_edge):
+            continue
+        if (relation.importance or 0.0) < settings.APP_GRAPH_MIN_IMPORTANCE:
             continue
         source_key, _, target_key = triple
+        if source_key in excluded or target_key in excluded or (
+                named and source_key not in named and knowledge_edge):
+            continue
         adjacency[source_key].append((triple, relation, target_key))
         adjacency[target_key].append((triple, relation, source_key))
 
@@ -552,38 +667,22 @@ def retrieve_graph_recall(
     for (source_key, _relation_key, target_key), (relation, _hop) in ranked:
         described_keys.update((source_key, target_key))
         memory_ids.extend(_memory_ids(relation))
-        source_name = effective_entities[source_key].name
-        target_name = effective_entities[target_key].name
-        if relation.description:
-            relation_lines.append(f"- {relation.description}")
-        else:
-            relation_lines.append(
-                f"- {source_name}与{target_name}的关系是: {relation.relation_type}"
-            )
+        if include_context:
+            text = relation.description or (
+                f"{effective_entities[source_key].name}与{effective_entities[target_key].name}的关系是: {relation.relation_type}")
+            relation_lines.append(f"- {text}")
 
-    entity_desc_lines = []
-    for key in sorted(
-        described_keys,
-        key=lambda value: (
-            persona_priority.get(effective_entities[value].persona_id, 999),
-            effective_entities[value].name.casefold(),
-            effective_entities[value].id,
-        ),
-    ):
-        entity = effective_entities[key]
-        if entity.description:
-            entity_desc_lines.append(f"- {entity.name}: {entity.description}")
-            memory_ids.extend(entity.memory_ids)
-
-    output_parts = []
-    if entity_desc_lines:
-        output_parts.append("实体定义:")
-        output_parts.extend(entity_desc_lines)
+    described = sorted(
+        (effective_entities[key] for key in described_keys if effective_entities[key].description),
+        key=lambda view: (persona_priority.get(view.persona_id, 999), view.name.casefold(), view.id),
+    )
+    memory_ids.extend(mid for view in described for mid in view.memory_ids)
+    sections = []
+    if include_context and described:
+        sections.append("实体定义:\n" + "\n".join(f"- {view.name}: {view.description}" for view in described))
     if relation_lines:
-        if output_parts:
-            output_parts.append("")
-        output_parts.append("关系网:")
-        output_parts.extend(relation_lines)
+        sections.append("关系网:\n" + "\n".join(relation_lines))
+
     changed = {mid for row in relations if row.id in previous for mid in _memory_ids(row)}
     # An old mixed card can still rank first in Chroma. Carry its replacement
     # evidence even when the new wording has no lexical overlap with the query.
@@ -602,12 +701,36 @@ def retrieve_graph_recall(
                 if row.description and len(_memory_ids(successor)) == 1:
                     retired_clauses.add((old, new, row.description.rstrip("。；;")))
     return GraphRecall(
-        context="\n".join(output_parts), memory_ids=tuple(dict.fromkeys(memory_ids)), relation_count=len(ranked),
+        context="\n\n".join(sections), memory_ids=tuple(dict.fromkeys(memory_ids)), relation_count=len(ranked),
+        knowledge=tuple((mid, relation_label(row.relation_type))
+                        for row in effective_relations.values()
+                        if canonical_relation_key(row.relation_type) in KNOWLEDGE_RELATIONS and row.id not in previous
+                        for mid in _memory_ids(row)),
+        other_people_knowledge=tuple(sorted(other_people)),
         changed_memory_ids=tuple(sorted(changed)), corrections=tuple(sorted(corrections.items())),
         identity_ids=tuple(sorted(identity_ids)), person_names=tuple(sorted(person_names)),
         state_updates=tuple(sorted(updates)), subject_names=tuple(sorted(subject_names)),
         retired_clauses=tuple(sorted(retired_clauses)),
+        namesakes=relevant_groups,
+        retired_identities=tuple(retired),
     )
+
+
+def _entity_anchors(entities, entity_keys, name_anchors, ambiguous):
+    """Only live, unambiguous names can join their persistent spelling IDs."""
+    anchors = {}
+    for name, anchor in name_anchors.items():
+        key = normalize_entity_name(name)
+        anchors[key] = min(anchor, anchors.get(key, anchor))
+    groups = defaultdict(set)
+    for row in entities:
+        group = groups[entity_keys[row.id]]
+        group.add(anchors[normalize_entity_name(row.name)])
+        for alias in _load_aliases(row.aliases):
+            key = normalize_entity_name(alias)
+            if key in anchors and key not in ambiguous and key not in {"用户", "user"}:
+                group.add(anchors[key])
+    return {key: sorted(ids) for key, ids in groups.items()}
 
 
 @session_kind_agnostic('按显式人格隔离图谱，调用方负责选择成员')
@@ -622,9 +745,9 @@ def build_persona_knowledge_graph(
     persona_priority = {pid: index for index, pid in enumerate(ancestor_ids)}
     persona = db.get(SessionPersona, persona_id)
     character_name = persona.character.name if persona and persona.character else ""
-    relation_sources, fact_sources = {}, {}
-    entities, relations = load_graph_view(persona_id, db, before_message_id,
-                                          relation_sources=relation_sources, fact_sources=fact_sources)
+    sources = GraphSources()
+    entities, relations = load_graph_view(persona_id, db, before_message_id, sources=sources)
+    fact_sources, name_anchors = sources.facts, sources.anchors
     if not entities:
         return {
             "default_focus_key": None,
@@ -639,9 +762,24 @@ def build_persona_knowledge_graph(
             "evidence_memories": [],
         }
 
-    effective_entities, entity_keys, _ = _project_entities(entities, persona_priority)
+    groups = find_namesakes(entities, fact_sources)
+    entities, relations = _separate_namesakes(entities, relations, fact_sources, groups, name_anchors)
+    effective_entities, entity_keys, ambiguous = _project_entities(entities, persona_priority)
+    anchors = _entity_anchors(entities, entity_keys, name_anchors, ambiguous)
     _reconcile_descriptions(effective_entities, entities, entity_keys, fact_sources)
     entity_memory_ids = {key: list(view.memory_ids) for key, view in effective_entities.items()}
+    for group in groups.values():
+        for label in group.labels:
+            key = normalize_entity_name(label)
+            # A namesake can exist before the first individual fact. Reserve a
+            # JS-safe, negative ID independent of the common spelling's row ID.
+            anchor = -1 - int.from_bytes(hashlib.sha256(key.encode()).digest()[:6], "big")
+            anchors[key] = [anchor]
+            if key not in effective_entities:
+                proof = fact_sources[group.proof_ids[0]][0]
+                effective_entities[key] = EntityView(anchor, proof.persona_id, label, None,
+                                                       "person", "", group.proof_ids)
+            entity_memory_ids.setdefault(key, []).extend(group.proof_ids)
     for row in sorted(
         entities,
         key=lambda item: (
@@ -654,24 +792,9 @@ def build_persona_knowledge_graph(
         if key in effective_entities:
             entity_memory_ids[key].extend(_memory_ids(row))
 
-    all_relation_support_ids = {mid for relation in relations for mid in _memory_ids(relation)}
-    all_entity_support_ids = {mid for mids in entity_memory_ids.values() for mid in mids}
-    all_support_ids = all_relation_support_ids | all_entity_support_ids
-    memory_rows = (
-        {
-            row.id: row
-            for row in db.query(MemoryChunk).filter(MemoryChunk.id.in_(all_support_ids)).all()
-        }
-        if all_support_ids
-        else {}
-    )
-    temporal = {
-        mid: (row.temporal_status or "unknown", row.temporal_note or "")
-        for mid, row in memory_rows.items()
-    }
-
+    temporal = sources.temporal
     effective_relations, previous, resulting_state = _project_relations(
-        relations, entity_keys, temporal, persona_priority, relation_sources, normalize_entity_name(character_name))
+        relations, entity_keys, sources, persona_priority, normalize_entity_name(character_name))
 
     degrees: dict[str, int] = defaultdict(int)
     relation_items = []
@@ -702,7 +825,7 @@ def build_persona_knowledge_graph(
             label = relation_label("occupation")
         if kind in {"admitted", "not_participated_in"} and target_entity.entity_type == "object":
             # Include the action only when both the description and the cited message name it.
-            _, source_text = relation_sources[relation.id]
+            _, source_text = sources.relations[relation.id]
             action = disputed_objects(relation.description or "", source_text).get(target_entity.name)
             if action:
                 label += action
@@ -739,6 +862,8 @@ def build_persona_knowledge_graph(
         entity_items.append({
             "key": key,
             "id": view.id,
+            "entity_id": anchors[key][0],
+            "merged_entity_ids": anchors[key][1:],
             "name": view.name,
             "aliases": _load_aliases(view.aliases),
             "entity_type": view.entity_type or "concept",
@@ -770,7 +895,7 @@ def build_persona_knowledge_graph(
 
     evidence_memories = []
     for mid in sorted(used_support_ids, reverse=True):
-        chunk = memory_rows.get(mid)
+        chunk = sources.memories.get(mid)
         if chunk is None:
             continue
         evidence_memories.append({

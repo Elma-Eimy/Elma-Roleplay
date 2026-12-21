@@ -45,6 +45,39 @@ class JointRetrievalTests(unittest.TestCase):
         with patch.object(joint.memory_manager, "retrieve_memories", return_value=list(semantic)):
             return joint.retrieve_joint_memories(persona.id, self.character.id, query, self.db, **kwargs)
 
+    def test_repeat_requires_one_whole_group_and_cannot_cross_fork(self):
+        from services.memory.memory_facts import record_repeat_evidence, verified_fact_messages
+        from services.memory.session_memory_query_service import query_memory_detail
+
+        card = self.fact("小红曾去旧城调查。")
+        original = self.db.get(ChatMessage, card.source_message_id)
+        repeats = []
+        for text in ["小红去过哪里？", "旧城，去调查。", "谁去过旧城？", "小红，去调查。", "继续"]:
+            message = ChatMessage(session_id=self.parent_session.id, role=MessageRole.user,
+                                  content=text, is_active=True)
+            self.db.add(message)
+            repeats.append(message)
+        self.db.flush()
+        for group in [repeats[:2], repeats[2:4]]:
+            evidence = dict(content=card.content, temporal_status="unknown", temporal_note=None,
+                            source_start_message_id=group[0].id, source_message_id=group[-1].id,
+                            _source_evidence=snapshot_sources(group))
+            record_repeat_evidence(card, evidence)
+            record_repeat_evidence(card, evidence)
+        self.assertEqual(2, len(json.loads(card.source_evidence_json)["alternatives"]))
+        original.content = "原文已修改"
+        repeats[0].is_active = False
+        self.db.commit()
+        self.assertEqual(repeats[2:4], verified_fact_messages(card, self.db))
+        semantic = [{"id": card.id}]
+        self.assertEqual([card.id], [r["id"] for r in self.recall(semantic=semantic)])
+        self.assertFalse(self.recall(semantic=semantic, persona=self.child_persona))
+        detail = query_memory_detail(session_id=self.child_session.id, memory_id=card.id, db=self.db)
+        self.assertEqual(("invalid", []), (detail["source_status"], detail["messages"]))
+        repeats[3].is_active = False
+        self.db.commit()
+        self.assertFalse(self.recall(semantic=semantic))
+
     def test_changed_semantic_hit_cannot_present_old_trust_as_current(self):
         old = self.fact("甲信任乙，同时保管钥匙。", "甲", "乙", status="current", relation="trusts")
         new = self.fact("甲不再信任乙。", "甲", "乙", status="current", relation="distrusts")
@@ -112,15 +145,46 @@ class JointRetrievalTests(unittest.TestCase):
         self.assertEqual(original, contents("以前和现在还信任阿宁吗？")[old.id])
         self.assertEqual({old.id: original}, contents("现在还信任阿宁吗？", before_message_id=new.source_message_id))
 
-    def test_alias_support_survives_later_description_and_topic_filter(self):
-        card = self.fact("林夏已改名为林遥。", "林遥", "小城")
+    def rename(self, old, new):
+        card = self.fact(f"{old}已改名为{new}。", new, "小城")
         message = self.db.get(ChatMessage, card.source_message_id)
         upsert_graph_data(self.parent_persona.id, [
-            {"name": "林遥", "entity_type": "person", "aliases": ["林夏"], "description": "林夏后来改名林遥"}
+            {"name": new, "entity_type": "person", "aliases": [old], "description": card.content}
         ], [], self.db, source_messages=snapshot_sources([message]), memory_bindings={0: {
             "memory_id": card.id, "hash": content_fingerprint(card.content),
             "source_start": message.id, "source_end": message.id}})
         self.db.commit()
+        return card
+
+    def test_old_name_keeps_each_visible_rename_through_topic_filter(self):
+        first = self.rename("林夏", "林遥")
+        second = self.rename("林遥", "沈星")
+        work = self.fact("沈星担任医生。", "沈星", "市医院", relation="works_at")
+
+        def hits(**kwargs):
+            return {row["id"] for row in self.recall("林夏是医生吗？", **kwargs)}
+
+        self.assertEqual({first.id, second.id, work.id}, hits())
+        self.assertEqual({first.id}, hits(persona=self.child_persona))
+        self.assertEqual({first.id}, hits(before_message_id=second.source_message_id))
+        self.db.get(ChatMessage, second.source_message_id).is_active = False
+        self.db.commit()
+        self.assertEqual({first.id}, hits())
+        self.assertEqual([first.id], [row["id"] for row in self.recall("林夏")])
+
+    def test_shared_old_name_does_not_supply_identity_for_semantic_seed(self):
+        from services.memory.graph_service import retrieve_graph_recall
+        self.rename("林夏", "林遥")
+        self.rename("林夏", "沈星")
+        work = self.fact("沈星担任医生。", "沈星", "市医院", relation="works_at")
+        graph = retrieve_graph_recall(self.parent_persona.id, "林夏是医生吗？", self.db,
+                                      seed_memory_ids=[work.id])
+        self.assertIn("沈星", graph.person_names)
+        self.assertNotIn("林夏", graph.person_names)
+        self.assertFalse(graph.identity_ids)
+
+    def test_alias_support_survives_later_description_and_topic_filter(self):
+        card = self.rename("林夏", "林遥")
         work = self.fact("林遥担任医生。", "林遥", "医生", relation="occupation")
         self.assertEqual({card.id, work.id}, {h["id"] for h in self.recall("林夏是医生吗？")})
         self.db.get(ChatMessage, card.source_message_id).is_active = False

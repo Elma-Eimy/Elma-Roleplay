@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from services.conversation.session_access import session_kind_agnostic
+from dataclasses import dataclass, field
+from functools import cached_property
 import hashlib
 import json
 from sqlalchemy import and_, or_, func
@@ -79,11 +81,26 @@ def memory_evidence_is_current(persona_id, memory_id, fingerprint, db):
 
     memory = _supporting_memories(persona_id, [memory_id], db).get(memory_id)
     return (memory is not None and content_fingerprint(memory.content) == fingerprint
-            and fact_sources_current(memory, db))
+            and fact_sources_current(memory, db, viewer_id=persona_id))
+
+
+@dataclass
+class GraphSources:
+    """One read's verified support, shared by the graph and its presentation."""
+    facts: dict = field(default_factory=dict)
+    relations: dict = field(default_factory=dict)
+    memories: dict[int, MemoryChunk] = field(default_factory=dict)
+    anchors: dict[str, int] = field(default_factory=dict)
+
+    @cached_property
+    def temporal(self):
+        return {mid: (row.temporal_status or "unknown", row.temporal_note or "")
+                for mid, row in self.memories.items()}
 
 
 @session_kind_agnostic('按人格及来源消息归属检查证据，不使用单聊人格快捷属性')
-def load_graph_view(persona_id, db, before_message_id=None, *, relation_sources=None, fact_sources=None):
+def load_graph_view(persona_id, db, before_message_id=None, *, sources: GraphSources | None = None,
+                    matches_name=None, entities_only=False):
     segments = build_branch_turn_segments(persona_id, db)
     sessions = {segment["persona_id"]: segment["session_id"] for segment in segments}
 
@@ -102,9 +119,14 @@ def load_graph_view(persona_id, db, before_message_id=None, *, relation_sources=
         return and_(model.evidence_json.isnot(None), model.source_message_id_bound.isnot(None),
                     or_(*conditions) if conditions else model.id == -1)
 
-    entities = db.query(GraphEntity).filter(scope(GraphEntity)).all()
-    relations = db.query(GraphRelation).filter(scope(GraphRelation)).all()
-    parsed = {id(row): _parse_evidence(row.evidence_json) for row in entities + relations}
+    query = db.query(GraphEntity).filter(scope(GraphEntity))
+    # A spelling can only rule out a hit. Positive matches still require full verification.
+    if matches_name and not any(matches_name(row) for row in query.with_entities(
+            GraphEntity.name, GraphEntity.aliases).distinct()):
+        return [], []
+    entities = query.all()
+    relations = [] if entities_only else db.query(GraphRelation).filter(scope(GraphRelation)).all()
+    parsed = {raw: _parse_evidence(raw) for raw in {row.evidence_json for row in entities + relations}}
     evidence = [data for data in parsed.values() if data]
     memory_ids = {item["id"] for data in evidence for item in data["memories"]}
     message_ids = {item["id"] for data in evidence for item in data["messages"]}
@@ -117,7 +139,7 @@ def load_graph_view(persona_id, db, before_message_id=None, *, relation_sources=
         ChatMessage.role == MessageRole.user).group_by(ChatMessage.session_id).all())
 
     def valid(row):
-        data = parsed[id(row)]
+        data = parsed[row.evidence_json]
         if not data:
             return False
         confirmed = confirmed_bounds.get(sessions.get(row.persona_id))
@@ -131,27 +153,35 @@ def load_graph_view(persona_id, db, before_message_id=None, *, relation_sources=
             if (message is None or message.session_id != sessions.get(row.persona_id)
                     or message_fingerprint(message) != item["hash"]):
                 return False
-        return all(item["id"] in memories and
-                   content_fingerprint(memories[item["id"]].content) == item["hash"]
+        if not all(item["id"] in memories for item in data["memories"]):
+            return False
+        # An edited card may retain its spelling ID through a still-attested alias.
+        # Never allocate IDs from missing, inactive or unconfirmed message sources.
+        if sources is not None and isinstance(row, GraphEntity):
+            sources.anchors[row.name] = min(row.id, sources.anchors.get(row.name, row.id))
+        return all(content_fingerprint(memories[item["id"]].content) == item["hash"]
                    for item in data["memories"])
 
     visible_entities = [row for row in entities if valid(row)]
     visible_relations = [row for row in relations if valid(row)]
-    if fact_sources is not None:
-        from services.memory.memory_facts import perceived_text
+    if sources is not None:
+        from services.memory.memory_facts import perceived_text, repeated_source_bound
         for row in visible_entities + visible_relations:
-            data = parsed[id(row)]
+            data = parsed[row.evidence_json]
             ids = {item["id"] for item in data["messages"]}
             for item in data["memories"]:
                 card = memories[item["id"]]
+                sources.memories[card.id] = card
+                if card.persona_id != row.persona_id or card.id in sources.facts:
+                    continue
                 bound = card.source_message_id_bound or card.source_message_id
-                if bound in ids and card.persona_id == row.persona_id and card.id not in fact_sources:
-                    fact_sources[card.id] = (card, perceived_text(messages[bound].content))
-    if relation_sources is not None:
-        from services.memory.memory_facts import perceived_text
+                if bound not in ids and card.source_evidence_json:
+                    bound = repeated_source_bound(card, data["messages"])
+                if bound in ids:
+                    sources.facts[card.id] = (card, perceived_text(messages[bound].content))
         for row in visible_relations:
             last = messages[row.source_message_id_bound]
-            relation_sources[row.id] = (last.role.value, perceived_text(last.content))
+            sources.relations[row.id] = (last.role.value, perceived_text(last.content))
     return visible_entities, visible_relations
 
 

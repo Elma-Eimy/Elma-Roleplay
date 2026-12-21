@@ -361,7 +361,7 @@ def query_memory_detail(*, session_id: int, memory_id: int, db: DBSession) -> di
     status = "unavailable"
     if card.consolidation_id is None and card.source_evidence_json:
         status = "invalid"
-        rows = verified_fact_messages(card, db)
+        rows = verified_fact_messages(card, db, viewer_id=pid)
         if rows:
             messages = [{"id": row.id, "role": row.role.value, "content": row.content} for row in rows]
             status = "verified"

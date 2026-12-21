@@ -127,6 +127,144 @@ class GraphMemoryConsistencyTests(unittest.TestCase):
         self.assertEqual("", retrieve_graph_context(self.parent_persona.id, "夏星", self.db))
         self.assertIn("旧港", retrieve_graph_context(self.parent_persona.id, "小宁", self.db))
 
+    def test_entity_anchor_survives_rename_refresh_and_replacement_in_its_branch(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+
+        def nodes(persona, **kwargs):
+            graph = build_persona_knowledge_graph(persona.id, self.db, **kwargs)
+            return {node["name"]: node for node in graph["entities"]}
+
+        parent, child = self.parent_persona, self.child_persona
+        first = self._upsert(parent, [{"name": "夏宁", "entity_type": "person"}], [])
+        original = nodes(parent)["夏宁"]
+        self._upsert(parent, [{"name": "夏星", "aliases": ["夏宁"], "entity_type": "person"}], [])
+        rename = self._upsert(parent, [{"name": "沈星", "aliases": ["夏星"], "entity_type": "person"}], [])
+        self._upsert(parent, [{"name": "沈星", "description": "医生"}], [])
+        current = nodes(parent)["沈星"]
+        self.assertEqual(original["entity_id"], current["entity_id"])
+        self.assertNotEqual(original["id"], current["id"])
+        self.assertEqual(2, len(current["merged_entity_ids"]))
+        self.assertEqual({**original, "is_local": False}, nodes(child)["夏宁"])
+        prior = nodes(parent, before_message_id=rename.source_message_id)["夏星"]
+        self.assertEqual(current["merged_entity_ids"][:1], prior["merged_entity_ids"])
+        self._upsert(child, [{"name": "夏南", "aliases": ["夏宁"], "entity_type": "person"}], [])
+        fork = nodes(child)["夏南"]
+        self.assertEqual(original["entity_id"], fork["entity_id"])
+        self.assertTrue(set(fork["merged_entity_ids"]).isdisjoint(current["merged_entity_ids"]))
+        update_memory_chunk(first.id, "首次记录错误", .8, self.db)
+        refreshed = nodes(parent)["沈星"]
+        self.assertEqual(original["entity_id"], refreshed["entity_id"])
+        self.assertNotIn(first.id, refreshed["memory_ids"])
+        update_memory_chunk(rename.id, "不是同一个人", .8, self.db)
+        split = nodes(parent)
+        self.assertEqual(original["entity_id"], split["夏星"]["entity_id"])
+        self.assertEqual(current["merged_entity_ids"][-1], split["沈星"]["entity_id"])
+        self.assertEqual([], split["沈星"]["merged_entity_ids"])
+
+    def test_inactive_name_source_cannot_supply_the_current_entity_id(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        first = self._upsert(self.parent_persona, [{"name": "夏宁", "entity_type": "person"}], [])
+        self._upsert(self.parent_persona, [{"name": "夏宁", "entity_type": "person"}], [])
+        self.db.get(ChatMessage, first.source_message_id).is_active = False
+        self.db.commit()
+        node, = build_persona_knowledge_graph(self.parent_persona.id, self.db)["entities"]
+        self.assertEqual(node["id"], node["entity_id"])
+
+    def test_same_name_requires_explicit_separation_and_each_edges_own_evidence(self):
+        from services.memory.graph_service import build_persona_knowledge_graph, extraction_name_hints
+        from services.memory import joint_retrieval as joint
+
+        def record(text, place=None):
+            edge = [{"source": "林夏", "target": place, "relation_type": "visited",
+                     "description": text, "importance": .9}] if place else []
+            return self._upsert(self.parent_persona, [
+                {"name": "林夏", "entity_type": "person", "description": text}
+            ], edge, message_text=text)
+
+        def graph(persona=None, **kwargs):
+            return build_persona_knowledge_graph((persona or self.parent_persona).id, self.db, **kwargs)
+
+        doctor = record("医生林夏去过旧城。", "旧城")
+        reporter = record("记者林夏去过新港。", "新港")
+        unresolved = record("林夏去过北塔。", "北塔")
+        self.assertEqual({"林夏"}, {edge["source_name"] for edge in graph()["relations"]})
+        record("听说医生林夏和记者林夏不是同一个人。")
+        self.assertEqual({"林夏"}, {edge["source_name"] for edge in graph()["relations"]})
+        proof = record("医生林夏和记者林夏不是同一个人。")
+        result = graph()
+        self.assertEqual({("医生林夏", "旧城"), ("记者林夏", "新港")},
+                         {(edge["source_name"], edge["target_name"]) for edge in result["relations"]})
+        people = [node for node in result["entities"] if node["entity_type"] == "person"]
+        self.assertEqual(2, len({node["entity_id"] for node in people}))
+        self.assertTrue(all(proof.id in node["memory_ids"] for node in people))
+        self.assertTrue(all(unresolved.id not in node["memory_ids"] for node in people))
+        self.assertEqual([{"mention": "林夏", "ambiguous": True}],
+                         extraction_name_hints(self.parent_persona.id, self.db, "林夏", 999))
+        for before in (graph(self.child_persona), graph(before_message_id=proof.source_message_id)):
+            self.assertEqual({"林夏"}, {edge["source_name"] for edge in before["relations"]})
+
+        def recall(question):
+            with patch.object(joint.memory_manager, "retrieve_memories",
+                              return_value=[{"id": reporter.id}, {"id": unresolved.id}]):
+                return {row["id"] for row in joint.retrieve_joint_memories(
+                    self.parent_persona.id, self.character.id, question, self.db)}
+
+        self.assertEqual({doctor.id, proof.id}, recall("医生林夏去过哪里？"))
+        self.assertEqual({doctor.id, proof.id}, recall("林夏（医生）去过哪里？"))
+        self.assertEqual({doctor.id, proof.id}, recall("当前问题：她去过哪里？\n近期对话：\n用户：我说的是医生林夏。"))
+        self.assertEqual({proof.id}, recall("她去过哪里？\n近期对话：\n用户：医生林夏和记者林夏。"))
+        self.assertEqual({doctor.id, reporter.id, proof.id}, recall("两位林夏分别去过哪里？"))
+        self.assertEqual({reporter.id, proof.id}, recall("记者林夏去过哪里？\n近期对话：\n用户：医生林夏。"))
+        self.assertEqual({proof.id}, recall("林夏去过哪里？"))
+        from services.conversation.prompting.compiler import build_chat_messages
+        with patch.object(joint.memory_manager, "retrieve_memories", return_value=[]):
+            hits = joint.retrieve_joint_memories(self.parent_persona.id, self.character.id, "林夏去过哪里？", self.db)
+        messages = build_chat_messages(self.character, self.parent_persona, [], "林夏去过哪里？",
+                                       retrieved_memories=hits)
+        self.assertIn("同名人物的经历和关系分开核对", messages[-3]["content"])
+        self.assertNotIn("新港", retrieve_graph_context(self.parent_persona.id, "医生林夏", self.db))
+        self.db.get(ChatMessage, proof.source_message_id).is_active = False
+        self.db.commit()
+        self.assertEqual({"林夏"}, {edge["source_name"] for edge in graph()["relations"]})
+
+    def test_namesake_proof_projects_two_profiles_and_only_the_verified_sentence(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        from services.memory import joint_retrieval as joint
+        pid = self.parent_persona.id
+        statement = "医生林夏和记者林夏不是同一个人。"
+        text = statement + "记者林夏偷偷搬到了北塔。"
+        def record(content):
+            return self._upsert(self.parent_persona, [
+                {"name": "林夏", "entity_type": "person", "description": content}
+            ], [], message_text=content)
+
+        def profiles():
+            return {row["name"]: row["entity_id"] for row in build_persona_knowledge_graph(pid, self.db)["entities"]}
+
+        proof = record(text)
+        initial = profiles()
+        self.assertEqual({"医生林夏", "记者林夏"}, set(initial))
+        self.assertEqual(2, len(set(initial.values())))
+        first = record("医生林夏在旧城工作。")
+        record("医生林夏现住旧城。")
+        self.assertEqual(initial, profiles())
+        update_memory_chunk(first.id, "旧记录有误", .8, self.db)
+        self.assertEqual(initial, profiles())
+        with patch.object(joint.memory_manager, "retrieve_memories", return_value=[{"id": proof.id}]):
+            hits = joint.retrieve_joint_memories(pid, self.character.id, "医生林夏住哪里？", self.db)
+        self.assertEqual(statement, next(item["content"] for item in hits if item["id"] == proof.id))
+        self.assertNotIn("北塔", str(hits))
+        self.assertEqual(text, proof.content)
+        correction = record("经核实，医生林夏和记者林夏其实是同一个人。")
+        self.assertEqual({"林夏"}, set(profiles()))
+        with patch.object(joint.memory_manager, "retrieve_memories", return_value=[{"id": proof.id}]):
+            hits = joint.retrieve_joint_memories(pid, self.character.id, "林夏是谁？", self.db)
+        self.assertNotIn(statement, str(hits))
+        self.assertIn(correction.content, str(hits))
+        self.db.get(ChatMessage, correction.source_message_id).is_active = False
+        self.db.commit()
+        self.assertEqual(initial, profiles())
+
     def test_shared_nickname_is_not_an_identity_or_recall_seed(self):
         from services.memory.graph_service import extraction_name_hints, retrieve_graph_recall
         for name in ["夏川", "夏禾"]:
@@ -135,6 +273,49 @@ class GraphMemoryConsistencyTests(unittest.TestCase):
         self.assertEqual([{"mention": "小夏", "ambiguous": True}],
                          extraction_name_hints(self.parent_persona.id, self.db, "小夏", 999))
         self.assertIn("夏禾", retrieve_graph_recall(self.parent_persona.id, "夏禾", self.db).context)
+
+    def test_disclosure_only_changes_the_named_recipient_in_the_visible_branch(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+        from services.memory import joint_retrieval as joint
+        from services.conversation.prompting.compiler import build_chat_messages
+
+        def record(person, kind, text):
+            card = self._upsert(self.parent_persona, [], [
+                {"source": person, "target": "撤离计划", "relation_type": kind,
+                 "description": text, "importance": .9}], message_text=text)
+            card.temporal_status = "current"
+            self.db.commit()
+            return card
+
+        def states(persona):
+            graph = build_persona_knowledge_graph(persona.id, self.db)
+            return {(r["source_name"], r["relation_label"], r["temporal_status"]) for r in graph["relations"]}
+
+        old = record("沈宁", "unaware_of", "沈宁还不知道撤离计划。")
+        other = record("小禾", "unaware_of", "小禾还不知道撤离计划。")
+        news = record("沈宁", "was_told", "林夏告诉了沈宁撤离计划。")
+        self.assertEqual({("沈宁", "尚不知情", "historical"), ("沈宁", "被告知", "current"),
+                          ("小禾", "尚不知情", "current")}, states(self.parent_persona))
+        self.assertEqual({("沈宁", "尚不知情", "current")}, states(self.child_persona))
+        question = "沈宁现在知道撤离计划吗？"
+        with patch.object(joint.memory_manager, "retrieve_memories", return_value=[{"id": other.id}, {"id": old.id}]):
+            hits = joint.retrieve_joint_memories(self.parent_persona.id, self.character.id, question, self.db)
+            history = joint.retrieve_joint_memories(self.parent_persona.id, self.character.id,
+                                                     "沈宁以前和现在都知道撤离计划吗？", self.db)
+            self.assertEqual({old.id, news.id}, {row["id"] for row in history})
+        self.assertEqual(["被告知"], next(row["knowledge_labels"] for row in hits if row["id"] == news.id))
+        prompt = build_chat_messages(self.character, self.parent_persona, [], question, retrieved_memories=hits)
+        self.assertIn("被告知不代表亲眼目睹", prompt[-3]["content"])
+        self.assertIn("林夏告诉了沈宁撤离计划", prompt[-3]["content"])
+        self.assertNotIn("沈宁还不知道撤离计划", prompt[-3]["content"])
+        self.assertNotIn("小禾", prompt[-3]["content"])
+        with patch.object(joint.memory_manager, "retrieve_memories", return_value=[]):
+            history = joint.retrieve_joint_memories(self.parent_persona.id, self.character.id,
+                                                     "沈宁以前和现在都知道撤离计划吗？", self.db)
+            self.assertEqual({old.id, news.id}, {row["id"] for row in history})
+        self.db.get(ChatMessage, news.source_message_id).is_active = False
+        self.db.commit()
+        self.assertIn(("沈宁", "尚不知情", "current"), states(self.parent_persona))
 
     def test_trust_direction_history_and_reversal(self):
         from services.memory.graph_service import build_persona_knowledge_graph
@@ -443,6 +624,34 @@ class GraphExtractionIntegrationTests(unittest.TestCase):
              patch.object(extraction.cognition_service, "update_cognition_state"):
             return extraction.summarize_and_store_memory(self.session_id, self.db)
 
+    def test_disclosure_has_its_own_card_and_cannot_claim_a_hidden_witness(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+
+        def payload(message, kind):
+            return {"memories": [{"content": message.content, "memory_type": "fact", "importance_score": .8,
+                                   "temporal_status": "current", "source_start_message_id": message.id,
+                                   "source_end_message_id": message.id}],
+                    "entities": [], "relations": [{"source": "沈宁", "target": "撤离计划",
+                    "relation_type": kind, "memory_indices": [0], "importance": .8}]}
+
+        self.messages[0].content = "沈宁还不知道撤离计划。"
+        self.db.commit()
+        self.assertEqual(1, self.run_extraction(payload(self.messages[0], "unaware_of")))
+        old = self.db.query(MemoryChunk).one()
+        self.confirming_message.content = "林夏告诉了沈宁撤离计划。"
+        new = payload(self.confirming_message, "was_told")
+        new["relations"].append({**new["relations"][0], "relation_type": "witnessed"})
+        self.confirming_message.content += "【仅作者可见】沈宁亲眼看见了撤离计划。"
+        self.db.add(ChatMessage(session_id=self.session_id, role=MessageRole.user, content="继续", is_active=True))
+        self.db.commit()
+        with patch.object(extraction, "resolve_memory_relationship_via_llm") as decide:
+            self.assertEqual(1, self.run_extraction(new, candidates=[{"id": old.id, "content": old.content}]))
+            decide.assert_not_called()
+        graph = build_persona_knowledge_graph(self.persona.id, self.db)
+        self.assertEqual({("unaware_of", "historical"), ("was_told", "current")},
+                         {(r["relation_type"], r["temporal_status"]) for r in graph["relations"]})
+        self.assertNotIn("亲眼看见", str(graph))
+
     def test_indices_refer_to_original_array_after_normalization_and_are_precise(self):
         self.assertEqual(2, self.run_extraction(self.payload()))
         relation = self.db.query(GraphRelation).one()
@@ -585,6 +794,73 @@ class GraphExtractionIntegrationTests(unittest.TestCase):
                 "relations":[{"source":"用户", "target":name, "relation_type":"owns", "description":"用户的猫叫 " + name,
                                "importance":.8, "memory_indices":[0]}]}
 
+    def test_different_namesakes_never_reach_same_or_replace_decision(self):
+        from services.memory.graph_service import build_persona_knowledge_graph
+
+        def payload(messages):
+            cards = [{"content": msg.content, "memory_type": "fact", "importance_score": .8,
+                      "source_start_message_id": msg.id, "source_end_message_id": msg.id}
+                     for msg in messages]
+            nodes = [{"name": "林夏", "entity_type": "person", "description": msg.content,
+                      "memory_indices": [idx]} for idx, msg in enumerate(messages)]
+            return {"memories": cards, "entities": nodes, "relations": []}
+
+        self.messages[0].content = "西院的林夏和东院的林夏是同名的两个人。"
+        self.messages[1].content = "西院的林夏负责看管旧仓库。"
+        self.db.commit()
+        self.assertEqual(2, self.run_extraction(payload(self.messages[:2])))
+        west = self.db.query(MemoryChunk).filter_by(content=self.messages[1].content).one()
+        self.confirming_message.content = "东院的林夏负责看管新仓库。"
+        self.db.add(ChatMessage(session_id=self.session_id, role=MessageRole.user, content="继续", is_active=True))
+        self.db.commit()
+        with patch.object(extraction, "resolve_memory_relationship_via_llm") as decide:
+            self.assertEqual(1, self.run_extraction(payload([self.confirming_message]),
+                             candidates=[{"id": west.id, "content": west.content, "distance": 0.0}]))
+            decide.assert_not_called()
+        graph = build_persona_knowledge_graph(self.persona.id, self.db)
+        self.assertEqual({"西院的林夏", "东院的林夏"}, {row["name"] for row in graph["entities"]})
+        self.assertEqual({"林夏"}, {row.name for row in self.db.query(GraphEntity).all()})
+        old = self.db.query(MemoryChunk).filter_by(content=self.messages[0].content).one()
+        correction = ChatMessage(session_id=self.session_id, role=MessageRole.user, is_active=True,
+                                 content="经核实，东院的林夏和西院的林夏其实是同一个人。")
+        self.db.add(correction)
+        self.db.add(ChatMessage(session_id=self.session_id, role=MessageRole.user, content="继续", is_active=True))
+        self.db.commit()
+        candidates = [{"id": row.id, "content": row.content, "distance": 0.0} for row in (west, old)]
+        with patch.object(extraction, "resolve_memory_relationship_via_llm", return_value={
+                "relation": "replace", "change_kind": "correction", "resolved_content": correction.content
+        }) as decide:
+            self.run_extraction(payload([correction]), candidates=candidates)
+            self.assertEqual([old.id], [item["id"] for item in decide.call_args.args[0]])
+        graph = build_persona_knowledge_graph(self.persona.id, self.db)
+        self.assertEqual(["林夏"], [row["name"] for row in graph["entities"]])
+
+    def test_identity_correction_does_not_replace_other_pairs_or_mixed_cards(self):
+        from services.memory.graph_homonyms import compatible_person, guard_namesake_writes
+        text = "经核实，医生林夏和记者林夏其实是同一个人。"
+        card = {"content": text, "source_message_id": 10}
+        guard_namesake_writes([card], [{"name": "林夏", "entity_type": "person"}], {10: text}, {})
+        previous = "医生林夏和记者林夏不是同一个人。"
+        self.assertTrue(compatible_person(card, {"content": previous}))
+        self.assertFalse(compatible_person(card, {"content": "医生林夏和画家林夏不是同一个人。"}))
+        self.assertFalse(compatible_person(card, {"content": previous + "医生林夏去过旧城。"}))
+
+    def test_verified_rephrasing_can_supply_independent_evidence(self):
+        from services.memory.memory_facts import verified_fact_messages
+        self.run_extraction(self.payload())
+        old = self.db.query(MemoryChunk).filter(MemoryChunk.content.contains("Doubao")).one()
+        candidates = [{"id": old.id, "content": old.content, "distance": 0.0}]
+        for accepted in (False, True):
+            payload = self.next_payload()
+            payload["memories"][0]["content"] = "Doubao is the name of the user's cat."
+            decision = {"relation": "same", "independent_evidence": accepted}
+            with patch.object(extraction, "resolve_memory_relationship_via_llm", return_value=decision):
+                self.assertEqual(0, self.run_extraction(payload, candidates=candidates))
+        self.db.get(ChatMessage, old.source_message_id).is_active = False
+        self.db.commit()
+        self.assertEqual([payload["memories"][0]["source_end_message_id"]],
+                         [msg.id for msg in verified_fact_messages(old, self.db)])
+
     def test_same_reuses_retained_memory_as_evidence(self):
         self.run_extraction(self.payload())
         old = self.db.query(MemoryChunk).filter(MemoryChunk.content.contains("Doubao")).one()
@@ -594,6 +870,39 @@ class GraphExtractionIntegrationTests(unittest.TestCase):
         self.assertEqual(2, self.db.query(MemoryChunk).count())
         evidence = json.loads(self.db.query(GraphRelation).order_by(GraphRelation.id.desc()).first().evidence_json)
         self.assertEqual([old.id], [item["id"] for item in evidence["memories"]])
+
+    def test_repeated_fact_survives_original_deletion_until_last_source_fails(self):
+        from services.memory import joint_retrieval as joint
+        from services.memory.session_memory_query_service import query_memory_detail
+
+        self.run_extraction(self.payload())
+        old = self.db.query(MemoryChunk).filter(MemoryChunk.content.contains("Doubao")).one()
+        payload = self.next_payload()
+        repeat = payload["memories"][0]["source_end_message_id"]
+        with patch.object(extraction, "resolve_memory_relationship_via_llm", return_value={"relation": "same"}):
+            self.assertEqual(0, self.run_extraction(payload, candidates=[
+                {"id": old.id, "content": old.content, "distance": 0.0}]))
+
+        def detail():
+            return query_memory_detail(session_id=self.session_id, memory_id=old.id, db=self.db)
+
+        def recall(before=None):
+            with patch.object(joint.memory_manager, "retrieve_memories", return_value=[{"id": old.id}]):
+                return [row["id"] for row in joint.retrieve_joint_memories(
+                    self.persona.id, self.persona.character_id, "Doubao", self.db, before_message_id=before)]
+
+        self.assertEqual([old.source_message_id], [m["id"] for m in detail()["messages"]])
+        self.db.delete(self.db.get(ChatMessage, old.source_message_id))
+        self.db.commit()
+        self.assertEqual([repeat], [m["id"] for m in detail()["messages"]])
+        self.assertEqual([], recall(repeat))
+        self.assertEqual([old.id], recall())
+        self.assertIn("Doubao", retrieve_graph_context(self.persona.id, "用户", self.db))
+        self.db.get(ChatMessage, repeat).content = "猫的名字记错了"
+        self.db.commit()
+        self.assertEqual("invalid", detail()["source_status"])
+        self.assertEqual([], recall())
+        self.assertEqual("", retrieve_graph_context(self.persona.id, "用户", self.db))
 
     def test_invalid_old_source_cannot_discard_fresh_same_evidence(self):
         from services.memory.memory_facts import fact_sources_current

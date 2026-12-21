@@ -12,6 +12,11 @@ from .lorebook import _compile_lorebook_block
 
 def _evidence_guidance(kinds, question):
     rules = []
+    if "namesakes" in kinds:
+        rules.append("同名人物的经历和关系分开核对。只问姓名而无法确定是哪位时，先用已有称呼自然追问，不替对方选人。")
+    if "knowledge" in kinds:
+        rules.append("按原文分别核对每个人在当时知道什么、由谁告知。被告知不代表亲眼目睹，也不能证明消息为真。"
+                     "没有明确传播记录时，不推断在场者、朋友或同伴也已知情。缺少记录时保留未知。")
     if "correction" in kinds:
         rules.append("同组的旧说法只说明当时谁说过或见过什么，事实以查证结果为准。不要把别次的自述带入本次事件。")
         if re.search(r"改口|翻供|撤回|收回|改了口", question):
@@ -97,6 +102,11 @@ def build_system_prompt(
                 type_prefix = f"[{mem_type}] " if mem_type else ""
                 labels = []
                 if isinstance(mem, dict) and not preserve_history:
+                    if mem.get("knowledge_labels"):
+                        evidence_kinds.add("knowledge")
+                        labels.extend(mem["knowledge_labels"])
+                    if mem.get("namesake_evidence"):
+                        evidence_kinds.add("namesakes")
                     for number, kind, latest in mem.get("evidence_links", ()):
                         evidence_kinds.add(kind)
                         if kind == "correction":

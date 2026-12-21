@@ -16,7 +16,8 @@ from services.infrastructure.token_usage import usage_context
 from services.memory.session_memory_service import _get_persona
 from services.memory.memory_visibility import memory_view, memory_source_bound
 from services.memory.memory_manager import add_memory_chunk
-from services.memory.memory_facts import fact_sources_current
+from services.memory.memory_facts import fact_sources_current, verified_fact_messages
+from services.memory.graph_evidence import snapshot_sources
 from services.memory.memory_consolidation_guard import (
     build_consolidation_hints, filter_safe_groups, has_source_conflict, resolve_group_temporal,
 )
@@ -410,7 +411,7 @@ def apply(session_id, batch_id, selected_ids, db, expected_revision=0):
             if all(row.source_evidence_json for row in inputs):
                 by_mid = {}
                 for row in inputs:
-                    for item in json.loads(row.source_evidence_json):
+                    for item in snapshot_sources(verified_fact_messages(row, db)):
                         by_mid[item["id"]] = item
                 merged_evidence = [by_mid[mid] for mid in sorted(by_mid)]
             chunk = add_memory_chunk(

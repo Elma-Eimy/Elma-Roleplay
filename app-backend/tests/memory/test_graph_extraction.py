@@ -5,6 +5,33 @@ from services.memory.graph_vocabulary import GRAPH_PROMPT, RELATION_LABELS, rela
 
 
 class GraphExtractionTests(unittest.TestCase):
+    def test_knowledge_edges_require_same_actor_topic_and_public_sentence(self):
+        def extract(kind, content, source=None, *, person="沈宁", status="current"):
+            card = {"_extraction_index": 0, "content": content, "temporal_status": status,
+                    "source_start_message_id": 4, "source_message_id": 4}
+            edge = {"source": person, "target": "撤离计划", "relation_type": kind,
+                    "description": "模型猜测所有人都知道了", "memory_indices": [0]}
+            return validate_graph_output([], [edge], [card], public_messages={
+                3: content, 4: source if source is not None else content})[1]
+
+        text = "林夏告诉了沈宁撤离计划。"
+        accepted, = extract("was_told", text, "【不可见内容已略】【公开】" + text)
+        self.assertEqual(("沈宁", "撤离计划", text),
+                         (accepted["source"], accepted["target"], accepted["description"]))
+        self.assertFalse(extract("witnessed", text))
+        self.assertFalse(extract("was_told", text, person="林夏"))
+        self.assertFalse(extract("was_told", text, "【不可见内容已略】"))
+        self.assertFalse(extract("was_told", text, "小禾告诉了沈宁撤离计划。"))
+        self.assertFalse(extract("was_told", text, status="planned"))
+        for prefix in ("听说", "如果", "林夏打算", "林夏没有", "林夏可能"):
+            self.assertFalse(extract("was_told", prefix + "告诉了沈宁撤离计划。"))
+        for kind, clause in [("witnessed", "沈宁亲眼看见了撤离计划。"),
+                             ("unaware_of", "沈宁还不知道撤离计划。"),
+                             ("aware_of", "沈宁已经知道了撤离计划。")]:
+            self.assertEqual(kind, extract(kind, clause)[0]["relation_type"])
+        self.assertFalse(extract("aware_of", "沈宁不知道撤离计划。"))
+        self.assertEqual("认识", relation_label("knows"))
+
     def test_direction_and_distinct_evidence(self):
         cards = [{"_extraction_index": 0, "_absorbed_indices": [2]}, {"_extraction_index": 1}]
         edge = {"source": "B", "target": "A", "memory_indices": [2], "description": "  两人是朋友  ",
