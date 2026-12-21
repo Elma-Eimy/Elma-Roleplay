@@ -558,7 +558,8 @@ test('single story graph filters pairs, resets on entity jumps and discards stal
   const s = f.state;
   s.showProfile(graph.entities[1]);
   assert.equal(s.records.value.length, 1);
-  s.period.value = 'current';
+  s.changePeriod({ detail: { value: '1' } });
+  assert.equal(s.periodIndex.value, 1);
   await flush();
   assert.equal(s.records.value.length, 0);
   props.jump = { key: 'b', sequence: 1 };

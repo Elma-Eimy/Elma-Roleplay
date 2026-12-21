@@ -187,8 +187,8 @@ export function buildFocusOrbitLayout(
   const visible = sortedNeighbors.slice(0, cap);
   const hiddenNeighborCount = Math.max(0, sortedNeighbors.length - visible.length);
 
-  const rx = 210;
-  const ry = 198;
+  const rx = 242;
+  const ry = 216;
   const total = visible.length;
   const satellites: OrbitSatelliteNode[] = visible.map((bucket, index) => {
     const angleRad = total === 1
@@ -200,8 +200,8 @@ export function buildFocusOrbitLayout(
     const y = Math.round(centerY + dy);
     const lineLength = Math.round(Math.hypot(dx, dy));
     const angleDeg = Math.round(((Math.atan2(dy, dx) * 180) / Math.PI) * 10) / 10;
-    const labelX = Math.round(centerX + dx * 0.56);
-    const labelY = Math.round(centerY + dy * 0.56);
+    const labelX = Math.round(centerX + dx * 0.51);
+    const labelY = Math.round(centerY + dy * 0.51);
     const primaryRel = [...bucket.relations].sort((a, b) =>
       Number(b.temporal_status === "current") - Number(a.temporal_status === "current")
       || b.importance - a.importance)[0];

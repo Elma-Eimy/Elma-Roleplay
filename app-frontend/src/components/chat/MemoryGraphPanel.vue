@@ -26,9 +26,17 @@
         </view>
       </view>
       <view class="graph-toolbar-right">
-        <text v-if="graph && graph.stats.entity_count > 0" class="graph-stats-text">
-          {{ visibleEntities.length }} 实体 · {{ periodGraph?.relations.length }} 关系
-        </text>
+        <picker
+          v-if="graph?.entities.length"
+          :range="periods"
+          range-key="label"
+          :value="periodIndex"
+          @change="changePeriod"
+        >
+          <view class="period-picker" :aria-label="'筛选关系时间，当前' + periods[periodIndex].label">
+            {{ periods[periodIndex].label }} ﹀
+          </view>
+        </picker>
         <view
           class="graph-refresh-btn"
           :class="{ 'is-loading': isLoading }"
@@ -41,11 +49,6 @@
       </view>
     </view>
 
-    <view v-if="graph?.entities.length" class="period-row">
-      <view v-for="opt in periods" :key="opt.key" class="period-btn"
-        :class="{ 'is-active': period === opt.key }" role="button"
-        :aria-pressed="period === opt.key" @tap="period = opt.key">{{ opt.label }}</view>
-    </view>
     <scroll-view
       scroll-y
       class="graph-scroll"
@@ -99,11 +102,6 @@
 
         <view class="orbit-stage-wrap">
           <view class="orbit-stage">
-            <view class="orbit-ring is-outer"></view>
-            <view class="orbit-ring is-inner"></view>
-            <view class="orbit-core-glow"></view>
-
-            <!-- 径向连接线 -->
             <view
               v-for="node in orbitLayout.satellites"
               :key="`line-${node.entity.key}`"
@@ -140,17 +138,13 @@
             >
               <view class="node-dot"></view>
               <text class="node-name">{{ node.entity.name }}</text>
-              <text v-if="node.entity.degree > 1" class="node-degree">{{ node.entity.degree }}</text>
             </view>
 
             <!-- 中心焦点实体 -->
             <view
               v-if="orbitLayout.focusEntity"
               class="orbit-center-node"
-              :class="[
-                `tone-${getEntityTypeMeta(orbitLayout.focusEntity.entity_type).tone}`,
-                { 'is-selected': selectedEvidenceKey === `entity:${orbitLayout.focusEntity.key}` },
-              ]"
+              :class="{ 'is-selected': selectedEvidenceKey === `entity:${orbitLayout.focusEntity.key}` }"
               role="button"
               :aria-label="`${orbitLayout.focusEntity.name}，点击查看来源记忆`"
               @tap="selectEvidence(`entity:${orbitLayout.focusEntity.key}`, orbitLayout.focusEntity.name, orbitLayout.focusEntity.memory_ids)"
@@ -387,6 +381,9 @@
           </view>
         </view>
       </view>
+      <view v-if="graph?.entities.length && !loadError" class="graph-stats-text">
+        {{ visibleEntities.length }} 实体 · {{ periodGraph?.relations.length }} 关系
+      </view>
     </scroll-view>
   </view>
 </template>
@@ -423,11 +420,16 @@ const emit = defineEmits<{
   (e: "open-memory", id: number): void;
 }>();
 const periods: Array<{ key: GraphPeriod; label: string }> = [
-  { key: "all", label: "全部" }, { key: "current", label: "当前" },
+  { key: "all", label: "全部时间" }, { key: "current", label: "当前" },
   { key: "historical", label: "过去" }, { key: "planned", label: "计划" },
   { key: "unknown", label: "未明" },
 ];
 const period = ref<GraphPeriod>("all");
+const periodIndex = computed(() => periods.findIndex((opt) => opt.key === period.value));
+function changePeriod(event: { detail: { value: string | number } }) {
+  const option = periods[Number(event.detail.value)];
+  if (option) period.value = option.key;
+}
 const pair = ref<{ key: string; name: string } | null>(null);
 const viewMode = ref<"orbit" | "lexicon" | "overview">("orbit");
 const graph = ref<SessionKnowledgeGraphResponse | null>(null);
@@ -667,21 +669,20 @@ watch(
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
-  padding: 14rpx 28rpx 12rpx;
+  padding: 20rpx 28rpx;
   flex-shrink: 0;
 }
 
 .graph-mode-switch {
   display: inline-flex;
   align-items: center;
-  padding: 4rpx;
+  padding: 0;
   border-radius: 999rpx;
   background-color: var(--app-color-surface-muted, #f1f5f3);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
 }
 
 .graph-mode-item {
-  height: 46rpx;
+  height: 60rpx;
   padding: 0 20rpx;
   display: inline-flex;
   align-items: center;
@@ -692,12 +693,10 @@ watch(
 
 .graph-mode-item.is-active {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.16));
-  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-  box-shadow: var(--app-shadow-soft, 0 4rpx 12rpx rgba(45, 72, 62, 0.06));
 }
 
 .graph-mode-text {
-  font-size: 22rpx;
+  font-size: 25rpx;
   font-weight: 550;
   color: var(--app-color-text-secondary, #64716b);
 }
@@ -717,11 +716,13 @@ watch(
   font-size: 21rpx;
   color: var(--app-color-text-muted, #68766f);
   white-space: nowrap;
+  text-align: center;
+  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
 }
 
 .graph-refresh-btn {
-  width: 48rpx;
-  height: 48rpx;
+  width: 60rpx;
+  height: 60rpx;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -801,11 +802,7 @@ watch(
   flex-direction: column;
   align-items: center;
   gap: 12rpx;
-  padding: 18rpx 12rpx 16rpx;
-  border-radius: 28rpx;
-  background-color: var(--app-color-surface, #ffffff);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
-  box-shadow: var(--app-shadow-soft, 0 10rpx 28rpx rgba(45, 72, 62, 0.06));
+  padding: 0 0 16rpx;
   overflow: hidden;
 }
 
@@ -814,40 +811,6 @@ watch(
   width: 640rpx;
   height: 560rpx;
   flex-shrink: 0;
-}
-
-.orbit-ring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  border: 1px dashed var(--app-color-border-strong, rgba(38, 51, 46, 0.18));
-  pointer-events: none;
-}
-
-.orbit-ring.is-outer {
-  width: 428rpx;
-  height: 404rpx;
-  opacity: 0.9;
-}
-
-.orbit-ring.is-inner {
-  width: 244rpx;
-  height: 228rpx;
-  opacity: 0.65;
-}
-
-.orbit-core-glow {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 210rpx;
-  height: 210rpx;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--app-color-primary-soft, rgba(112, 174, 155, 0.16)) 0%, transparent 72%);
-  pointer-events: none;
 }
 
 .orbit-edge-line {
@@ -861,13 +824,13 @@ watch(
 .orbit-edge-line::after {
   content: "";
   position: absolute;
-  left: 73%;
+  left: 67%;
   top: -6rpx;
   border-left: 12rpx solid var(--app-color-primary-strong, #427a6a);
   border-block: 7rpx solid transparent;
 }
 .orbit-edge-line.incoming::after { transform: rotate(180deg); }
-.period-row, .records-head {
+.records-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -876,27 +839,33 @@ watch(
   color: var(--app-color-text-secondary, #64716b);
 }
 .records-head { margin-top: 16rpx; flex-wrap: wrap; }
-.period-row { padding: 0 20rpx 12rpx; }
-.period-btn { flex: 1; text-align: center; padding: 12rpx 0; border-radius: 16rpx; }
-.period-btn.is-active { background: var(--app-color-primary-soft, #e4f2ec); font-weight: 600; }
-.link-text, .period-btn.is-active { color: var(--app-color-primary-strong, #427a6a); }
+.period-picker {
+  padding: 16rpx 6rpx;
+  font-size: 24rpx;
+}
+.link-text, .period-picker { color: var(--app-color-primary-strong, #427a6a); }
 .record-meta { color: var(--app-color-text-muted, #68766f); font-size: 21rpx; }
 .orbit-edge-badge {
   position: absolute;
   transform: translate(-50%, -50%);
-  padding: 2rpx 10rpx;
-  border-radius: 999rpx;
-  background-color: var(--app-color-surface, #ffffff);
-  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.12));
+  padding: 4rpx;
+  background-color: var(--app-color-background, #f7f9f7);
   z-index: 5;
+  box-sizing: content-box;
+  max-width: 3.2em;
+  font-size: 21rpx;
+  text-align: center;
 }
 
 .orbit-edge-text {
-  font-size: 17rpx;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   font-weight: 560;
   color: var(--app-color-text-secondary, #64716b);
-  white-space: nowrap;
   line-height: 1.3;
+  word-break: break-all;
 }
 
 .orbit-node {
@@ -906,13 +875,13 @@ watch(
   align-items: center;
   gap: 7rpx;
   max-width: 172rpx;
-  padding: 10rpx 16rpx;
+  padding: 14rpx 16rpx;
   border-radius: 999rpx;
   background-color: var(--app-color-surface, #ffffff);
-  border: 1px solid var(--seal-soft, var(--app-color-border-strong));
-  box-shadow: var(--app-shadow-soft, 0 8rpx 22rpx rgba(45, 72, 62, 0.08));
+  border: 1px solid var(--app-color-border-strong, #d1dfd9);
   z-index: 3;
   transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
 }
 
 .orbit-node:active {
@@ -928,7 +897,7 @@ watch(
 }
 
 .node-name {
-  font-size: 22rpx;
+  font-size: 25rpx;
   font-weight: 600;
   color: var(--app-color-text-primary, #26332e);
   white-space: nowrap;
@@ -936,38 +905,22 @@ watch(
   text-overflow: ellipsis;
 }
 
-.node-degree {
-  font-size: 17rpx;
-  font-weight: 650;
-  min-width: 24rpx;
-  height: 24rpx;
-  padding: 0 5rpx;
-  border-radius: 12rpx;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--seal-soft, var(--app-color-primary-soft));
-  color: var(--seal-color, var(--app-color-primary-strong));
-}
-
 .orbit-center-node {
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  min-width: 128rpx;
-  max-width: 184rpx;
-  padding: 12rpx 22rpx;
-  border-radius: 999rpx;
+  border-radius: 50%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4rpx;
-  background-color: var(--app-color-surface, #ffffff);
-  border: 2rpx solid var(--seal-color, var(--app-color-primary));
-  box-shadow: 0 0 0 8rpx var(--seal-soft, var(--app-color-primary-soft)), var(--app-shadow-soft, 0 10rpx 28rpx rgba(45, 72, 62, 0.12));
+  background-color: var(--app-color-primary-strong, #316b5b);
   z-index: 4;
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  width: 128rpx;
+  height: 128rpx;
+  justify-content: center;
 }
 
 .orbit-center-node:active {
@@ -975,25 +928,25 @@ watch(
 }
 
 .orbit-center-node.is-selected {
-  background-color: var(--seal-soft, var(--app-color-primary-soft));
+  box-shadow: 0 0 0 8rpx var(--app-color-primary-soft, #dcece5);
 }
 
 .center-type-badge {
-  font-size: 17rpx;
+  font-size: 20rpx;
   font-weight: 650;
   letter-spacing: 0.06em;
-  color: var(--seal-color, var(--app-color-primary-strong));
+  color: var(--app-color-surface, #fff);
 }
 
 .center-node-name {
-  font-size: 26rpx;
+  font-size: 28rpx;
   font-weight: 700;
-  color: var(--app-color-text-primary, #26332e);
+  color: var(--app-color-surface, #fff);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 168rpx;
+  max-width: 114rpx;
 }
 
 .orbit-gesture-hint {
@@ -1057,9 +1010,10 @@ watch(
 }
 
 .detail-name {
-  font-size: 28rpx;
+  font-size: 32rpx;
   font-weight: 700;
   color: var(--app-color-text-primary, #26332e);
+  word-break: break-all;
 }
 
 .origin-chip {
@@ -1086,7 +1040,7 @@ watch(
 }
 
 .detail-desc {
-  font-size: 24rpx;
+  font-size: 27rpx;
   line-height: 1.62;
   color: var(--app-color-text-secondary, #64716b);
 }
