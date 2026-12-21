@@ -103,11 +103,13 @@ CHARX 确认区分新建、追加素材和更新已有角色；设定合并、�
 
 角色状态由 `services/conversation/role_state_service.py` 按会话基线与有效消息增量重放；纯形状校验在 `role_state_schema.py`。Prompt 注入当前状态，流式与非流式生成共用可选增量解析，回复和增量在同一事务保存。人工校正沿用会话锁并在 SQLite 写事务内校验版本；候选、删除和分支通过消息归属及起点快照保持隔离。详见[当前角色状态](../features/ROLE_STATE.md)。
 
-单聊的 `services/conversation/retrieval_query_service.py` 判断是否需要近期语境，`services/memory/graph_service.py` 解析身份和前后状态的依据，`joint_retrieval.py` 负责话题筛选、澄清优先级与共同预算。有关回答回忆类问题的约束由 `services/conversation/prompting/context.py` 放入动态背景。
+单聊的 `services/conversation/retrieval_query_service.py` 判断是否需要近期语境。`services/memory/graph_evidence.py` 在单次读取中复用已核验的来源和记忆卡，`services/memory/graph_service.py` 解析身份和前后状态的依据，`joint_retrieval.py` 负责话题筛选、澄清优先级与共同预算。有关回答回忆类问题的约束由 `services/conversation/prompting/context.py` 放入动态背景。
+
+`services/memory/graph_homonyms.py` 从公开原文和记忆卡核对同名声明，限制写入查重候选。`graph_service.py` 将可判定的身份映射到档案和关系端点，`joint_retrieval.py` 按本轮指定的人物筛选候选，动态背景仅在召回同名依据时提示核对指代。
 
 单聊的 `services/memory/fact_corrections.py` 提供自认、指控和明确澄清的判定。`graph_extraction.py` 处理本批实体描述与证据下标，`graph_evidence.py` 在图谱可见性和指纹检查后提供卡片及对应的可见来源正文，`graph_service.py` 在读取时投影更正，`joint_retrieval.py` 将命中的旧证词和澄清卡关联起来。没有改写旧消息或历史卡。
 
-单聊记忆提取和认知更新共用 `memory_facts.py` 的显式不可见片段过滤；`graph_service.py` 为图谱接口和召回统一解析有效别名与关系状态，`joint_retrieval.py` 为含旧关系的卡片加注变化提示。单聊图谱由 `services/memory/graph_vocabulary.py` 提供提取规则和关系词典，`graph_extraction.py` 在事件缓冲前校验候选和记忆下标。图谱由 `services/memory/graph_service.py` 追加实体与关系版本，`graph_evidence.py` 校验消息、记忆指纹和分叉边界。提纯使用原数组下标关联记忆依据；聊天装配传入当前用户消息边界，召回不接受无来源旧行。记忆整理收起的原卡仍可作为证据，语义替代与人工改写则使对应证据失效。详见[图谱与长期记忆的一致性](../features/GRAPH_MEMORY_CONSISTENCY.md)。
+单聊检索查询、历史压缩、对话与世界书编译、记忆提取和认知更新共用 `memory_facts.py` 的显式不可见片段过滤；`graph_service.py` 为图谱接口和召回统一解析有效别名与关系状态，`joint_retrieval.py` 为含旧关系的卡片加注变化提示。单聊图谱由 `services/memory/graph_vocabulary.py` 提供提取规则和关系词典，`graph_extraction.py` 在事件缓冲前校验候选和记忆下标。图谱由 `services/memory/graph_service.py` 追加实体与关系版本，`graph_evidence.py` 校验消息、记忆指纹和分叉边界。提纯使用原数组下标关联记忆依据；聊天装配传入当前用户消息边界，召回不接受无来源旧行。记忆整理收起的原卡仍可作为证据，语义替代与人工改写则使对应证据失效。详见[图谱与长期记忆的一致性](../features/GRAPH_MEMORY_CONSISTENCY.md)。
 
 `joint_retrieval.py` 编排向量种子、图谱扩展、SQLite 支持卡回查、整理摘要映射和共同预算；`memory_facts.py` 提供共用载荷、故事时间语义及自动卡来源校验。Prompt 接收统一事实卡，图谱不单独注入重复正文；ChromaDB 继续只作可重建索引。
 
