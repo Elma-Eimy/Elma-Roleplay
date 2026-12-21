@@ -71,6 +71,31 @@ class GroupSessionServiceTests(GroupSessionFixture, unittest.TestCase):
         self.assertEqual({1, 3}, {card.source_memory_id for card in cards})
         self.assertNotIn(2, {card.source_memory_id for card in cards})
 
+    def test_branch_snapshot_excludes_repeat_proofs_after_fork(self):
+        from services.memory.graph_evidence import snapshot_sources
+        from services.memory.memory_facts import record_repeat_evidence
+
+        card = self.db.get(MemoryChunk, 1)
+        card.source_start_message_id = 2
+        original = snapshot_sources([self.db.get(ChatMessage, 2)])
+        card.source_evidence_json = json.dumps(original)
+        record_repeat_evidence(card, dict(content=card.content, temporal_status="unknown", temporal_note=None,
+                               source_start_message_id=4, source_message_id=4,
+                               _source_evidence=snapshot_sources([self.db.get(ChatMessage, 4)])))
+        self.db.add(ChatMessage(session_id=10, role=MessageRole.user, content="confirm repeat"))
+        self.db.commit()
+        branch = create_session_service(1, 10, "branch", None, 2, self.db)
+        draft = replace(self.imported, members=(GroupMember(1, "single_snapshot", branch["session_id"]), GroupMember(2)))
+
+        def snapshots():
+            pid = self.create(draft)["members"][0]["persona_id"]
+            return self.db.query(GroupInheritedMemorySnapshot).filter_by(persona_id=pid, source_memory_id=1).all()
+
+        self.assertEqual([original], [json.loads(item.source_evidence_json) for item in snapshots()])
+        self.db.get(ChatMessage, 2).content = "edited"
+        self.db.commit()
+        self.assertEqual([], snapshots())
+
     def test_effective_consolidation_summary_stays_frozen_after_source_undo(self):
         batch = MemoryConsolidation(persona_id=100, status="applied", preview_json="{}")
         self.db.add(batch)
