@@ -401,6 +401,7 @@ import {
   buildFocusOrbitLayout,
   computeImportanceDots,
   filterLexiconEntities,
+  graphRefreshLookup,
   getEntityTypeMeta,
   getMemoryTypeMeta,
   getTemporalStatusLabel,
@@ -599,21 +600,23 @@ async function loadGraph() {
     const res = await getSessionKnowledgeGraph(targetSessionId);
     if (version !== requestVersion || props.sessionId !== targetSessionId) return;
     if (res.session_id !== targetSessionId) throw new Error("图谱与当前故事不匹配，请重新加载。");
+    const lookup = graphRefreshLookup(graph.value, res);
+    const focus = lookup(focusKey.value);
+    const refreshedTrail = new Map<string, string>();
+    for (const item of trail.value) {
+      const target = lookup(item.key);
+      if (!target) continue;
+      refreshedTrail.delete(target.key);
+      refreshedTrail.set(target.key, target.name);
+    }
+    expandedLexiconKey.value = lookup(expandedLexiconKey.value)?.key ?? null;
     graph.value = res;
     clearEvidence();
     pair.value = null;
-    expandedLexiconKey.value = null;
-    const names = new Map(res.entities.map(item => [item.key, item.name]));
-    trail.value = trail.value.filter(item => names.has(item.key))
-      .map(item => ({ key: item.key, name: names.get(item.key)! }));
+    trail.value = Array.from(refreshedTrail, ([key, name]) => ({ key, name }));
+    focusKey.value = focus?.key ?? res.default_focus_key ?? res.entities[0]?.key ?? null;
+    if (!focus) syncInitialTrail(focusKey.value);
     emit("loaded", res);
-    const stillExists = focusKey.value && res.entities.some((item) => item.key === focusKey.value);
-    const nextFocus = stillExists ? focusKey.value : res.default_focus_key || res.entities[0]?.key || null;
-    focusKey.value = nextFocus;
-    if (!stillExists) {
-      syncInitialTrail(nextFocus);
-      clearEvidence();
-    }
   } catch (cause) {
     if (version !== requestVersion || props.sessionId !== targetSessionId) return;
     graph.value = null;

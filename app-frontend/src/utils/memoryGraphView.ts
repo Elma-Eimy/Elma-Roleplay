@@ -12,6 +12,25 @@ import type {
 
 export type MemoryToneKey = "pine" | "plum" | "amber" | "mist" | "slate";
 
+/** 在同一故事刷新后重新定位已打开的档案。旧服务按原来的名称键兼容。 */
+export function graphRefreshLookup(
+  previous: SessionKnowledgeGraphResponse | null,
+  next: SessionKnowledgeGraphResponse
+) {
+  const byKey = new Map(next.entities.map(entity => [entity.key, entity]));
+  const byId = new Map<number, KnowledgeGraphEntity>();
+  for (const entity of next.entities) {
+    if (entity.entity_id == null) continue;
+    byId.set(entity.entity_id, entity);
+    for (const id of entity.merged_entity_ids ?? []) byId.set(id, entity);
+  }
+  return (key: string | null) => {
+    if (!key || !previous || previous.session_id !== next.session_id) return undefined;
+    const id = previous.entities.find(entity => entity.key === key)?.entity_id;
+    return id != null && byId.size ? byId.get(id) : byKey.get(key);
+  };
+}
+
 export interface MemoryTypeMeta {
   label: string;
   tone: MemoryToneKey;

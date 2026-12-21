@@ -175,6 +175,9 @@ export interface KnowledgeGraphStats {
 export interface KnowledgeGraphEntity {
   key: string;
   id: number;
+  /** 旧服务仅有版本 id 和当前名称 key。 */
+  entity_id?: number;
+  merged_entity_ids?: number[];
   name: string;
   aliases: string[];
   entity_type: string;

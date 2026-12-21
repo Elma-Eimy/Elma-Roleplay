@@ -425,7 +425,7 @@ export async function getSessionKnowledgeGraph(
       local_entity_count: localEntityCount,
       inherited_entity_count: entities.length - localEntityCount,
     },
-    entities,
+    entities: entities.map(entity => ({ ...entity, entity_id: entity.id, merged_entity_ids: [] })),
     relations,
     evidence_memories: evidenceMemories,
   };

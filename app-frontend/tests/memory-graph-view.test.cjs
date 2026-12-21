@@ -38,6 +38,23 @@ function makeGraph() {
   };
 }
 
+test("graph refresh follows renamed and merged entities only in the same story", () => {
+  const old = makeGraph();
+  const next = makeGraph();
+  assert.equal(view.graphRefreshLookup(old, next)("lin").name, "林深");
+  old.entities[0].entity_id = 10;
+  old.entities[1].entity_id = 11;
+  next.entities[0] = { ...next.entities[0], id: 99, entity_id: 10, merged_entity_ids: [11],
+    key: "shen", name: "沈星" };
+  next.entities[1] = { ...next.entities[1], entity_id: 22, key: "lin" };
+  const lookup = view.graphRefreshLookup(old, next);
+  assert.equal(lookup("lin").key, "shen");
+  assert.equal(lookup("user").key, "shen");
+  assert.equal(view.graphRefreshLookup(old, { ...next, session_id: 10 })("lin"), undefined);
+  next.entities.shift();
+  assert.equal(view.graphRefreshLookup(old, next)("lin"), undefined);
+});
+
 test("buildFocusOrbitLayout caps satellites, ranks by importance, and computes radial coordinates", () => {
   const graph = makeGraph();
   const layout = view.buildFocusOrbitLayout(graph, null, 6);
@@ -112,6 +129,7 @@ test("getSessionKnowledgeGraph hits branch endpoint and returns mock graph offli
   const sample = await mockApi.getSessionKnowledgeGraph(3);
   assert.equal(sample.session_id, 3);
   assert.ok(sample.entities.length > 0);
+  assert.ok(sample.entities.every(entity => entity.entity_id === entity.id));
   assert.ok(sample.evidence_memories.some((mem) => mem.id === 101));
 
   assert.equal(sample.relations[0].relation_label, "信任");
