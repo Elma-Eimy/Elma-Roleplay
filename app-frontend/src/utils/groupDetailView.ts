@@ -44,9 +44,9 @@ export interface GroupPacingOption {
 }
 
 export const GROUP_PACING_OPTIONS: ReadonlyArray<GroupPacingOption> = [
-  { value: "concise", label: "简短收口", shortLabel: "简短", description: "1–2 句精炼回应后尽快交还给你" },
-  { value: "balanced", label: "自然节奏", shortLabel: "自然", description: "按情境自然接话，不过早冷场也不拖沓" },
-  { value: "lively", label: "爱接茬多聊", shortLabel: "热闹", description: "鼓励角色多聊几回合，互相接茬补刀" },
+  { value: "concise", label: "简短收口", shortLabel: "简短", description: "成员发言 1–2 条后，通常就轮到你" },
+  { value: "balanced", label: "自然节奏", shortLabel: "自然", description: "根据对话进展决定何时轮到你" },
+  { value: "lively", label: "爱接茬多聊", shortLabel: "热闹", description: "有话题可接时，成员可以多聊几条，通常为 3–6 条" },
 ];
 
 export function resolveGroupPacing(pacing?: GroupPacing | string | null): GroupPacing {

@@ -7,9 +7,11 @@ import type { CompiledPromptResponse } from "../types/prompts";
  * GET /sessions/{session_id}/compile_prompt
  */
 export async function getCompiledPrompt(
-  sessionId: number
+  sessionId: number,
+  userNickname?: string
 ): Promise<CompiledPromptResponse> {
   if (USE_MOCK) return mock.getCompiledPrompt(sessionId);
 
-  return request<CompiledPromptResponse>(`/sessions/${sessionId}/compile_prompt`);
+  const query = userNickname ? `?user_nickname=${encodeURIComponent(userNickname)}` : "";
+  return request<CompiledPromptResponse>(`/sessions/${sessionId}/compile_prompt${query}`);
 }

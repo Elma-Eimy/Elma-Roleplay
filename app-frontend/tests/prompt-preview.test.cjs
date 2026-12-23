@@ -4,6 +4,17 @@ const { createLoader } = require("./helpers/load-ts.cjs");
 
 const { buildPromptPreviewSections } = createLoader()("utils/promptPreview.ts");
 
+test("counts only history after a moving character depth prompt", () => {
+  const { historyAfterDepthPrompt } = createLoader()("utils/promptPreview.ts");
+  const parts = ["recent_history", "depth_prompt", "recent_history", "lorebook",
+    "recent_history", "current_user_message"].map((section, message_index) =>
+      ({ section, message_index, estimated_tokens: message_index + 1 }));
+  assert.equal(historyAfterDepthPrompt(parts), 8);
+  assert.equal(historyAfterDepthPrompt(parts.slice(0, 2)), 0);
+  assert.equal(historyAfterDepthPrompt(parts.slice(2)), 0);
+  assert.equal(historyAfterDepthPrompt(), 0);
+});
+
 test("groups single-chat prompt with mes_example, lorebook, summary, history, dynamic tags and PHI", () => {
   const messages = [
     {
@@ -128,4 +139,42 @@ test("groups group-chat context and visible member history separately", () => {
     ["群聊身份与共同起点", "本次发言依据"]
   );
   assert.equal(byKey.post_history.items[1].label, "群聊输出约束");
+});
+
+test("state reminders stay separate from card PHI and the group contract", () => {
+  for (const group of [false, true]) {
+    const parts = [
+      "【后置扮演规则】\n保留方言。",
+      ...(group ? ["【群聊输出约束】\n只写本人。"] : []),
+      "【本轮状态检查】\n复核旧意图。",
+      "【重要：输出格式要求】\n按顺序输出三段。",
+    ];
+    const tail = buildPromptPreviewSections([
+      { role: "system", content: "角色设定" },
+      { role: "user", content: "继续" },
+      { role: "system", content: parts.join("\n\n") },
+    ]).find(section => section.key === "post_history");
+    assert.deepEqual(Array.from(tail.items, item => item.content), parts);
+    assert.equal(tail.items.at(-2).label, "本轮状态检查");
+    assert.equal(tail.items.at(-1).label, "输出格式要求");
+  }
+});
+
+test("trace offsets use Unicode code points and retain the original message index", () => {
+  const { sourceFragments } = createLoader()("utils/promptPreview.ts");
+  const parts = sourceFragments([{ content: "🌙你好！" }], [{ message_index: 0, offset: 1, characters: 2 }]);
+  assert.equal(parts[0].content, "你好");
+  assert.equal(parts[0].message_index, 0);
+});
+
+test("static state definitions stay separate from the final format contract", () => {
+  const sections = buildPromptPreviewSections([
+    { role: "system", content: "【核心扮演指令】\n保持角色口吻。\n\n【状态增量协议】\n仅记录受控人物。" },
+    { role: "user", content: "去哪里？" },
+    { role: "system", content: "【重要：输出格式要求】\n按顺序输出三段。" },
+  ]);
+  const core = sections.find(section => section.key === "system_core");
+  assert.ok(core.items.some(item => item.content.includes("仅记录受控人物")));
+  const tail = sections.find(section => section.key === "post_history");
+  assert.ok(tail.items.some(item => item.content.includes("按顺序输出三段")));
 });

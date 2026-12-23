@@ -1,3 +1,23 @@
+import type { PromptSource } from "../types/prompts";
+
+// 仅统计深度提示之后的历史正文，不推断供应商实际命中量。
+export function historyAfterDepthPrompt(sources: PromptSource[] = []): number {
+  const depth = sources.find(source => source.section === "depth_prompt");
+  if (!depth) return 0;
+  return sources.reduce((total, source) =>
+    source.section === "recent_history" && source.message_index > depth.message_index
+      ? total + source.estimated_tokens : total, 0);
+}
+
+// 后端按 Unicode 码点计数，不能直接用 UTF-16 下标切含表情的文本。
+export function sourceFragments(messages: CompiledPromptMessage[], sources: PromptSource[]) {
+  const points = messages.map(message => Array.from(message.content));
+  return sources.map(source => ({
+    ...source,
+    content: points[source.message_index]?.slice(source.offset, source.offset + source.characters).join("") ?? "",
+  }));
+}
+
 export interface CompiledPromptMessage {
   role: string;
   content: string;
@@ -61,6 +81,7 @@ const SYSTEM_HEADER_LABELS: Record<string, string> = {
   "【未结构化对话示例】": "未结构化对话示例",
   "【重要：输出格式要求】": "输出格式要求",
   "【状态增量协议】": "状态增量协议",
+  "【本轮状态检查】": "本轮状态检查",
   "【群聊输出约束】": "群聊输出约束",
 };
 
@@ -442,7 +463,7 @@ export function buildPromptPreviewSections(
     {
       key: "system_core",
       title: "核心指令与角色设定",
-      description: "主扮演指令、角色描述与性格",
+      description: "主扮演指令、角色设定与状态字段定义",
     },
     {
       key: "lorebook",
@@ -480,7 +501,7 @@ export function buildPromptPreviewSections(
     {
       key: "post_history",
       title: "后置指令与输出格式 (PHI)",
-      description: "角色卡后置提示、状态增量协议与 XML 格式要求",
+      description: "角色卡后置提示、XML 格式与本轮状态检查",
     },
   ];
 

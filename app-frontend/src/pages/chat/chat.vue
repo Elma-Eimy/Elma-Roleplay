@@ -474,7 +474,7 @@ const openPromptPreview = async () => {
   if (currentSessionId.value === null) return;
   try {
     uni.showLoading({ title: "正在组装提示词..." });
-    const res = await getCompiledPrompt(currentSessionId.value);
+    const res = await getCompiledPrompt(currentSessionId.value, personaStore.userNickname);
     compiledPromptMessages.value = res.messages;
     compiledPromptTokenEstimate.value = res.token_estimate || null;
     isPromptPreviewOpen.value = true;

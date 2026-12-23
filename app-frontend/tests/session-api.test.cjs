@@ -59,6 +59,7 @@ test("domain APIs preserve HTTP methods, routes, query encoding and request bodi
     ["createSessionMemory", [2, "事实"], "/sessions/2/memories", "POST", { content: "事实", importance_score: 0.8, memory_type: "fact" }],
     ["updateSessionMemory", [2, 102, "edited", 0.9], "/sessions/2/memories/102", "PUT", { content: "edited", importance_score: 0.9 }],
     ["deleteSessionMemory", [2, 102], "/sessions/2/memories/102", "DELETE", null],
+    ["getCompiledPrompt", [2, "A & B"], "/sessions/2/compile_prompt?user_nickname=A%20%26%20B", "GET", null],
     ["getCompiledPrompt", [2], "/sessions/2/compile_prompt", "GET", null],
     ["getContextCompression", [2], "/sessions/2/context-compression", "GET", null],
   ];

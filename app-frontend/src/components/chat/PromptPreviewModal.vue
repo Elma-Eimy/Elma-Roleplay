@@ -31,20 +31,30 @@
               <text class="col-chars">字符</text>
               <text class="col-tokens">估算 Tokens</text>
             </view>
-            <view 
-              v-for="(sec, key) in tokenEstimate.sections" 
-              :key="key" 
-              class="table-row"
-            >
-              <text class="col-name">{{ getSectionName(key) }}</text>
-              <text class="col-chars">{{ sec.characters }}</text>
-              <view class="col-tokens">
-                <text class="token-main">{{ sec.estimated_tokens }}</text>
-                <text class="token-sub">({{ sec.lower_bound }}-{{ sec.upper_bound }})</text>
+            <view v-for="sec in rows" :key="sec.key">
+              <view class="table-row" @tap="selectedSource = selectedSource === sec.key ? '' : sec.key">
+                <text class="col-name">{{ getSectionName(sec.key) }}</text>
+                <text class="col-chars">{{ sec.characters }}</text>
+                <view class="col-tokens">
+                  <text class="token-main">{{ sec.estimated_tokens }}</text>
+                  <text class="token-sub">({{ sec.lower_bound }}–{{ sec.upper_bound }})</text>
+                </view>
+              </view>
+              <view v-if="selectedSource === sec.key && tokenEstimate.sources">
+                <view v-for="(part, index) in fragments" :key="index" class="prompt-msg-card">
+                  <view class="prompt-msg-header">
+                    <text>消息 #{{ part.message_index + 1 }} · {{ messages[part.message_index]?.role }} · 约 {{ part.estimated_tokens }} tokens</text>
+                  </view>
+                  <text class="prompt-msg-text" selectable>{{ part.content }}</text>
+                </view>
+                <text v-if="sec.key === 'other'" class="method-footer">包含消息角色与分隔符的估算开销。</text>
               </view>
             </view>
+            <view v-if="historyAfterDepth" class="method-footer">
+              角色卡深度提示之后还有约 {{ historyAfterDepth }} 个历史 Token。提示位置随对话移动时，这部分历史可能无法复用缓存。
+            </view>
             <view class="method-footer">
-              估算方法: {{ tokenEstimate.method }} | * 该统计由启发式算法计算，仅供参考。
+              {{ tokenEstimate.sources ? "点击区段查看消息来源。 " : "" }}当前为重新组装的预览，Token 估算仅供参考。
             </view>
           </view>
         </view>
@@ -106,6 +116,8 @@ import { computed, ref, watch } from "vue";
 import type { TokenEstimate } from "@/types/prompts";
 import {
   buildPromptPreviewSections,
+  historyAfterDepthPrompt,
+  sourceFragments,
   type CompiledPromptMessage,
   type PromptSectionKey,
 } from "@/utils/promptPreview";
@@ -122,6 +134,16 @@ const emit = defineEmits<{
 
 const isDetailsExpanded = ref(false);
 const expandedSectionKeys = ref<string[]>([]);
+
+const selectedSource = ref("");
+const historyAfterDepth = computed(() => historyAfterDepthPrompt(props.tokenEstimate?.sources));
+const rows = computed(() => Object.entries(props.tokenEstimate?.sections ?? {})
+  .filter(([, value]) => value.estimated_tokens > 0)
+  .map(([key, value]) => ({ ...value, key })));
+const fragments = computed(() => sourceFragments(
+  props.messages, (props.tokenEstimate?.sources ?? []).filter(s => s.section === selectedSource.value)
+));
+watch(() => props.messages, () => { selectedSource.value = ""; });
 
 const sections = computed(() => buildPromptPreviewSections(props.messages));
 
@@ -179,7 +201,19 @@ const getSectionName = (key: string): string => {
     long_term_memory: "长期记忆 (LTM)",
     graph: "图谱关系 (Graph)",
     current_user_message: "当前用户消息",
-    other: "格式包装 (Other)"
+    depth_prompt: "角色卡深度提示",
+    role_state: "当前角色状态",
+    ongoing_events: "进行中事件",
+    pending_memories: "待整理记忆",
+    memory_guidance: "回忆规则",
+    phi: "角色卡后置规则",
+    output_format: "输出格式与好感规则",
+    state_protocol: "状态增量协议",
+    state_review: "本轮状态检查",
+    group_context: "群聊背景与承接依据",
+    group_anchor: "群聊末条可见消息",
+    group_contract: "群聊输出约束",
+    other: "格式与包装"
   };
   return SECTION_NAMES[key] || key;
 };

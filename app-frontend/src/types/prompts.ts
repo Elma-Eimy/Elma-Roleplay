@@ -5,7 +5,14 @@ export interface TokenEstimateDetail {
   upper_bound: number;
 }
 
+export interface PromptSource extends TokenEstimateDetail {
+  message_index: number;
+  section: string;
+  offset: number;
+}
+
 export interface TokenEstimate {
+  sources?: PromptSource[];
   characters: number;
   estimated_tokens: number;
   lower_bound: number;
