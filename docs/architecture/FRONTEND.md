@@ -19,7 +19,7 @@ src/main.ts + App.vue + pages.json
 | 位置（相对 `app-frontend/src/`） | 职责与阅读入口 |
 | --- | --- |
 | `pages/` | `index/` 故事首页、`character/` 角色与档案、`chat/` 单聊、`group/` 共同群聊、`dashboard/` 用量总览、`settings/` 设置与世界书 |
-| `components/` | `chat/` 对话组件、`character/` 导入与档案组件、`dashboard/` 用量图表和单价编辑、`common/` 通用 UI 和反馈 |
+| `components/` | `chat/` 对话组件、`character/` 导入与档案组件、`dashboard/` 用量图表和单价编辑、`common/` 通用 UI 和反馈（含首页、画册和档案共用的 `StoryLandscape.vue` 无图封面） |
 | `composables/` | 导入、翻译、音频、记忆整理、状态与立绘选择等交互流程 |
 | `store/` | `chatStore.ts` 管理消息和请求失效，`personaStore.ts` 管理角色与当前故事的人格状态，`chatSettingsStore.ts` 管理聊天设置 |
 | `api/` 与 `types/` | 领域请求、连接和 Mock 分流；共享类型单独维护，新增调用直接从领域模块导入 |
@@ -75,7 +75,7 @@ src/main.ts + App.vue + pages.json
 
 `useGroupRoundFlow.ts` 以已提交的请求 ID 订阅只读 GET 事件流。H5 与小程序经 `api/groupSessions.ts` 调用 `receiveGroupStream`，App 通过 `ChatStreamBridge.vue` 发起 GET。三端共用 `chatStreamProtocol.ts` 解析事件。实时正文和思考分块由 `chatStreamBuffer.ts` 缓冲，按轮次、候选及发言顺序区分。收到保存事件后切换到完整发言，中止时丢弃未保存片段。流不可用时改查原请求回执，终态再刷新历史。
 
-`pages/group/` 提供群聊列表、创建和详情页面；故事首页通过 `utils/homeStories.ts` 将单聊与群聊按最近活动混排展示，并通过右上角 `+` 菜单跳转到 `/pages/group/create` 发起群聊（`pages/group/index.vue` 保留独立列表视图）。`composables/useGroupSessions.ts` 管理分页、成员来源、提交与删除；页面只负责展示和导航，不进入单聊聊天 Store。类型与请求分别位于 `types/groupSessions.ts` 和 `api/groupSessions.ts`。
+`pages/group/` 提供群聊列表、创建和详情页面；故事首页通过 `utils/homeStories.ts` 将单聊与群聊按最近活动混排，取最新一条作为封面，其余按前三条和更早记录分组，并通过右上角 `+` 菜单跳转到 `/pages/group/create` 发起群聊（`pages/group/index.vue` 保留独立列表视图）。`composables/useGroupSessions.ts` 管理分页、成员来源、提交与删除；页面只负责展示和导航，不进入单聊聊天 Store。类型与请求分别位于 `types/groupSessions.ts` 和 `api/groupSessions.ts`。
 
 详情页的 GroupRound/GroupUtterance 类型保留作者 Persona ID 和轮内 sequence，界面通过成员位置区分同名角色。按整轮加载，保留失败前缀；刷新/翻页错误保留已有内容并重试原页。详情、历史读取各用请求版本，切故事、切服、离页或删除后失效，历史响应不能回填新目标。Mock 从独立的 `groupRounds` 集合读取虚构轮次，不模拟生成。
 
@@ -95,7 +95,9 @@ src/main.ts + App.vue + pages.json
 
 单聊记忆库由 `MemoryManagerModal.vue` 协调手记、图谱和整理视图。首次打开详情或图谱时挂载 `MemoryGraphPanel.vue`，同一故事内共享图谱数据并保留浏览状态。`MemoryGraphOverview.vue` 展示全景，布局与关系筛选在 `utils/memoryGraphView.ts`。`MemoryDetailPanel.vue` 按会话和卡片 ID 独立读取来源，成员记忆不走单聊详情接口。
 
-`useStoryKeepsakes.ts` 管理本机收藏快照与角色配色，`StoryKeepsakeSheet.vue` 展示回忆册。收藏键包含服务器与故事 ID，配色键包含服务器与角色 ID；换故事或服务器关闭面板并清理当前视图，不继承其他故事的收藏。写入失败保留旧值并反馈，不调用后端或进入记忆检索链路。
+`chatSettingsStore.ts` 维护本机季节与动效偏好，自动模式通过 `chatDisplay.ts` 按设备月份选择季节。`SeasonScene.vue` 在公共背景和非立绘聊天页展示四季装饰，并响应系统减少动态效果设置。
+
+`useStoryKeepsakes.ts` 管理本机收藏快照与角色配色，首页和画册读取角色配色。`StoryKeepsakeSheet.vue` 通过 `useKeepsakeReader` 在当前故事的搜索结果中翻页与随机选取。阅读文本与首页摘录共用 `storyReadingText`，原始快照保持不变。收藏键包含服务器与故事 ID，配色键包含服务器与角色 ID；换故事或服务器关闭面板并清理当前视图，不继承其他故事的收藏。写入失败保留旧值并反馈，不调用后端或进入记忆检索链路。
 
 服务器地址、`X-API-Key` 与通用请求由 `api/config.ts` 管理。接口变更要同时核对领域 API、`types/`、调用方及对应 Mock；有些功能在 Mock 下明确不支持，不能用离线行为推断后端完整规则。
 
