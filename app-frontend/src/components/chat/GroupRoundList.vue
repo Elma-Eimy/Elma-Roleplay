@@ -46,9 +46,9 @@
       <AppStatusState v-if="loadingRounds && !chronologicalRounds.length" kind="loading" title="正在读取发言" />
       <view v-for="round in chronologicalRounds" :id="`group-round-${round.round_id}`" :key="round.round_id" class="saved-round">
         <view v-if="isObserve(round)" class="observe-round-divider" aria-label="旁观继续聊">
-          <view class="observe-divider-line" />
+          <view class="observe-divider-line is-left" />
           <text class="observe-divider-label">你在一旁静静听着</text>
-          <view class="observe-divider-line" />
+          <view class="observe-divider-line is-right" />
         </view>
         <ChatBubble
           v-else
@@ -91,6 +91,7 @@
           :members="waitingMembers"
           :title="waitingTitle(round)"
           :subtitle="waitingSubtitle(round)"
+          :speaker-accent="activeSpeakerAccent"
           :immersive="immersive"
         />
         <GroupRoundWaiting
@@ -98,19 +99,20 @@
           mode="continuation"
           :members="waitingMembers"
           :copy="continuationCopy(round)"
+          :speaker-accent="activeSpeakerAccent"
           :immersive="immersive"
         />
         <text v-if="!isGenerating(round) && activeTab(round) === 'pending' && !displayed(round).length" class="group-copy round-notice">此新候选尚未生成任何角色发言。</text>
         <text v-if="!isGenerating(round) && activeTab(round) === 'adopted' && groupRoundNotice(round)" :class="round.status === 'failed' && round.error_code !== 'resource_paused' ? 'group-error round-notice' : 'group-copy round-notice'">{{ groupRoundNotice(round) }}</text>
-        <view v-if="actionItems(round).length" class="round-actions">
-          <ChatActionBar :items="actionItems(round)" @select="emit('round-action', $event, round)" />
+        <view v-if="actionItems(round).length" class="round-actions" :class="{ 'is-historical': !isLatestRound(round) }">
+          <ChatActionBar :items="actionItems(round)" :subtle="!isLatestRound(round)" @select="emit('round-action', $event, round)" />
         </view>
       </view>
       <view v-if="optimisticUserContent || optimisticObserve" id="group-round-optimistic" class="saved-round is-optimistic-round">
         <view v-if="optimisticObserve" class="observe-round-divider" aria-label="旁观继续聊">
-          <view class="observe-divider-line" />
+          <view class="observe-divider-line is-left" />
           <text class="observe-divider-label">你在一旁静静听着</text>
-          <view class="observe-divider-line" />
+          <view class="observe-divider-line is-right" />
         </view>
         <ChatBubble
           v-else
@@ -132,6 +134,7 @@
           :members="waitingMembers"
           :title="waitingTitle()"
           :subtitle="waitingSubtitle()"
+          :speaker-accent="activeSpeakerAccent"
           :immersive="immersive"
         />
         <GroupRoundWaiting
@@ -139,6 +142,7 @@
           mode="continuation"
           :members="waitingMembers"
           :copy="optimisticContinuationCopy"
+          :speaker-accent="activeSpeakerAccent"
           :immersive="immersive"
         />
       </view>
@@ -164,6 +168,7 @@ import {
   buildGroupWaitingTitle,
   hasPausedOrFailedPending,
   isGroupRoundGenerating,
+  isLatestGroupRound,
   isObserveGroupRound,
   mergeGroupRoundUtterances,
   resolveActiveRoundTab,
@@ -240,6 +245,17 @@ const measureViewport = () => scrollShellRef.value?.measureViewport();
 defineExpose({ measureViewport });
 
 const isGenerating = (round: GroupRound) => isGroupRoundGenerating(round, props.viewContext);
+const isLatestRound = (round: GroupRound) =>
+  isLatestGroupRound(round, props.viewContext.current, props.chronologicalRounds);
+const activeSpeakerId = computed(() =>
+  props.liveUtterance?.speaker_persona_id
+  ?? props.viewContext.current?.active_operation?.speaking_persona_id
+  ?? null
+);
+const activeSpeakerAccent = computed(() => {
+  if (!activeSpeakerId.value || !props.group?.members?.length) return null;
+  return resolveGroupSpeakerAccent(activeSpeakerId.value, props.group.members);
+});
 const isObserve = (round: GroupRound) => isObserveGroupRound(round);
 const hasPausedOrFailed = (round: GroupRound) => hasPausedOrFailedPending(round, props.viewContext);
 const activeTab = (round: GroupRound) => resolveActiveRoundTab(round, props.pendingRoundTab, props.viewContext);
@@ -317,27 +333,38 @@ button.group-action[disabled] { opacity: .45; }
 .is-immersive .history-pill { background-color: rgba(19, 31, 27, 0.72); border-color: rgba(255, 255, 255, 0.16); }
 .is-immersive .history-pill-text { color: #d9e4df; }
 .round-actions { justify-content: flex-start; padding: 0 32rpx 16rpx 116rpx; }
+.round-actions.is-historical { padding-bottom: 10rpx; }
 .round-notice { display: block; margin: 12rpx 28rpx; padding: 18rpx 24rpx; border-radius: 18rpx; background: var(--app-color-surface); font-size: 24rpx; line-height: 1.6; }
 .observe-round-divider {
-  display: flex; align-items: center; gap: 16rpx;
-  margin: 14rpx 36rpx 10rpx;
+  display: flex; align-items: center; justify-content: center; gap: 18rpx;
+  margin: 22rpx 48rpx 14rpx;
 }
 .observe-divider-line {
-  flex: 1; height: 1px;
-  background-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
+  flex: 1; max-width: 140rpx; height: 1px;
+  background-color: transparent;
+}
+.observe-divider-line.is-left {
+  background: linear-gradient(90deg, transparent, var(--app-color-border-strong, rgba(38, 51, 46, 0.16)));
+}
+.observe-divider-line.is-right {
+  background: linear-gradient(270deg, transparent, var(--app-color-border-strong, rgba(38, 51, 46, 0.16)));
 }
 .observe-divider-label {
-  flex-shrink: 0; padding: 6rpx 20rpx; border-radius: 999rpx;
-  font-size: 22rpx; font-weight: 550; letter-spacing: 0.02em;
+  flex-shrink: 0;
+  font-family: var(--app-font-narration, var(--app-font-serif));
+  font-size: 22rpx; font-weight: 500; letter-spacing: 0.08em;
   color: var(--app-color-text-muted, #7c8983);
-  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.72));
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  opacity: 0.88;
 }
-.is-immersive .observe-divider-line { background-color: rgba(255, 255, 255, 0.2); }
+.is-immersive .observe-divider-line.is-left {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28));
+}
+.is-immersive .observe-divider-line.is-right {
+  background: linear-gradient(270deg, transparent, rgba(255, 255, 255, 0.28));
+}
 .is-immersive .observe-divider-label {
-  color: #d9e4df;
-  background-color: rgba(19, 31, 27, 0.72);
-  border-color: rgba(255, 255, 255, 0.18);
+  color: rgba(235, 243, 239, 0.86);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
 }
 .round-candidate-switcher {
   display: flex; flex-direction: column; gap: 14rpx;

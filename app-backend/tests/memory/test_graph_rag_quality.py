@@ -4,17 +4,35 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest.mock import patch
 
 
 from core.config import settings
 from core.models import GraphEntity
-from services.memory.graph_service import normalize_entity_name, retrieve_graph_context, sanitize_entity_aliases
+from services.memory.graph_service import (
+    normalize_entity_name, retrieve_graph_context, retrieve_graph_recall, sanitize_entity_aliases,
+)
 
 
 from tests.support.memory.graph_rag import GraphRagFixture
 
 
 class GraphRagQualityTests(GraphRagFixture, unittest.TestCase):
+    def test_miss_skips_evidence_but_semantic_seed_still_expands(self):
+        card = self._upsert(self.parent_persona, [], [{
+            "source": "林墨", "relation_type": "visited", "target": "旧城", "importance": .9,
+        }])
+        pid = self.parent_persona.id
+        with patch("services.memory.graph_evidence._supporting_memories") as support:
+            self.assertEqual("", retrieve_graph_context(pid, "后来呢", self.db))
+            support.assert_not_called()
+
+        recall = retrieve_graph_recall(pid, "后来呢", self.db, seed_memory_ids=(card.id,), include_context=False)
+        self.assertEqual((card.id,), recall.memory_ids)
+        self.assertEqual(1, recall.relation_count)
+        self.assertEqual("", recall.context)
+        self.assertIn("旧城", retrieve_graph_context(pid, "林墨", self.db))
+
     def test_aliases_match_and_generic_pronouns_are_discarded(self):
         self._upsert(
             self.parent_persona,

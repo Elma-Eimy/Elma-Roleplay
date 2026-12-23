@@ -65,6 +65,26 @@ class ContextualRetrievalQueryTests(unittest.TestCase):
         self.db.refresh(message)
         return message
 
+    def test_private_spans_are_removed_before_query_clipping_and_history_selection(self):
+        self._append(MessageRole.user, "林夏来了。【仅作者可见】她偷了钥匙。")
+        self._append(MessageRole.assistant, "你好。【秘密旁白】银印在北塔。")
+        current = self._append(MessageRole.user, "【角色不知情】暗号" + "密" * 3000 + "【公开】她呢？")
+        query = build_contextual_retrieval_query(self.session_id, current, self.db)
+        self.assertIn("林夏来了", query)
+        self.assertIn("她呢", query)
+        for secret in ("钥匙", "北塔", "暗号", "密"):
+            self.assertNotIn(secret, query)
+        hidden = self._append(MessageRole.user, "【角色不可见】她去了旧港。")
+        self.assertEqual("", build_contextual_retrieval_query(self.session_id, hidden, self.db))
+
+    def test_new_topic_uses_question_only_but_pronoun_keeps_context(self):
+        self._append(MessageRole.user, "阿宁交还了钥匙。")
+        current = self._append(MessageRole.user, "明天午饭吃什么？")
+        query = build_contextual_retrieval_query(self.session_id, current, self.db)
+        self.assertEqual("当前问题：明天午饭吃什么？", query)
+        follow = self._append(MessageRole.user, "你为什么还会信任她呢？")
+        self.assertIn("阿宁交还了钥匙", build_contextual_retrieval_query(self.session_id, follow, self.db))
+
     def test_current_question_is_enriched_with_three_recent_turns(self):
         old_user = self._append(MessageRole.user, "old topic that should expire")
         self._append(MessageRole.assistant, "old answer that should expire")

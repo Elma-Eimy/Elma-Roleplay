@@ -57,11 +57,17 @@ CONFIG_SCHEMA = {
         "repetition_penalty": {"type": float, "default": 1.0, "dynamic": True, "attr": "LLM_REPETITION_PENALTY"},
         # 推理思考强度参数（如 OpenAI o3-mini 的 reasoning_effort，可设为 low, medium, high）
         "reasoning_effort": {"type": str, "default": None, "dynamic": True, "attr": "LLM_REASONING_EFFORT", "allow_none": True},
+        # 使用 Claude 模型时自动注入显式 cache_control 缓存断点，不支持的中转自动回退
+        "claude_prompt_cache": {"type": bool, "default": True, "dynamic": True, "attr": "LLM_CLAUDE_PROMPT_CACHE"},
     },
     "app": {
         "group_turn_planning": {"type": bool, "default": True, "dynamic": False, "attr": "APP_GROUP_TURN_PLANNING"},
         # 直接注入提示词上下文的最近对话消息数量限制（单边计数，如10表示最近5轮交互共10条）
         "context_history_limit": {"type": int, "default": 10, "dynamic": True, "attr": "APP_CONTEXT_HISTORY_LIMIT"},
+        # 触发滚动上下文压缩所需的最小已过期消息条数（批量压缩以减少前缀变化）
+        "compression_min_batch_messages": {"type": int, "default": 12, "dynamic": True, "attr": "APP_COMPRESSION_MIN_BATCH_MESSAGES"},
+        # 世界书缓存友好布局：仅常驻条目保留在静态前缀，关键词临时触发条目下沉至动态背景
+        "lorebook_cache_friendly": {"type": bool, "default": True, "dynamic": True, "attr": "APP_LOREBOOK_CACHE_FRIENDLY"},
         # 从向量记忆库中检索注入上下文的相关记忆条目数 (Top-K)
         "retrieval_top_k": {"type": int, "default": 3, "dynamic": True, "attr": "APP_RETRIEVAL_TOP_K"},
         # 用于在检索查询中解析指代的最近用户轮数。

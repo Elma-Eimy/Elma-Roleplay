@@ -26,11 +26,16 @@ def _summary_response(content="众人约定明早一起前往边境酒馆。", f
 
 
 class GroupContextCompressionTests(unittest.TestCase):
-    setUp = fixtures.GroupBackgroundFixture.setUp
     group = fixtures.GroupBackgroundFixture.group
     observed = fixtures.GroupBackgroundFixture.observed
     drain = fixtures.GroupBackgroundFixture.drain
     candidate = fixtures.GroupBackgroundFixture.candidate
+
+    def setUp(self):
+        fixtures.GroupBackgroundFixture.setUp(self)
+        patcher = patch.object(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 4)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _run_rounds(self, sid, ids, total_rounds):
         async def model(stage, parameters):
@@ -214,3 +219,27 @@ class GroupContextCompressionTests(unittest.TestCase):
             tight_ctx = director.build_director_context(sid, self.db, max_chars=tight_budget, reply_target=True)
             tight_payload = json.loads(tight_ctx.payload_json)
             self.assertNotIn("earlier_summary", tight_payload)
+
+    def test_configurable_batch_threshold_waits_for_twelve_expired_messages(self):
+        sid, ids = self.group()
+        with patch.object(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12):
+            receipt = self._run_rounds(sid, ids, 5)
+            latest_round = self.db.get(GroupRound, self.candidate(receipt).round_id)
+            provider = SimpleNamespace(generate_async=AsyncMock(return_value=_summary_response("批量压缩后的摘要")))
+            # 5 轮共 10 条记录，keep_count=3 -> expired=7 < 12，不触发压缩
+            skipped = asyncio.run(compression.maybe_compress_group_context(
+                sid, latest_round.round_index, self.db, history_limit=4, llm_provider=provider,
+            ))
+            self.assertIsNone(skipped)
+            provider.generate_async.assert_not_called()
+
+            # 再推进 4 轮到第 9 轮，round_index < 9 共 16 条已确认记录，expired=13 >= 12，触发单次批量压缩
+            receipt = self._run_rounds(sid, ids, 4)
+            latest_round = self.db.get(GroupRound, self.candidate(receipt).round_id)
+            saved = asyncio.run(compression.maybe_compress_group_context(
+                sid, latest_round.round_index, self.db, history_limit=4, llm_provider=provider,
+            ))
+            self.assertEqual("批量压缩后的摘要", saved)
+            provider.generate_async.assert_awaited_once()
+            checkpoint = self.db.query(ContextCheckpoint).filter_by(session_id=sid).one()
+            self.assertEqual(13, checkpoint.source_count)

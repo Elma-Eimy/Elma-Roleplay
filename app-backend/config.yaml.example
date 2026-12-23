@@ -53,6 +53,8 @@ llm:
   memory_temperature: 0.3
   max_tokens: 4096
   timeout: 60.0
+  # 使用 Claude 模型时自动注入显式 cache_control 断点，不支持的中转自动回退
+  claude_prompt_cache: true
 
 app:
   # 相对路径均基于 app-backend 目录，不是执行命令时的工作目录。
@@ -62,11 +64,15 @@ app:
   cors_origins: ["*"]
 
   context_history_limit: 10
+  # 触发滚动压缩的最小过期消息批大小（适当调大以减少前缀变动）
+  compression_min_batch_messages: 12
   retrieval_top_k: 3
   memory_extract_history_limit: 20
   memory_handoff_margin: 2
   lorebook_scan_depth: 5
   lorebook_token_budget: 3000
+  # 将角色定义前后的动态知识移至本轮背景，保留常驻设定和对话示例的位置
+  lorebook_cache_friendly: true
   max_card_size_mb: 10
   max_charx_size_mb: 20
 

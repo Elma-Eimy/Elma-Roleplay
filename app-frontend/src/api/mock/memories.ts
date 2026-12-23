@@ -9,6 +9,8 @@ import type {
   MemoryCreateResponse,
   MemoryUpdateResponse,
   MemoryDeleteResponse,
+  SessionKnowledgeGraphResponse,
+  MemoryDetail,
 } from "../../types/memories";
 import { getMockDB, setMockDB } from "../config";
 import { getSessions } from "./sessions";
@@ -51,16 +53,23 @@ export async function getSessionMemories(
     (db.sessions || []).map((session) => [session.id, session])
   );
   const lineageSessionIds: number[] = [];
+  const boundaries = new Map<number, number | null>();
   const visited = new Set<number>();
   let currentSessionId: number | null = sessionId;
   while (currentSessionId !== null && !visited.has(currentSessionId)) {
     visited.add(currentSessionId);
     lineageSessionIds.push(currentSessionId);
-    currentSessionId = sessionById.get(currentSessionId)?.parent_session_id ?? null;
+    const session = sessionById.get(currentSessionId);
+    currentSessionId = session?.parent_session_id ?? null;
+    if (currentSessionId !== null) boundaries.set(currentSessionId, session?.fork_message_id ?? null);
   }
 
   let list: MemoryChunk[] = lineageSessionIds.flatMap((visibleSessionId) =>
-    (memoriesBySession[visibleSessionId] || []).map((memory: MemoryChunk) => ({
+    (memoriesBySession[visibleSessionId] || []).filter(memory => {
+      const boundary = boundaries.get(visibleSessionId);
+      return visibleSessionId === sessionId || memory.source_message_id == null ||
+        (boundary != null && memory.source_message_id <= boundary);
+    }).map((memory: MemoryChunk) => ({
       ...memory,
       is_local: visibleSessionId === sessionId,
     }))
@@ -225,5 +234,211 @@ export async function deleteSessionMemory(
   return {
     message: "Memory deleted successfully (Mock)",
     memory_id: memoryId,
+  };
+}
+
+export async function getSessionKnowledgeGraph(
+  sessionId: number
+): Promise<SessionKnowledgeGraphResponse> {
+  const page = await getSessionMemories(sessionId, {
+    scope: "all",
+    status: "active",
+    limit: 6,
+    offset: 0,
+  });
+  if (!page.items.length) {
+    return {
+      session_id: sessionId,
+      default_focus_key: null,
+      stats: {
+        entity_count: 0,
+        relation_count: 0,
+        local_entity_count: 0,
+        inherited_entity_count: 0,
+      },
+      entities: [],
+      relations: [],
+      evidence_memories: [],
+    };
+  }
+
+  const evidenceMemories = page.items.map((item) => ({
+    id: item.id,
+    content: item.content,
+    memory_type: item.memory_type,
+    importance_score: item.importance_score,
+    is_local: item.is_local,
+    created_at: item.created_at,
+  }));
+  const firstId = evidenceMemories[0].id;
+  const secondId = evidenceMemories[1]?.id ?? firstId;
+  const thirdId = evidenceMemories[2]?.id ?? firstId;
+  const db = getMockDB();
+  const session = (db.sessions || []).find((item) => item.id === sessionId);
+  const character = session
+    ? (db.characters || []).find((item) => item.id === session.character_id)
+    : undefined;
+  const leadName = character?.name || "角色";
+  const leadKey = leadName.trim().toLowerCase();
+
+  const entities = [
+    {
+      key: leadKey,
+      id: 1,
+      name: leadName,
+      aliases: ["搭档"],
+      entity_type: "person",
+      description: "当前故事线的主角（离线示例图谱）",
+      is_local: true,
+      degree: 4,
+      memory_ids: [firstId, secondId],
+    },
+    {
+      key: "用户",
+      id: 2,
+      name: "用户",
+      aliases: ["旅人"],
+      entity_type: "user",
+      description: "与角色同行并共同推进故事的你",
+      is_local: true,
+      degree: 2,
+      memory_ids: [firstId],
+    },
+    {
+      key: "旧城书店",
+      id: 3,
+      name: "旧城书店",
+      aliases: ["街角书肆"],
+      entity_type: "location",
+      description: "雨天常去避雨与翻书的安静角落",
+      is_local: true,
+      degree: 2,
+      memory_ids: [secondId],
+    },
+    {
+      key: "樱花书签",
+      id: 4,
+      name: "樱花书签",
+      aliases: ["压花签"],
+      entity_type: "object",
+      description: "夹在旧诗集里的信物",
+      is_local: false,
+      degree: 1,
+      memory_ids: [thirdId],
+    },
+    {
+      key: "雨夜长谈",
+      id: 5,
+      name: "雨夜长谈",
+      aliases: [],
+      entity_type: "event",
+      description: "彼此坦露心事的一次晚间对话",
+      is_local: true,
+      degree: 1,
+      memory_ids: [firstId, thirdId],
+    },
+  ];
+  const relations = [
+    {
+      id: 1,
+      source_key: leadKey,
+      source_name: leadName,
+      target_key: "用户",
+      target_name: "用户",
+      relation_type: "trusts",
+      relation_label: "信任",
+      description: `${leadName}愿意把重要想法分享给你。`,
+      importance: 0.9,
+      temporal_status: "current",
+      temporal_note: null,
+      is_local: true,
+      memory_ids: [firstId],
+    },
+    {
+      id: 2,
+      source_key: leadKey,
+      source_name: leadName,
+      target_key: "旧城书店",
+      target_name: "旧城书店",
+      relation_type: "frequents",
+      relation_label: "常去",
+      description: `${leadName}习惯在午后或雨天去旧城书店坐一会儿。`,
+      importance: 0.78,
+      temporal_status: "current",
+      temporal_note: null,
+      is_local: true,
+      memory_ids: [secondId],
+    },
+    {
+      id: 3,
+      source_key: leadKey,
+      source_name: leadName,
+      target_key: "樱花书签",
+      target_name: "樱花书签",
+      relation_type: "cherishes",
+      relation_label: "珍藏",
+      description: "一直妥善收在随身带的小册子里。",
+      importance: 0.82,
+      temporal_status: "historical",
+      temporal_note: "早期相遇",
+      is_local: false,
+      memory_ids: [thirdId],
+    },
+    {
+      id: 4,
+      source_key: leadKey,
+      source_name: leadName,
+      target_key: "雨夜长谈",
+      target_name: "雨夜长谈",
+      relation_type: "experienced",
+      relation_label: "经历",
+      description: "在那次长谈后拉近了距离。",
+      importance: 0.74,
+      temporal_status: "unknown",
+      temporal_note: null,
+      is_local: true,
+      memory_ids: [firstId, thirdId],
+    },
+    {
+      id: 5,
+      source_key: "用户",
+      source_name: "用户",
+      target_key: "旧城书店",
+      target_name: "旧城书店",
+      relation_type: "promised_revisit",
+      relation_label: "约定重访",
+      description: "约定下次晴天一起再去旧城书店。",
+      importance: 0.68,
+      temporal_status: "planned",
+      temporal_note: "下次见面",
+      is_local: true,
+      memory_ids: [secondId],
+    },
+  ];
+  const localEntityCount = entities.filter((item) => item.is_local).length;
+  return {
+    session_id: sessionId,
+    default_focus_key: leadKey,
+    stats: {
+      entity_count: entities.length,
+      relation_count: relations.length,
+      local_entity_count: localEntityCount,
+      inherited_entity_count: entities.length - localEntityCount,
+    },
+    entities: entities.map(entity => ({ ...entity, entity_id: entity.id, merged_entity_ids: [] })),
+    relations,
+    evidence_memories: evidenceMemories,
+  };
+}
+
+
+export async function getMemoryDetail(sessionId: number, memoryId: number): Promise<MemoryDetail> {
+  const { items } = await getSessionMemories(sessionId, { status: "all", limit: Number.MAX_SAFE_INTEGER });
+  const memory = items.find(item => item.id === memoryId);
+  if (!memory) throw new Error("记忆不存在");
+  // Mock 没有消息指纹，不用连续区间猜测来源。
+  return {
+    session_id: sessionId, memory, source_status: "unavailable", messages: [],
+    origins: items.filter(item => item.id === memory.supersedes_id),
   };
 }

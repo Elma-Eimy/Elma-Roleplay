@@ -43,6 +43,7 @@
 | **GET** | `/assets/avatar-thumbs/{preset}/{filename}` | Generate and serve cached WebP avatar thumbnail (`sm` / `card`) |
 | **GET** | `/utils/settings` | Retrieve active customizable dialogue and retrieval settings |
 | **PUT** | `/utils/settings` | Update customizable dialogue and retrieval settings (instant & persistent) |
+| **GET** | `/utils/dashboard/token-usage` | Retrieve Token & Prompt Caching ledger aggregates and recent calls |
 | **POST** | `/utils/tts` | Synthesize speech from text (returns audio URL) |
 | **GET** | `/audio/{filename}` | Download/play synthesized audio file; missing files may require a new TTS request |
 
@@ -85,7 +86,7 @@
 | **GET** | `/group-sessions/{session_id}` | 读取成员状态与导入信息 |
 | **GET** | `/group-sessions/{session_id}/portraits` | 读取当前采用候选的成员立绘与选择权限 |
 | **PUT** | `/group-sessions/{session_id}/members/{persona_id}/portrait` | 按所见群与候选版本修改单个成员立绘 |
-| **PUT** | `/group-sessions/{session_id}/members/{persona_id}/role-state` | [按所见群与候选版本手动修正成员角色状态](docs/api/GROUP_SESSIONS.md) |
+| **PUT** | `/group-sessions/{session_id}/members/{persona_id}/role-state` | [按群与候选版本校正成员状态及情感关系](docs/api/GROUP_SESSIONS.md) |
 | **GET** | `/group-sessions/{session_id}/rounds` | 按整轮分页读取所选候选正文、版本与终止状态 |
 | **POST** | `/group-sessions/{session_id}/rounds` | 原子接受用户消息与确认上一成功轮次，返回后台回执 |
 | **POST** | `/group-sessions/{session_id}/rounds/{round_id}/regenerate` | 保留旧选择并生成新的整轮候选 |
@@ -115,7 +116,7 @@
 | **GET** | `/sessions/recent` | Get paginated recent sessions with character and last-message summaries |
 | **GET** | `/sessions` | List a character's sessions with last-message previews and pagination |
 | **GET** | `/sessions/{session_id}` | Retrieve details of a session and its persona |
-| **GET** | `/sessions/{session_id}/role-state` | Read branch-local current scene and per-character state |
+| **GET** | `/sessions/{session_id}/role-state` | Read branch-local scene, actor state, immediate intentions and future plans |
 | **GET / PUT** | `/sessions/{session_id}/portrait` | Read / manually select a portrait at the current story node |
 | **PUT** | `/sessions/{session_id}/role-state` | Apply a manual state correction with optimistic revision checking |
 | **GET** | `/sessions/{session_id}/history` | Get inheritance-aware chronological chat history (cursor pagination) |
@@ -128,7 +129,9 @@
 | **PUT** | `/sessions/messages/{message_id}` | Edit content of a single message |
 | **DELETE** | `/sessions/messages/{message_id}` | Delete a message (undo/rollback dialog state) |
 | **POST** | `/sessions/messages/{message_id}/delete` | Alternative POST method for message deletion |
+| **GET** | `/sessions/{session_id}/knowledge-graph` | Read branch-aware knowledge graph entities, labeled relations, and supporting memory evidence |
 | **GET** | `/sessions/{session_id}/memories` | Filter and page visible memories with branch-aware category statistics |
+| **GET** | `/sessions/{session_id}/memories/{memory_id}` | Read one visible memory, its prior cards and verified source messages |
 | **POST** | `/sessions/{session_id}/memories` | Manually add a custom vector memory to this session |
 | **PUT** | `/sessions/{session_id}/memories/{memory_id}` | Edit a local vector memory (inherited memories are read-only) |
 | **DELETE** | `/sessions/{session_id}/memories/{memory_id}` | Delete a local vector memory (inherited memories are read-only) |

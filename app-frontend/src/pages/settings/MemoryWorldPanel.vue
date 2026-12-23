@@ -305,6 +305,126 @@
         </view>
       </view>
     </view>
+
+    <!-- 4. 提示词缓存优化分组 -->
+    <view class="section-group">
+      <view class="section-header">
+        <view class="section-title-wrap">
+          <text class="section-title">提示词缓存优化</text>
+          <view v-if="hasCacheDirty" class="dirty-dot"></view>
+        </view>
+      </view>
+
+      <view class="panel-card">
+        <view class="param-list">
+          <!-- 滚动压缩批量阈值 -->
+          <view class="param-row">
+            <view class="param-header">
+              <view class="param-copy">
+                <view class="param-title-line">
+                  <text class="param-name">滚动压缩批量阈值</text>
+                  <view v-if="dirtyKeys.has('compression_min_batch_messages')" class="dirty-dot"></view>
+                </view>
+                <text class="param-desc">累计达到该过期消息条数才触发摘要，降低前缀变动频率</text>
+              </view>
+              <view class="stepper">
+                <view
+                  class="step-btn"
+                  role="button"
+                  aria-label="减少滚动压缩批量阈值"
+                  tabindex="0"
+                  @tap="stepInt('compression_min_batch_messages', -2, 4, 30)"
+                  @keydown.enter.prevent="stepInt('compression_min_batch_messages', -2, 4, 30)"
+                  @keydown.space.prevent="stepInt('compression_min_batch_messages', -2, 4, 30)"
+                >
+                  −
+                </view>
+                <text class="step-value atelier-mono">{{ settings.compression_min_batch_messages }}</text>
+                <view
+                  class="step-btn"
+                  role="button"
+                  aria-label="增加滚动压缩批量阈值"
+                  tabindex="0"
+                  @tap="stepInt('compression_min_batch_messages', 2, 4, 30)"
+                  @keydown.enter.prevent="stepInt('compression_min_batch_messages', 2, 4, 30)"
+                  @keydown.space.prevent="stepInt('compression_min_batch_messages', 2, 4, 30)"
+                >
+                  +
+                </view>
+              </view>
+            </view>
+            <view class="quick-pills">
+              <view
+                v-for="preset in [4, 8, 12, 16]"
+                :key="preset"
+                class="quick-pill"
+                :class="{ 'is-active': settings.compression_min_batch_messages === preset }"
+                role="button"
+                :aria-pressed="settings.compression_min_batch_messages === preset"
+                tabindex="0"
+                @tap="setInt('compression_min_batch_messages', preset, 4, 30)"
+                @keydown.enter.prevent="setInt('compression_min_batch_messages', preset, 4, 30)"
+                @keydown.space.prevent="setInt('compression_min_batch_messages', preset, 4, 30)"
+              >
+                {{ preset }} 条
+              </view>
+            </view>
+          </view>
+
+          <!-- 世界书缓存友好布局 -->
+          <view class="param-row">
+            <view class="param-header">
+              <view class="param-copy">
+                <view class="param-title-line">
+                  <text class="param-name">世界书缓存友好布局</text>
+                  <view v-if="dirtyKeys.has('lorebook_cache_friendly')" class="dirty-dot"></view>
+                </view>
+                <text class="param-desc">将角色定义前后的动态知识移至本轮背景，保留常驻设定和对话示例的位置</text>
+              </view>
+              <view
+                class="atelier-switch"
+                :class="{ 'is-on': settings.lorebook_cache_friendly }"
+                role="switch"
+                aria-label="切换世界书缓存友好布局"
+                :aria-checked="settings.lorebook_cache_friendly"
+                tabindex="0"
+                @tap="toggleBool('lorebook_cache_friendly')"
+                @keydown.enter.prevent="toggleBool('lorebook_cache_friendly')"
+                @keydown.space.prevent="toggleBool('lorebook_cache_friendly')"
+              >
+                <view class="atelier-switch-thumb"></view>
+              </view>
+            </view>
+          </view>
+
+          <!-- Claude 显式缓存断点 -->
+          <view class="param-row">
+            <view class="param-header">
+              <view class="param-copy">
+                <view class="param-title-line">
+                  <text class="param-name">Claude 显式缓存断点</text>
+                  <view v-if="dirtyKeys.has('claude_prompt_cache')" class="dirty-dot"></view>
+                </view>
+                <text class="param-desc">仅对 Claude 模型生效，不支持的中转将自动回退</text>
+              </view>
+              <view
+                class="atelier-switch"
+                :class="{ 'is-on': settings.claude_prompt_cache }"
+                role="switch"
+                aria-label="切换 Claude 显式缓存断点"
+                :aria-checked="settings.claude_prompt_cache"
+                tabindex="0"
+                @tap="toggleBool('claude_prompt_cache')"
+                @keydown.enter.prevent="toggleBool('claude_prompt_cache')"
+                @keydown.space.prevent="toggleBool('claude_prompt_cache')"
+              >
+                <view class="atelier-switch-thumb"></view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -331,7 +451,10 @@ type MemoryIntKey =
   | "cognition_max_words"
   | "lorebook_scan_depth"
   | "lorebook_token_budget"
-  | "lorebook_max_recursive_passes";
+  | "lorebook_max_recursive_passes"
+  | "compression_min_batch_messages";
+
+type MemoryBoolKey = "lorebook_cache_friendly" | "claude_prompt_cache";
 
 const hasMemoryDirty = computed(() =>
   [
@@ -349,6 +472,14 @@ const hasLorebookDirty = computed(() =>
     "lorebook_scan_depth",
     "lorebook_token_budget",
     "lorebook_max_recursive_passes",
+  ].some((key) => props.dirtyKeys.has(key)),
+);
+
+const hasCacheDirty = computed(() =>
+  [
+    "compression_min_batch_messages",
+    "lorebook_cache_friendly",
+    "claude_prompt_cache",
   ].some((key) => props.dirtyKeys.has(key)),
 );
 
@@ -460,6 +591,10 @@ function stepInt(key: MemoryIntKey, delta: number, min: number, max: number) {
     emit("change", { [key]: next } as Partial<AppSettings>);
   }
 }
+
+function toggleBool(key: MemoryBoolKey) {
+  emit("change", { [key]: !props.settings[key] } as Partial<AppSettings>);
+}
 </script>
 
 <style scoped>
@@ -545,5 +680,54 @@ function stepInt(key: MemoryIntKey, delta: number, min: number, max: number) {
   justify-content: center;
   background-color: var(--app-color-surface-muted, #eff3f0);
   flex-shrink: 0;
+}
+
+/* ===== 跨端开关控件 ===== */
+.atelier-switch {
+  width: 84rpx;
+  height: 46rpx;
+  padding: 4rpx;
+  box-sizing: border-box;
+  border-radius: 999rpx;
+  border: 2rpx solid var(--app-color-border, rgba(38, 51, 46, 0.14));
+  background-color: var(--app-color-surface-muted, #e6ece8);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--app-motion-fast, 160ms) ease,
+    border-color var(--app-motion-fast, 160ms) ease;
+}
+
+.atelier-switch.is-on {
+  background-color: var(--app-color-primary, #70ae9b);
+  border-color: var(--app-color-primary-strong, #427a6a);
+}
+
+.atelier-switch:focus-visible {
+  outline: 4rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.28));
+  outline-offset: 2rpx;
+}
+
+.atelier-switch-thumb {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  background-color: #ffffff;
+  box-shadow: 0 2rpx 6rpx rgba(22, 34, 29, 0.2);
+  transition: transform var(--app-motion-fast, 160ms) ease;
+}
+
+.atelier-switch.is-on .atelier-switch-thumb {
+  transform: translateX(36rpx);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exlibris-card,
+  .atelier-switch,
+  .atelier-switch-thumb {
+    transition: none;
+  }
 }
 </style>

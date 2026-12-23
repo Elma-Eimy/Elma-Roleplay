@@ -27,6 +27,8 @@ def _merge_manual_tombstones(existing: dict, patch: dict) -> dict:
     manual = dict(existing) if isinstance(existing, dict) else {}
     if "scene" in patch:
         manual["scene"] = patch["scene"]
+    if "time" in patch:
+        manual["time"] = patch["time"]
     actors = dict(manual.get("characters") or {})
     for name, fields in patch.get("characters", {}).items():
         actor = dict(actors.get(name) or {})

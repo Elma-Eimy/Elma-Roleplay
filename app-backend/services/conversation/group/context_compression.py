@@ -24,6 +24,7 @@ from core.models import (
 from services.conversation.session_access import group_session_operation
 from services.infrastructure.llm_provider import get_llm_provider
 from services.infrastructure.model_capabilities import auxiliary_controls
+from services.infrastructure.token_usage import usage_context
 from . import guards
 
 logger = logging.getLogger(__name__)
@@ -217,11 +218,19 @@ def read_group_context_summary(session_id: int, before_round_index: int, db, *,
     )[0]
 
 
+def _min_batch_messages() -> int:
+    try:
+        configured = int(getattr(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12))
+    except (TypeError, ValueError):
+        configured = 12
+    return max(MIN_BATCH_MESSAGES, min(MAX_BATCH_MESSAGES, configured))
+
+
 def _plan(snapshot: GroupContextSnapshot, keep_count: int) -> int | None:
     if not snapshot.eligible:
         return None
     expired = max(0, len(snapshot.records) - keep_count)
-    if expired - snapshot.covered < MIN_BATCH_MESSAGES:
+    if expired - snapshot.covered < _min_batch_messages():
         return None
     end = snapshot.covered
     chars = 0
@@ -375,10 +384,11 @@ async def maybe_compress_group_context(session_id: int, before_round_index: int,
     try:
         controls = auxiliary_controls("memory", settings.LLM_MEMORY_TEMPERATURE)
         provider = llm_provider or get_llm_provider()
-        response = await asyncio.wait_for(
-            provider.generate_async(model=plan["model"], messages=plan["messages"], max_tokens=4096, **controls),
-            timeout=call_timeout,
-        )
+        with usage_context("compression", session_id):
+            response = await asyncio.wait_for(
+                provider.generate_async(model=plan["model"], messages=plan["messages"], max_tokens=4096, **controls),
+                timeout=call_timeout,
+            )
         choice = response.choices[0]
         summary = choice.message.content
         if choice.finish_reason != "stop" or not isinstance(summary, str) or not summary.strip() or len(summary) > MAX_SUMMARY_CHARS:

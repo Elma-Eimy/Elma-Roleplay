@@ -392,6 +392,9 @@ class SettingsUpdate(BaseModel):
     temperature: Optional[float] = None
     reasoning_mode: Optional[bool] = None
     context_history_limit: Optional[int] = None
+    compression_min_batch_messages: Optional[int] = Field(None, ge=4, le=30)
+    lorebook_cache_friendly: Optional[bool] = None
+    claude_prompt_cache: Optional[bool] = None
     memory_handoff_margin: Optional[int] = None
     retrieval_top_k: Optional[int] = None
     retrieval_context_turns: Optional[int] = None

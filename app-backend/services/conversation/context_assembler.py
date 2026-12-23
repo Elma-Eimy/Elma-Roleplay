@@ -109,7 +109,7 @@ async def assemble_prompt_context(
         query=rag_query,
         db=db,
         before_message_id=user_msg.id,
-    )
+    ) if rag_query else []
 
     # 摘要覆盖之后的原文全部保留，包括压缩失败或未满一个批次的待处理消息。
     recent_history = context.remaining

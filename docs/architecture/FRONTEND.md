@@ -71,6 +71,8 @@ M4-D 的 `composables/useGroupRoundFlow.ts` 管理整轮读取、候选预览、
 
 群聊流程使用页内版本、活动状态和服务器地址校验回写，订阅 `connectionEvents`，在 onHide/onUnload 及作用域销毁时失效。列表、角色和来源读取各自管理请求版本；创建固定点击时的参数快照，结果不确定时转为先查列表。详情切服后清空目标，不自动读取新服务器的同号故事。删除确认和返回结果均校验原页面与对象版本。该隔离不取消已经发给后端的事务；轮次操作通过持久 UUID 回执恢复，创建与删除保留各自的结果不确定反馈。
 
+单聊记忆库由 `MemoryManagerModal.vue` 协调手记、图谱和整理视图。首次打开详情或图谱时挂载 `MemoryGraphPanel.vue`，同一故事内共享图谱数据并保留浏览状态。`MemoryGraphOverview.vue` 展示全景，布局与关系筛选在 `utils/memoryGraphView.ts`。`MemoryDetailPanel.vue` 按会话和卡片 ID 独立读取来源，成员记忆不走单聊详情接口。
+
 `useStoryKeepsakes.ts` 管理本机收藏快照与角色配色，`StoryKeepsakeSheet.vue` 展示回忆册。收藏键包含服务器与故事 ID，配色键包含服务器与角色 ID；换故事或服务器关闭面板并清理当前视图，不继承其他故事的收藏。写入失败保留旧值并反馈，不调用后端或进入记忆检索链路。
 
 服务器地址、`X-API-Key` 与通用请求由 `api/config.ts` 管理。接口变更要同时核对领域 API、`types/`、调用方及对应 Mock；有些功能在 Mock 下明确不支持，不能用离线行为推断后端完整规则。

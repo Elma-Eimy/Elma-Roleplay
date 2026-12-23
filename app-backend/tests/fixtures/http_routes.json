@@ -96,7 +96,15 @@
   ],
   [
     "GET",
+    "/sessions/{session_id}/knowledge-graph"
+  ],
+  [
+    "GET",
     "/sessions/{session_id}/memories"
+  ],
+  [
+    "GET",
+    "/sessions/{session_id}/memories/{memory_id}"
   ],
   [
     "GET",
@@ -252,5 +260,6 @@
   ["POST", "/group-sessions/{session_id}/members/{persona_id}/leave"],
   ["POST", "/group-sessions/{session_id}/members/{persona_id}/restore"],
   ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates"],
-  ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}"]
+  ["GET", "/group-sessions/{session_id}/rounds/{round_id}/candidates/{candidate_id}"],
+  ["GET", "/utils/dashboard/token-usage"]
 ]

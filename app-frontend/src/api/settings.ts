@@ -24,6 +24,9 @@ export interface AppSettings {
   temperature: number;
   reasoning_mode: boolean;
   context_history_limit: number;
+  compression_min_batch_messages: number;
+  lorebook_cache_friendly: boolean;
+  claude_prompt_cache: boolean;
   retrieval_top_k: number;
   retrieval_min_importance: number;
   retrieval_max_distance: number;
@@ -70,6 +73,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   temperature: 0.7,
   reasoning_mode: false,
   context_history_limit: 15,
+  compression_min_batch_messages: 12,
+  lorebook_cache_friendly: true,
+  claude_prompt_cache: true,
   retrieval_top_k: 3,
   retrieval_min_importance: 0.3,
   retrieval_max_distance: 1.2,

@@ -109,8 +109,8 @@ class GroupOperationRoutesTests(unittest.TestCase):
             self.assertEqual(before, (query["revision"], query["call_count"], query["deadline_at"], query["current"]["group_revision"]))
         view = self.client.get(f"/group-sessions/{self.sid}/rounds/{rid}/candidates/{cid}").json()
         self.assertEqual(cid, view["state_preview"]["candidate_id"])
-        self.assertEqual(2, view["state_preview"]["members"][0]["affection_score"])
-        self.assertEqual(0, self.client.get(f"/group-sessions/{self.sid}").json()["members"][0]["state"]["affection_score"])
+        self.assertEqual(52, view["state_preview"]["members"][0]["affection_score"])
+        self.assertEqual(50, self.client.get(f"/group-sessions/{self.sid}").json()["members"][0]["state"]["affection_score"])
         for field in ("call_snapshot_json", "provider_fingerprint", "decision_json", "role_state_patch", "recipients", "reasoning_content"):
             self.assertNotIn(field, json.dumps(view))
         duplicate = self.client.post(f"/group-sessions/{self.sid}/rounds", json=body)
@@ -165,7 +165,7 @@ class GroupOperationRoutesTests(unittest.TestCase):
         success = self.done(resume["client_request_id"])
         self.assertEqual(b, success["current"]["latest"]["candidate_id"])
         view = self.client.get(prefix+f"/candidates/{b}").json()
-        self.assertEqual(2, view["state_preview"]["members"][0]["affection_score"])
+        self.assertEqual(52, view["state_preview"]["members"][0]["affection_score"])
         a_revision = self.client.get(prefix+f"/candidates/{a}").json()["candidate"]["revision"]
         select = self.command(target_candidate_id=a, target_candidate_revision=a_revision)
         self.assertEqual(200, self.client.post(prefix+"/select-candidate", json=select).status_code)

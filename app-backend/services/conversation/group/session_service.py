@@ -16,11 +16,12 @@ from core.models import (Session, SessionPersona, Character, CharacterPortrait, 
 from services.conversation.session_access import (get_single_session, get_group_session,
                                                  check_chat_arguments, group_session_operation, SessionKindConflict)
 from services.conversation.role_state_service import _resolve_state
-from services.conversation.role_state_schema import validate_patch, encode_state
-from services.conversation.role_state_schema import decode_state
+from services.conversation.role_state_schema import INITIAL_AFFECTION, decode_state, encode_state, validate_patch
 from services.media.character_portraits import _resolve_selection
 from services.memory.memory_extraction_service import get_confirmed_message_upper_bound
 from services.memory.memory_visibility import memory_view, memory_source_bound
+from services.memory.graph_evidence import snapshot_sources
+from services.memory.memory_facts import verified_fact_messages
 
 GROUP_MIN_MEMBERS = 2
 GROUP_MAX_MEMBERS = 5
@@ -139,7 +140,7 @@ def _fingerprint(value):
 
 def _initial_state(character, source, db):
     if source is None:
-        return {"role_state": {}, "affection_score": 0, "current_mood": None,
+        return {"role_state": {}, "affection_score": INITIAL_AFFECTION, "current_mood": None,
                 "cognition_state": None, "current_scenario_override": None, "portrait_base": 0}
     persona = source.persona
     state = _resolve_state(source, db)[0]["state"]
@@ -162,9 +163,17 @@ def _freeze_memories(persona, receiver, confirmed_before, captured_at, db):
     fingerprints = []
     # 同一事务内分批读取；不截断、不重新开始读取快照。
     for card in cards:
+        evidence = card.source_evidence_json
+        # A shared ancestor card may have acquired new proofs after this story forked.
+        if evidence and evidence.lstrip().startswith("{"):
+            proof = verified_fact_messages(card, db, viewer_id=persona.id,
+                                           before_message_id=confirmed_before or 0)
+            if not proof:
+                continue
+            evidence = json.dumps(snapshot_sources(proof))
         payload = {"content": card.content, "memory_type": card.memory_type.value,
                    "importance_score": card.importance_score, "temporal_status": card.temporal_status,
-                   "temporal_note": card.temporal_note, "source_evidence_json": card.source_evidence_json,
+                   "temporal_note": card.temporal_note, "source_evidence_json": evidence,
                    "source_memory_id": card.id, "source_persona_id": card.persona_id,
                    "source_session_id": card.origin_session_id if card.origin_session_id is not None else card.persona.session_id,
                    "source_start_message_id": card.source_start_message_id,

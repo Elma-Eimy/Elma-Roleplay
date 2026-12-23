@@ -59,9 +59,9 @@ class GraphRagFixture:
         self.db.close()
         self.engine.dispose()
 
-    def _upsert(self, persona, entities, relations):
+    def _upsert(self, persona, entities, relations, *, message_text=None):
         message = ChatMessage(session_id=persona.session_id, role=MessageRole.assistant,
-                              content=json.dumps([entities, relations], ensure_ascii=False), is_active=True)
+                              content=message_text or json.dumps([entities, relations], ensure_ascii=False), is_active=True)
         self.db.add(message)
         self.db.flush()
         if persona.id == self.parent_persona.id and self.child_session.fork_message_id is None:

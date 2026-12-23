@@ -1,5 +1,11 @@
 <template>
-  <view v-if="mode === 'card'" class="group-waiting-row" :class="{ 'is-immersive': immersive }" role="status">
+  <view
+    v-if="mode === 'card'"
+    class="group-waiting-row"
+    :class="{ 'is-immersive': immersive, 'has-speaker-accent': !!speakerAccent }"
+    :style="accentStyle"
+    role="status"
+  >
     <view class="waiting-avatar-stack">
       <AvatarImage
         v-for="(member, mIndex) in members"
@@ -23,7 +29,13 @@
       </view>
     </view>
   </view>
-  <view v-else class="group-continuation-bar" :class="{ 'is-immersive': immersive }" role="status">
+  <view
+    v-else
+    class="group-continuation-bar"
+    :class="{ 'is-immersive': immersive, 'has-speaker-accent': !!speakerAccent }"
+    :style="accentStyle"
+    role="status"
+  >
     <view class="continuation-avatars">
       <AvatarImage
         v-for="(member, mIndex) in members"
@@ -43,11 +55,13 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import { getAvatarUrl } from "@/api/characters";
 import type { GroupSessionMember } from "@/types/groupSessions";
+import type { GroupSpeakerAccent } from "@/utils/groupDetailView";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     mode: "card" | "continuation";
     members: GroupSessionMember[];
@@ -55,14 +69,26 @@ withDefaults(
     subtitle?: string;
     copy?: string;
     immersive?: boolean;
+    speakerAccent?: GroupSpeakerAccent | null;
   }>(),
   {
     title: "",
     subtitle: "",
     copy: "",
     immersive: false,
+    speakerAccent: null,
   }
 );
+
+const accentStyle = computed(() => {
+  const accent = props.speakerAccent;
+  if (!accent) return {};
+  return {
+    "--speaker-accent": accent.light,
+    "--speaker-accent-dark": accent.dark,
+    "--speaker-accent-soft": accent.soft,
+  };
+});
 </script>
 
 <style scoped>
@@ -124,8 +150,12 @@ withDefaults(
 }
 @keyframes waiting-glow {
   0%, 100% { border-color: var(--app-color-bubble-ai-border, rgba(112, 174, 155, 0.22)); }
-  50% { border-color: var(--app-color-primary, #70ae9b); }
+  50% { border-color: var(--waiting-glow-accent, var(--app-color-primary, #70ae9b)); }
 }
+.has-speaker-accent .ai-dot { background-color: var(--speaker-accent, var(--app-color-primary, #70ae9b)); }
+.group-waiting-row.has-speaker-accent .waiting-speaker-label { color: var(--speaker-accent, var(--app-color-primary-strong, #4f8e7c)); }
+.group-continuation-bar.has-speaker-accent { border-color: var(--speaker-accent-soft, var(--app-color-border, rgba(112, 174, 155, 0.22))); }
+.group-waiting-row.has-speaker-accent .waiting-bubble-card { --waiting-glow-accent: var(--speaker-accent, var(--app-color-primary, #70ae9b)); }
 @keyframes waiting-fade-in {
   from { opacity: 0; transform: translateY(12rpx); }
   to { opacity: 1; transform: translateY(0); }
@@ -139,6 +169,9 @@ withDefaults(
 .group-continuation-bar.is-immersive {
   background-color: rgba(19, 29, 27, 0.74); border-color: rgba(255, 255, 255, 0.2);
 }
+.is-immersive.has-speaker-accent .ai-dot { background-color: var(--speaker-accent-dark, #9ad1bf); }
+.group-waiting-row.is-immersive.has-speaker-accent .waiting-speaker-label { color: var(--speaker-accent-dark, #ffffff); }
+.group-continuation-bar.is-immersive.has-speaker-accent { border-color: var(--speaker-accent-soft, rgba(255, 255, 255, 0.24)); }
 @media (prefers-reduced-motion: reduce) {
   .group-waiting-row, .waiting-bubble-card, .ai-dot { animation: none !important; }
 }

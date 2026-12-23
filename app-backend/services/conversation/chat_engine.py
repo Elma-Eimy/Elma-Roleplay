@@ -168,7 +168,7 @@ async def generate_reply(
         reasoning_content = getattr(response.choices[0].message, "reasoning_content", None) or ""
 
         # 使用高容错方法提取并解析 XML
-        result = _extract_xml_block(content)
+        result = _extract_xml_block(content, finish_reason=getattr(response.choices[0], "finish_reason", None))
 
         return {
             "reply": result["reply"],

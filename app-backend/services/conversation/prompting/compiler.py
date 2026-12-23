@@ -3,19 +3,21 @@
 from collections import Counter
 import json
 from typing import Optional
+from core.config import settings
 from services.lorebook.lorebook_engine import empty_lorebook_result
+from services.memory.memory_facts import perceived_text
 from .templates import (
     DEFAULT_MAIN_RP_PROMPT, DEFAULT_POST_HISTORY_INSTRUCTIONS,
     OUTPUT_FORMAT_INSTRUCTIONS, ROLE_STATE_INSTRUCTIONS, DYNAMIC_CONTEXT_HEADER,
     replace_placeholders, compile_prompt_templates, compile_system_prompt,
-    compile_post_history_prompt, _format_assistant_xml,
+    compile_post_history_prompt, state_review_prompt, _format_assistant_xml,
 )
 from .examples import (
     compile_dialogue_examples, EXAMPLE_MACRO_RE, EXAMPLE_BLOCK_RE,
     EXAMPLE_CONTEXT_NOTE, EXAMPLE_END_NOTE,
 )
 from .context import build_system_prompt, compile_dynamic_context, compile_context_summary
-from .lorebook import _compile_character_depth_prompt, LOREBOOK_CONTEXT_NOTE
+from .lorebook import _compile_character_depth_prompt, LOREBOOK_CONTEXT_NOTE, partition_lorebook_for_cache
 from .layout import (
     compile_message_prefix, compile_history_messages, assemble_conversation,
 )
@@ -40,6 +42,15 @@ def build_chat_messages(
     _group_current_segments: list[str] | None = None,
 ) -> list:
     """编排纯编译步骤；业务查询和事务处理由调用方完成。"""
+    if _group_messages is None:
+        # Worldbook scanning and the final dialogue must see the same public text.
+        def visible_history(rows):
+            return [{**row, "content": perceived_text(row["content"])} for row in rows or []]
+
+        recent_history = visible_history(recent_history)
+        parent_history = visible_history(parent_history)
+        user_message = perceived_text(user_message)
+        context_summary = perceived_text(context_summary)
     char_name = character.name or "AI"
     user_name = user_nickname or "用户"
     prompt_result = build_system_prompt(
@@ -53,7 +64,11 @@ def build_chat_messages(
         group_current_segments=_group_current_segments,
     )
     lorebook_res = prompt_result.get("lorebook_result") or empty_lorebook_result()
-    messages = compile_message_prefix(character, persona, prompt_result, lorebook_res, user_nickname)
+    prefix_lorebook_res, deferred_lorebook_entries = partition_lorebook_for_cache(
+        lorebook_res,
+        cache_friendly=bool(getattr(settings, "APP_LOREBOOK_CACHE_FRIENDLY", True)),
+    )
+    messages = compile_message_prefix(character, persona, prompt_result, prefix_lorebook_res, user_nickname)
     if context_summary:
         messages.append({"role": "system", "content": compile_context_summary(context_summary)})
     if _group_messages is None:
@@ -69,12 +84,13 @@ def build_chat_messages(
         conversation_messages = [dict(message) for message in _group_messages]
         current_user_message = conversation_messages[-1]
     dynamic_context_blocks = compile_dynamic_context(
-        prompt_result, lorebook_res, char_name, user_name,
+        prompt_result, prefix_lorebook_res, char_name, user_name,
         current_role_state=current_role_state,
         ongoing_events=ongoing_events,
         pending_memories=pending_memories,
         graph_knowledge=graph_knowledge,
         group_context=_group_context,
+        deferred_lorebook_entries=deferred_lorebook_entries,
     )
     messages.extend(assemble_conversation(
         conversation_messages, current_user_message, dynamic_context_blocks,
@@ -82,11 +98,15 @@ def build_chat_messages(
         _compile_character_depth_prompt(character, char_name, user_name),
         char_name, user_name,
     ))
-    messages.append({"role": "system", "content": compile_post_history_prompt(character, user_nickname)})
+    contract = compile_post_history_prompt(character, user_nickname)
+    review = state_review_prompt(current_role_state)
+    if review:
+        contract += "\n" + review
+    messages.append({"role": "system", "content": contract})
     return messages
 
 
-def build_group_messages(character, persona, history, speaker_names, *, persona_id, greetings=None,
+def build_group_messages(character, persona, history, speaker_names, *, persona_id, greetings=None, own_patches=None,
                          user_nickname, shared_setting, current_role_state, protocol_version=1, current_round_id=None,
                          turn_requests=(), response_basis=None, inherited_memories=(), insights=(),
                          context_summary=None):
@@ -124,7 +144,8 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
             conversation.append({"role": "user", "content": item.content})
         elif item.speaker_persona_id == persona_id:
             conversation.append({"role": "assistant", "content": _format_assistant_xml(
-                item.content, item.emotion_tag or "平静", item.affection_change or 0)})
+                item.content, item.emotion_tag or "平静", item.affection_change or 0,
+                own_patches.get(item.item_id) if own_patches else None)})
         elif protocol_version == 2 and item.visible_units:
             event = {"source": source, "speaker_persona_id": item.speaker_persona_id,
                 "speaker_name": character.name if source == "self" else speaker_names[item.speaker_persona_id],
@@ -239,5 +260,5 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         "status 的情绪和对用户好感变化只属于自己，好感变化为 -5 到 5 的整数。"
         "state_update.characters 仅能使用当前角色卡名称作为键；scene 仅表示自己的当前场景，"
         "不写其他成员或用户的状态。正文必须使用单个 reply，随后单个自闭合 status，"
-        "有变化时再给单个 state_update，不要添加结构外文字。")
+        "每轮给单个 state_update，无变化填 {}，不要添加结构外文字。")
     return messages

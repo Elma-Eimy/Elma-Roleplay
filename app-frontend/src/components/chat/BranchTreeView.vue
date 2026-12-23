@@ -6,11 +6,11 @@
         :key="root.id" 
         class="tree-root-section"
       >
-        <!-- 时空起源树标题分割线 -->
+        <!-- 故事线标题分割线 -->
         <view class="tree-root-header">
-          <view class="header-line"></view>
-          <text class="header-title">独立宇宙时空线 #{{ sessionTreeRoots.length - index }}</text>
-          <view class="header-line"></view>
+          <view class="header-line is-left"></view>
+          <text class="header-title">故事线 #{{ sessionTreeRoots.length - index }}</text>
+          <view class="header-line is-right"></view>
         </view>
         
         <!-- 树根节点开始渲染 -->
@@ -160,16 +160,22 @@ const emitBranchNode = (session: BranchTreeSession) => emit('branch-node', sessi
 .header-line {
   flex: 1;
   height: 1px;
-  background-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
+}
+
+.header-line.is-left {
+  background: linear-gradient(90deg, transparent 0%, var(--app-color-border-strong, rgba(38, 51, 46, 0.14)) 100%);
+}
+
+.header-line.is-right {
+  background: linear-gradient(90deg, var(--app-color-border-strong, rgba(38, 51, 46, 0.14)) 0%, transparent 100%);
 }
 
 .header-title {
-  font-size: 24rpx;
-  color: var(--app-color-text-secondary, #64716b);
+  font-size: 22rpx;
+  color: var(--app-color-text-muted, #68766f);
   font-weight: 600;
   padding: 0 20rpx;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.6rpx;
 }
 
 .tree-content {

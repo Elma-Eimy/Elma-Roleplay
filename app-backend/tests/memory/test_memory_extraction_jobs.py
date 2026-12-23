@@ -197,6 +197,15 @@ class ExtractionJobTests(unittest.TestCase):
         self.assertEqual("Friday", sent["new_memory"]["temporal_note"])
         self.assertNotIn("internal-evidence", json.dumps(sent))
 
+    def test_same_requires_explicit_boolean_for_independent_rephrasing(self):
+        for value in ("true", 1, None, False, True):
+            provider = MemoryCardExtractionFixture._provider_with_payload(
+                {"relation": "same", "matched_memory_id": 9, "independent_evidence": value})
+            with patch.object(extraction, "get_llm_provider", return_value=provider):
+                decision = extraction.resolve_memory_relationship_via_llm(
+                    [{"id": 9, "content": "用户养了一只名叫豆包的猫。"}], "用户的猫叫豆包。")
+            self.assertEqual(value is True, decision.get("independent_evidence", False))
+
     def test_expired_processing_row_does_not_break_claiming_another_job(self):
         from services.memory.memory_extraction_jobs import _claim
         provider = MemoryCardExtractionFixture._provider_with_payload({"memories": [

@@ -11,12 +11,16 @@ from sqlalchemy.exc import IntegrityError
 from core.config import settings
 from core.models import MemoryChunk, MemoryExtractionJob, SessionPersona, MemoryType
 from services.conversation.session_access import get_single_persona, SessionKindConflict
-from services.memory.graph_evidence import sources_are_current, memory_evidence_is_current, content_fingerprint
+from services.memory.graph_evidence import sources_are_current, memory_evidence_is_current, content_fingerprint, snapshot_sources
 from services.memory.memory_event_buffer import (
     load_event_snapshot, plan_events, apply_event_plan, bind_buffered_graph_dependencies,
     resolve_graph_dependencies,
 )
-from services.memory.memory_facts import temporal_is_compatible, merge_temporal
+from services.memory.memory_facts import (temporal_is_compatible, merge_temporal, uncertain_fact,
+                                          record_repeat_evidence, verified_fact_messages)
+from services.infrastructure.token_usage import usage_context
+from services.memory.graph_homonyms import compatible_person
+from services.memory.graph_vocabulary import KNOWLEDGE_RELATIONS
 
 logger = logging.getLogger("uvicorn.error.memory_extraction")
 ACTIVE = ("pending", "processing", "retrying")
@@ -202,6 +206,7 @@ def _plan(data, db):
     if persona is None:
         raise ValueError("persona_deleted")
     character_id = persona.character_id
+    persona_session_id = persona.session_id
     snapshot = load_event_snapshot(persona_id, db)
     current_ids = {item["id"] for item in snapshot if item["valid"]}
     baseline = {item["id"]: item for item in payload.get("baseline", []) if item["valid"]}
@@ -238,6 +243,8 @@ def _plan(data, db):
     sources = list({source["id"]: source for source in sources}.values())
     db.rollback()
     actions, virtual, superseded = [], [], set()
+    knowledge_indices = {idx for edge in payload["relations"] if edge.get("relation_type") in KNOWLEDGE_RELATIONS
+                         for idx in edge["memory_indices"]}
     for position, card in enumerate(plan["ready"]):
         card.setdefault("_source_evidence", [source for source in payload["sources"]
                         if card["source_start_message_id"] <= source["id"] <= card["source_message_id"]])
@@ -257,9 +264,18 @@ def _plan(data, db):
         candidates += [item for item in virtual if item["memory_type"] == card["memory_type"]
                        and temporal_is_compatible(item["temporal_status"], item["temporal_note"], card["temporal_status"], card["temporal_note"])]
         db.rollback()
+        candidates = [item for item in candidates if compatible_person(card, item)
+                      and uncertain_fact(item["content"]) == uncertain_fact(card["content"])]
+        if card["_extraction_index"] in knowledge_indices:
+            # Each recipient and disclosure is evidence in its own right. A later
+            # disclosure must not replace the earlier record of who was unaware.
+            candidates = [item for item in candidates if item["content"] == card["content"]]
         decision, matched = None, None
         if candidates:
-            decision = extraction.resolve_memory_relationship_via_llm(candidates, card)
+            with usage_context("memory", persona_session_id):
+                decision = extraction.resolve_memory_relationship_via_llm(candidates, card)
+            if uncertain_fact(card["content"]) and decision["relation"] == "replace":
+                decision = {"relation": "coexist"}
             if decision["relation"] != "coexist":
                 matched = candidates[0] if len(candidates) == 1 else next(
                     item for item in candidates if item["id"] == decision["matched_memory_id"])
@@ -280,7 +296,7 @@ def _plan(data, db):
                         decision.get("change_kind") == "correction" and decision["resolved_content"] != card["content"]))
                     if carries_old_details:
                         previous = db.get(MemoryChunk, matched["id"]) if matched["id"] > 0 else None
-                        old_sources = (json.loads(previous.source_evidence_json)
+                        old_sources = (snapshot_sources(verified_fact_messages(previous, db))
                                        if previous and previous.persona_id == persona_id and previous.source_evidence_json
                                        else matched.get("_source_evidence", []) if matched["id"] < 0 else [])
                         if not old_sources:
@@ -334,6 +350,9 @@ def _commit(data, planned, db):
         matched_id = virtual_ids.get(matched["id"], matched["id"]) if matched else None
         if relation == "same":
             memory_id, content = matched_id, matched["content"]
+            retained = db.get(MemoryChunk, memory_id)
+            if retained and retained.persona_id == data["persona_id"]:
+                record_repeat_evidence(retained, card, independent=decision.get("independent_evidence") is True)
             stats["reused"] += 1
         else:
             content = decision["resolved_content"] if relation == "replace" else card["content"]

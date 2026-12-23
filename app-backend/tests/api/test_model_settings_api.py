@@ -127,3 +127,25 @@ class ModelSettingsApiTests(unittest.TestCase):
             "group_director_thinking_mode": "disabled",
         })
         self.assertEqual(invalid.status_code, 400)
+
+    def test_prompt_caching_settings_roundtrip_and_batch_bounds(self):
+        initial = self.client.get("/utils/settings").json()
+        self.assertEqual(12, initial["compression_min_batch_messages"])
+        self.assertTrue(initial["lorebook_cache_friendly"])
+        self.assertTrue(initial["claude_prompt_cache"])
+
+        updated = self.client.put("/utils/settings", json={
+            "compression_min_batch_messages": 16,
+            "lorebook_cache_friendly": False,
+            "claude_prompt_cache": False,
+        })
+        self.assertEqual(200, updated.status_code, updated.text)
+        fetched = self.client.get("/utils/settings").json()
+        self.assertEqual(16, fetched["compression_min_batch_messages"])
+        self.assertFalse(fetched["lorebook_cache_friendly"])
+        self.assertFalse(fetched["claude_prompt_cache"])
+
+        too_small = self.client.put("/utils/settings", json={"compression_min_batch_messages": 3})
+        too_large = self.client.put("/utils/settings", json={"compression_min_batch_messages": 31})
+        self.assertEqual(422, too_small.status_code)
+        self.assertEqual(422, too_large.status_code)

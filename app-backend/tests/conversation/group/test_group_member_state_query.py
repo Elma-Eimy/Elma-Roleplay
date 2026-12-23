@@ -33,7 +33,7 @@ class GroupMemberStateQueryTests(unittest.TestCase):
         self.assertEqual("平静", states[a]["current_mood"])
         self.assertEqual("窗边", states[a]["role_state"]["scene"])
         self.assertEqual(group["members"][0]["state"]["cognition_state"], states[a]["cognition_state"])
-        self.assertEqual(0, states[b]["affection_score"])
+        self.assertEqual(50, states[b]["affection_score"])
         self.assertNotEqual("窗边", states[b]["role_state"].get("scene"))
         self.assertEqual([], states[a]["insights"])
         self.assertEqual(baseline, self.snapshot())
@@ -49,7 +49,7 @@ class GroupMemberStateQueryTests(unittest.TestCase):
         self.db.commit()
         sibling_id = sibling.id
         result = queries.get_group_candidate(sid, target["round_id"], sibling_id, self.db)
-        self.assertEqual(0, result["state_preview"]["members"][0]["affection_score"])
+        self.assertEqual(50, result["state_preview"]["members"][0]["affection_score"])
         other, _ = self.group()
         with self.assertRaises(groups.GroupSessionNotFound):
             queries.get_group_candidate(other, target["round_id"], sibling_id, self.db)

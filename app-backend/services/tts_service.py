@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import httpx
 import threading
 import logging
+from services.infrastructure.token_usage import usage_context
 from services.infrastructure.logging_context import diagnostic_task, log_event
 
 logger = logging.getLogger(__name__)
@@ -49,13 +50,14 @@ class TTSService(TTSTextProcessor):
         errors = []
         for force_compress in (False, True):
             try:
-                response = await provider.generate_async(
-                    model=model,
-                    messages=self._build_preprocess_messages(
-                        text, character_name, force_compress
-                    ),
-                    **self._model_kwargs(model),
-                )
+                with usage_context("tts_preprocess"):
+                    response = await provider.generate_async(
+                        model=model,
+                        messages=self._build_preprocess_messages(
+                            text, character_name, force_compress
+                        ),
+                        **self._model_kwargs(model),
+                    )
                 return self._parse_preprocess_response(response, text)
             except Exception as exc:
                 errors.append(type(exc).__name__)
@@ -78,13 +80,14 @@ class TTSService(TTSTextProcessor):
         errors = []
         for force_compress in (False, True):
             try:
-                response = provider.generate(
-                    model=model,
-                    messages=self._build_preprocess_messages(
-                        text, character_name, force_compress
-                    ),
-                    **self._model_kwargs(model),
-                )
+                with usage_context("tts_preprocess"):
+                    response = provider.generate(
+                        model=model,
+                        messages=self._build_preprocess_messages(
+                            text, character_name, force_compress
+                        ),
+                        **self._model_kwargs(model),
+                    )
                 return self._parse_preprocess_response(response, text)
             except Exception as exc:
                 errors.append(type(exc).__name__)

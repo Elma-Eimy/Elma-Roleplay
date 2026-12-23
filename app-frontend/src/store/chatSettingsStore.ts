@@ -17,6 +17,7 @@ import {
   normalizeReadingPrefs,
   type ChatReadingPrefs,
 } from "@/utils/chatDisplay";
+import { applyThemeChrome } from "@/utils/themeChrome";
 
 export const useChatSettingsStore = defineStore("chatSettings", () => {
   const defaults = ref({ ...DEFAULT_SETTINGS });
@@ -197,19 +198,14 @@ export const useChatSettingsStore = defineStore("chatSettings", () => {
       return { ...DEFAULT_READING_PREFS };
     }
   };
-  const syncRootThemeClass = (colorTheme: ChatReadingPrefs["colorTheme"]) => {
-    if (typeof document === "undefined" || !document.documentElement?.classList) return;
-    const { classList } = document.documentElement;
-    classList.remove("app-theme-system", "app-theme-light", "app-theme-warm", "app-theme-dark");
-    classList.add(`app-theme-${colorTheme}`);
-  };
+  const syncThemeChrome = () => applyThemeChrome(readingPrefs.value.colorTheme);
   const readingPrefs = ref<ChatReadingPrefs>(readReadingPrefs());
-  syncRootThemeClass(readingPrefs.value.colorTheme);
+  syncThemeChrome();
   watch(
     readingPrefs,
     (value) => {
       const normalized = normalizeReadingPrefs(value);
-      syncRootThemeClass(normalized.colorTheme);
+      applyThemeChrome(normalized.colorTheme);
       try {
         uni.setStorageSync(READING_STORAGE_KEY, JSON.stringify(normalized));
       } catch {
@@ -266,6 +262,7 @@ export const useChatSettingsStore = defineStore("chatSettings", () => {
     readingPrefs,
     updateReadingPrefs,
     resetReadingPrefs,
+    syncThemeChrome,
     clearParameters,
     $reset,
   };

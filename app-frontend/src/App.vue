@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
 onLaunch(() => {
   console.log("App Launch");
   // #ifndef H5
@@ -10,6 +11,11 @@ onLaunch(() => {
 });
 onShow(() => {
   console.log("App Show");
+  try {
+    useChatSettingsStore().syncThemeChrome();
+  } catch {
+    // Pinia 尚未就绪时忽略
+  }
 });
 onHide(() => {
   console.log("App Hide");
@@ -87,6 +93,16 @@ page {
   --app-dirty-bar-accent-text: #16231e;
   --app-paper-grain-opacity: 0.036;
   --app-paper-grain-dot: rgba(38, 51, 46, 0.42);
+  --app-tone-pine: #3f7e6d;
+  --app-tone-pine-soft: rgba(112, 174, 155, 0.14);
+  --app-tone-plum: #9c5b6d;
+  --app-tone-plum-soft: rgba(156, 91, 109, 0.13);
+  --app-tone-amber: #a16f37;
+  --app-tone-amber-soft: rgba(186, 134, 78, 0.14);
+  --app-tone-mist: #4a6f9c;
+  --app-tone-mist-soft: rgba(104, 148, 200, 0.14);
+  --app-tone-slate: #64716b;
+  --app-tone-slate-soft: rgba(100, 113, 107, 0.12);
   --app-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --app-font-serif: Georgia, "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
   --app-font-narration: "Kaiti SC", "STKaiti", "LXGW WenKai", "Noto Serif SC", "Songti SC", Georgia, serif;
@@ -270,6 +286,16 @@ html.app-theme-warm #app {
   --app-dirty-bar-accent-text: #2a1e15;
   --app-paper-grain-opacity: 0.048;
   --app-paper-grain-dot: rgba(104, 76, 46, 0.52);
+  --app-tone-pine: #62765c;
+  --app-tone-pine-soft: rgba(98, 118, 92, 0.14);
+  --app-tone-plum: #9d5c55;
+  --app-tone-plum-soft: rgba(157, 92, 85, 0.14);
+  --app-tone-amber: #8d673b;
+  --app-tone-amber-soft: rgba(141, 103, 59, 0.15);
+  --app-tone-mist: #596f85;
+  --app-tone-mist-soft: rgba(89, 111, 133, 0.14);
+  --app-tone-slate: #6f6255;
+  --app-tone-slate-soft: rgba(111, 98, 85, 0.13);
   background-color: #f5efe4;
   color: #332a22;
 }
@@ -316,6 +342,16 @@ html.app-theme-dark #app {
   --app-dirty-bar-accent-text: #12201b;
   --app-paper-grain-opacity: 0.018;
   --app-paper-grain-dot: rgba(231, 239, 233, 0.24);
+  --app-tone-pine: #9ad1bf;
+  --app-tone-pine-soft: rgba(112, 174, 155, 0.18);
+  --app-tone-plum: #e4a3b1;
+  --app-tone-plum-soft: rgba(228, 163, 177, 0.18);
+  --app-tone-amber: #e2b583;
+  --app-tone-amber-soft: rgba(226, 181, 131, 0.18);
+  --app-tone-mist: #9bc2ee;
+  --app-tone-mist-soft: rgba(155, 194, 238, 0.18);
+  --app-tone-slate: #a8b8b0;
+  --app-tone-slate-soft: rgba(168, 184, 176, 0.16);
   background-color: #141c19;
   color: #e7efe9;
 }
@@ -362,6 +398,16 @@ html.app-theme-dark #app {
     --app-dirty-bar-accent-text: #12201b;
     --app-paper-grain-opacity: 0.018;
     --app-paper-grain-dot: rgba(231, 239, 233, 0.24);
+    --app-tone-pine: #9ad1bf;
+    --app-tone-pine-soft: rgba(112, 174, 155, 0.18);
+    --app-tone-plum: #e4a3b1;
+    --app-tone-plum-soft: rgba(228, 163, 177, 0.18);
+    --app-tone-amber: #e2b583;
+    --app-tone-amber-soft: rgba(226, 181, 131, 0.18);
+    --app-tone-mist: #9bc2ee;
+    --app-tone-mist-soft: rgba(155, 194, 238, 0.18);
+    --app-tone-slate: #a8b8b0;
+    --app-tone-slate-soft: rgba(168, 184, 176, 0.16);
     background-color: #141c19;
     color: #e7efe9;
   }

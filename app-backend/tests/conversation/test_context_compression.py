@@ -43,6 +43,7 @@ class ContextCompressionTests(unittest.TestCase):
         self.session_id = self.story.id
         self.provider = SimpleNamespace(generate_async=AsyncMock(side_effect=self.generate))
         self.patches = [patch.object(settings, "APP_CONTEXT_HISTORY_LIMIT", 5),
+                        patch.object(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 4),
                         patch.object(compression, "get_llm_provider", return_value=self.provider)]
         for item in self.patches:
             item.start()
@@ -71,6 +72,30 @@ class ContextCompressionTests(unittest.TestCase):
 
     def prepare(self, current, compress=True):
         return asyncio.run(compression.prepare_context(self.session_id, current.id, self.db, compress=compress))
+
+    def test_private_spans_are_absent_from_compression_and_lorebook_but_originals_survive(self):
+        messages, current = self.history()
+        messages[0].content = "来信。【角色不知情】密令在北塔。"
+        messages[-1].content = "雨停了。【角色不可见】银印失踪。"
+        current.content = "开门。【秘密旁白】钥匙在窗下。\n【公开】你听见了吗？"
+        self.db.commit()
+        snapshot = self.prepare(current)
+        request = self.provider.generate_async.call_args.kwargs["messages"]
+        self.assertNotIn("密令", str(request))
+        self.assertIn("来信", str(request))
+        with patch("services.conversation.prompting.context.process_lorebook", return_value={}) as scan:
+            prompt = build_chat_messages(self.character, self.persona, snapshot.remaining, current.content,
+                                         parent_history=[{"role": "user", "content": "【仅作者可见】内奸是阿宁。"}],
+                                         context_summary=snapshot.summary)
+        for secret in ("密令", "银印", "钥匙", "内奸"):
+            self.assertNotIn(secret, str(prompt))
+            self.assertNotIn(secret, str(scan.call_args))
+        self.assertIn("你听见了吗", prompt[-2]["content"])
+        self.assertIn("雨停了", str(prompt))
+        self.db.expire_all()
+        self.assertIn("密令", messages[0].content)
+        self.assertIn("银印", messages[-1].content)
+        self.assertIn("钥匙", current.content)
 
     def test_incremental_summary_and_restart_keep_contiguous_history(self):
         messages, current = self.history()
@@ -337,3 +362,19 @@ class ContextCompressionTests(unittest.TestCase):
             self.assertEqual(404, client.get("/sessions/999/context-compression").status_code)
         finally:
             client.close()
+
+    def test_configurable_batch_threshold_delays_until_twelve_expired_messages(self):
+        with patch.object(settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12):
+            _, current = self.history(12)
+            # keep_count=4 -> expired=8 < 12，不触发压缩以保持前缀缓存稳定
+            snapshot = self.prepare(current)
+            self.assertEqual(0, snapshot.covered)
+            self.provider.generate_async.assert_not_awaited()
+
+            for index in range(4):
+                self.add(MessageRole.user if index % 2 == 0 else MessageRole.assistant, f"补充进展{index}")
+            next_user = self.add(MessageRole.user, "现在可以打包总结了吗？")
+            # 记录总数 17，keep_count=4 -> expired=13 >= 12，一次性批量压缩
+            updated = self.prepare(next_user)
+            self.assertEqual(13, updated.covered)
+            self.assertEqual(1, self.provider.generate_async.await_count)

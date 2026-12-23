@@ -3,6 +3,12 @@ import { getBaseUrl } from "@/api/config";
 import { getRoleState, updateRoleState } from "@/api/roleStates";
 import type { RoleStateSnapshot, RoleStatePatch, ActorState, RoleState } from "@/types/roleState";
 
+const actorFields = ["posture", "clothing", "location", "activity", "holding", "relationship", "feelings", "attitude", "intent", "plans"] as const;
+
+function actorDraft(name: string, state: ActorState = {}) {
+  return { name, ...Object.fromEntries(actorFields.map(key => [key, state[key] ?? ""])) as Required<ActorState> };
+}
+
 export interface UseRoleStateExternalOptions {
   externalState?: () => RoleState | undefined;
   stateKey?: () => string | number | undefined;
@@ -19,7 +25,8 @@ export function useRoleState(
   const error = ref("");
   const editing = ref(false);
   const scene = ref("");
-  const actors = ref<Array<{ name: string; posture: string; clothing: string; location: string }>>([]);
+  const storyTime = ref("");
+  const actors = ref<Array<ReturnType<typeof actorDraft>>>([]);
   const newName = ref("");
   let version = 0;
   let disposed = false;
@@ -39,6 +46,7 @@ export function useRoleState(
     editing.value = false;
     error.value = "";
     scene.value = "";
+    storyTime.value = "";
     actors.value = [];
     newName.value = "";
   }
@@ -69,9 +77,8 @@ export function useRoleState(
     if (!before || busy.value || generating()) return;
     if (sessionId() !== null && stateServer !== getBaseUrl()) { void load(); return; }
     scene.value = before.scene || "";
-    actors.value = Object.entries(before.characters || {}).map(([name, state]) => ({
-      name, posture: state.posture || "", clothing: state.clothing || "", location: state.location || "",
-    }));
+    storyTime.value = before.time || "";
+    actors.value = Object.entries(before.characters || {}).map(([name, state]) => actorDraft(name, state));
     newName.value = "";
     error.value = "";
     editing.value = true;
@@ -83,7 +90,7 @@ export function useRoleState(
       return;
     }
     if (actors.value.length >= 8) { error.value = "最多维护 8 名角色。"; return; }
-    actors.value.push({ name, posture: "", clothing: "", location: "" });
+    actors.value.push(actorDraft(name));
     newName.value = "";
     error.value = "";
   }
@@ -101,10 +108,11 @@ export function useRoleState(
     const patch: RoleStatePatch = {};
     const nextScene = scene.value.trim();
     if (nextScene !== (before.scene || "")) patch.scene = nextScene || null;
+    if (storyTime.value.trim() !== (before.time || "")) patch.time = storyTime.value.trim() || null;
     const updated = Object.fromEntries(actors.value.map(actor => [actor.name, actor]));
     for (const name of new Set([...Object.keys(before.characters || {}), ...Object.keys(updated)])) {
       const fields: { [K in keyof ActorState]?: string | null } = {};
-      for (const key of ["posture", "clothing", "location"] as const) {
+      for (const key of actorFields) {
         const value = updated[name]?.[key].trim() || "";
         if (value !== (before.characters?.[name]?.[key] || "")) fields[key] = value || null;
       }
@@ -138,9 +146,10 @@ export function useRoleState(
     editing.value = false;
     error.value = "";
     scene.value = "";
+    storyTime.value = "";
     actors.value = [];
     newName.value = "";
   });
   onScopeDispose(() => { disposed = true; reset(); });
-  return { snapshot, busy, error, editing, scene, actors, newName, load, beginEdit, addActor, cancel, save };
+  return { snapshot, busy, error, editing, scene, storyTime, actors, newName, load, beginEdit, addActor, cancel, save };
 }

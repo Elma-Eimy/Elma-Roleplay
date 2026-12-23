@@ -4,11 +4,68 @@ import json
 from typing import Optional
 from .templates import replace_placeholders
 from .examples import _split_example_blocks, _parse_example_block
-from services.lorebook.parse_lorebook import normalize_lorebook_depth, normalize_lorebook_role
+from services.lorebook.lorebook_engine import _entry_value
+from services.lorebook.parse_lorebook import (
+    normalize_lorebook_depth,
+    normalize_lorebook_role,
+    normalize_probability,
+)
 
 LOREBOOK_CONTEXT_NOTE = (
     "以下为本回合触发的世界书背景设定："
 )
+PREFIX_LOREBOOK_POSITIONS = (
+    "before_char",
+    "after_char",
+    # 示例位置需要保留与角色卡示例的相对顺序及 user/assistant 角色。
+)
+
+
+def _is_constant_lorebook_entry(entry: dict) -> bool:
+    """判断世界书条目是否为无概率抖动的静态常驻条目。"""
+    raw_constant = _entry_value(entry, "constant", "constant_activation", default=False)
+    if isinstance(raw_constant, bool):
+        is_constant = raw_constant
+    elif isinstance(raw_constant, str):
+        is_constant = raw_constant.strip().lower() in {"true", "1", "yes"}
+    else:
+        is_constant = bool(raw_constant)
+    if not is_constant:
+        return False
+
+    use_probability = _entry_value(entry, "use_probability", "useProbability", default=True)
+    if isinstance(use_probability, str):
+        prob_enabled = use_probability.strip().lower() in {"true", "1", "yes"}
+    else:
+        prob_enabled = bool(use_probability)
+    if prob_enabled:
+        probability = normalize_probability(_entry_value(entry, "probability", default=100))
+        if probability < 100:
+            return False
+    return True
+
+
+def partition_lorebook_for_cache(
+    lorebook_res: dict,
+    *,
+    cache_friendly: bool,
+) -> tuple[dict, list[dict]]:
+    """启用缓存友好布局时，仅下沉角色定义前后的动态知识，示例仍由原编译器解析。"""
+    if not cache_friendly or not isinstance(lorebook_res, dict):
+        return lorebook_res, []
+
+    prefix_res = dict(lorebook_res)
+    deferred: list[dict] = []
+    for position in PREFIX_LOREBOOK_POSITIONS:
+        entries = lorebook_res.get(position) or []
+        kept = []
+        for entry in entries:
+            if _is_constant_lorebook_entry(entry):
+                kept.append(entry)
+            else:
+                deferred.append(entry)
+        prefix_res[position] = kept
+    return prefix_res, deferred
 
 
 def _entry_order(entry: dict) -> int:

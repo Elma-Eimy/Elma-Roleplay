@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import UploadFile, File, HTTPException, Depends
 import os
 import uuid
@@ -83,6 +84,9 @@ def get_settings():
         "temperature": config.LLM_TEMPERATURE,
         "reasoning_mode": config.LLM_REASONING_MODE,
         "context_history_limit": config.APP_CONTEXT_HISTORY_LIMIT,
+        "compression_min_batch_messages": config.APP_COMPRESSION_MIN_BATCH_MESSAGES,
+        "lorebook_cache_friendly": config.APP_LOREBOOK_CACHE_FRIENDLY,
+        "claude_prompt_cache": config.LLM_CLAUDE_PROMPT_CACHE,
         "retrieval_top_k": config.APP_RETRIEVAL_TOP_K,
         "retrieval_context_turns": config.APP_RETRIEVAL_CONTEXT_TURNS,
         "retrieval_query_max_chars": config.APP_RETRIEVAL_QUERY_MAX_CHARS,
@@ -144,3 +148,28 @@ async def text_to_speech(request: TTSRequest, db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"语音合成失败: {str(e)}")
 
+
+
+@router.get("/utils/dashboard/token-usage")
+def get_token_usage_dashboard(
+    days: int = 30,
+    tz_offset_minutes: int = 0,
+    task_type: Optional[str] = None,
+    model: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """聚合指定时间窗口与筛选条件下的 Token 消耗与 Prompt Caching 账本数据。"""
+    from services.infrastructure.usage_dashboard_service import (
+        get_token_usage_dashboard as aggregate_token_usage,
+    )
+
+    try:
+        return aggregate_token_usage(
+            db,
+            days=days,
+            tz_offset_minutes=tz_offset_minutes,
+            task_type=task_type,
+            model=model,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

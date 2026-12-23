@@ -263,3 +263,51 @@ test("buildThinkingLevelOptions and resolveActiveThinkingLevel handle toggle, al
     "disabled",
   );
 });
+
+test("prompt cache settings track dirty counts, patch payloads, and memory resets", () => {
+  const {
+    cloneAppSettings,
+    diffEngineSettings,
+    buildSettingsPatch,
+    countDirtyBySection,
+    resetSectionDefaults,
+    DEFAULT_SETTINGS,
+  } = loadDraftModule();
+
+  assert.equal(DEFAULT_SETTINGS.compression_min_batch_messages, 12);
+  assert.equal(DEFAULT_SETTINGS.lorebook_cache_friendly, true);
+  assert.equal(DEFAULT_SETTINGS.claude_prompt_cache, true);
+
+  const saved = cloneAppSettings(DEFAULT_SETTINGS);
+  const draft = cloneAppSettings(DEFAULT_SETTINGS);
+  draft.compression_min_batch_messages = 16;
+  draft.lorebook_cache_friendly = false;
+  draft.claude_prompt_cache = false;
+
+  const dirtyKeys = Array.from(diffEngineSettings(saved, draft)).sort();
+  assert.deepEqual(dirtyKeys, [
+    "claude_prompt_cache",
+    "compression_min_batch_messages",
+    "lorebook_cache_friendly",
+  ]);
+  assert.deepEqual(
+    { ...countDirtyBySection(dirtyKeys) },
+    { models: 0, generation: 0, memory: 3 },
+  );
+
+  const patch = buildSettingsPatch(saved, draft);
+  assert.deepEqual(
+    { ...patch },
+    {
+      compression_min_batch_messages: 16,
+      lorebook_cache_friendly: false,
+      claude_prompt_cache: false,
+    },
+  );
+
+  const resetMem = resetSectionDefaults(draft, "memory");
+  assert.equal(resetMem.compression_min_batch_messages, 12);
+  assert.equal(resetMem.lorebook_cache_friendly, true);
+  assert.equal(resetMem.claude_prompt_cache, true);
+  assert.deepEqual(Array.from(diffEngineSettings(saved, resetMem)), []);
+});

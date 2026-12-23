@@ -12,10 +12,12 @@ from core.config import settings
 from core.locking import is_session_locked
 from services.infrastructure.llm_provider import get_llm_provider
 from services.infrastructure.model_capabilities import auxiliary_controls
+from services.infrastructure.token_usage import usage_context
 from services.memory.session_memory_service import _get_persona
 from services.memory.memory_visibility import memory_view, memory_source_bound
 from services.memory.memory_manager import add_memory_chunk
-from services.memory.memory_facts import fact_sources_current
+from services.memory.memory_facts import fact_sources_current, verified_fact_messages
+from services.memory.graph_evidence import snapshot_sources
 from services.memory.memory_consolidation_guard import (
     build_consolidation_hints, filter_safe_groups, has_source_conflict, resolve_group_temporal,
 )
@@ -329,7 +331,8 @@ duplicate 要求各卡表达同一个命题、可以相互替代；互补信息�
 合并正文须独立可理解，4到500字符；理由1到160字符。信息不足或不能无损归并时跳过。
 仅返回 JSON：{"groups":[{"kind":"duplicate|event","source_ids":[1,2],"content":"合并正文","reason":"为什么可以整理"}]}。
 没有可整理项时返回 {"groups":[]}。"""
-        groups = _generate_typed_groups(system, sources)
+        with usage_context("memory", session_id):
+            groups = _generate_typed_groups(system, sources)
     # 模型调用结束后再开启写事务，扫描记录与预览原子保存。
     payload = {"sources": sources, "groups": groups, "scanned_count": len(sources),
                "remaining_count": remaining, "has_more": remaining > len(sources),
@@ -408,7 +411,7 @@ def apply(session_id, batch_id, selected_ids, db, expected_revision=0):
             if all(row.source_evidence_json for row in inputs):
                 by_mid = {}
                 for row in inputs:
-                    for item in json.loads(row.source_evidence_json):
+                    for item in snapshot_sources(verified_fact_messages(row, db)):
                         by_mid[item["id"]] = item
                 merged_evidence = [by_mid[mid] for mid in sorted(by_mid)]
             chunk = add_memory_chunk(

@@ -5,6 +5,8 @@
     :background-mode="backgroundMode"
     :profile="drawerProfile"
     :hide-delete="hideDelete"
+    memory-entry-label="成员记忆"
+    memory-entry-hint="查看群内与继承记忆"
     @close="emit('close')"
     @update:background-mode="emit('update:background-mode', $event)"
     @delete-session="emit('delete-session')"
@@ -99,6 +101,25 @@
       </view>
     </template>
 
+    <template #quick-secondary>
+      <view
+        class="drawer-quick-card"
+        :class="{ 'is-disabled': loadingAdoptedState || operationBusy }"
+        role="button"
+        :aria-disabled="loadingAdoptedState || operationBusy"
+        tabindex="0"
+        @tap="!(loadingAdoptedState || operationBusy) && emit('refresh-state')"
+        @keydown.enter.prevent="!(loadingAdoptedState || operationBusy) && emit('refresh-state')"
+        @keydown.space.prevent="!(loadingAdoptedState || operationBusy) && emit('refresh-state')"
+      >
+        <view class="drawer-quick-icon-wrap">
+          <image class="drawer-quick-icon" src="/static/icons/drawer_sync.svg" mode="aspectFit" />
+        </view>
+        <text class="drawer-quick-title">刷新状态</text>
+        <text class="drawer-quick-hint">{{ loadingAdoptedState ? '正在同步…' : '同步本轮采用状态' }}</text>
+      </view>
+    </template>
+
     <template #role-state>
       <view class="panel-section">
         <text v-if="loadingAdoptedState" class="drawer-inline-hint">正在同步成员状态…</text>
@@ -115,15 +136,6 @@
         <text v-else class="drawer-inline-hint">
           {{ operationBusy ? '正在生成，完成后同步当前状态。' : '状态尚未同步，请刷新后查看。' }}
         </text>
-        <view
-          class="action-btn outline"
-          :class="{ 'is-disabled': loadingAdoptedState || operationBusy }"
-          role="button"
-          @tap="!(loadingAdoptedState || operationBusy) && emit('refresh-state')"
-        >
-          <image class="btn-icon" src="/static/icons/drawer_sync.svg" mode="aspectFit" />
-          <text class="btn-text">刷新状态</text>
-        </view>
       </view>
     </template>
 
@@ -154,7 +166,7 @@
       </view>
     </template>
 
-    <template #extra-tools>
+    <template #story-extra>
       <view class="panel-section">
         <view class="section-head-row">
           <text class="section-title">共同设定</text>
@@ -212,6 +224,9 @@
           起点好感：{{ member.state.affection_score ?? '未记录' }} · 起点心情：{{ member.state.current_mood || '未记录' }}
         </text>
       </view>
+    </template>
+
+    <template #settings-extra>
 
       <view class="panel-section">
         <text class="section-title">聊天节奏</text>

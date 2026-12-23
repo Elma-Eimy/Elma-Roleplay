@@ -10,6 +10,23 @@
     @open-memory-view="emit('open-memory-view')"
     @open-prompt-preview="emit('open-prompt-preview')"
   >
+    <template #quick-secondary>
+      <view
+        class="drawer-quick-card"
+        role="button"
+        tabindex="0"
+        @tap="emit('open-branch-tree')"
+        @keydown.enter.prevent="emit('open-branch-tree')"
+        @keydown.space.prevent="emit('open-branch-tree')"
+      >
+        <view class="drawer-quick-icon-wrap">
+          <image class="drawer-quick-icon" src="/static/icons/char_branch.svg" mode="aspectFit" />
+        </view>
+        <text class="drawer-quick-title">故事分支</text>
+        <text class="drawer-quick-hint">查看或分叉故事线</text>
+      </view>
+    </template>
+
     <template #role-state>
       <view class="panel-section">
         <RoleStatePanel
@@ -61,21 +78,14 @@
       </text>
     </template>
 
-    <template #after-settings>
-      <view class="panel-section">
-        <text class="section-title">平行宇宙</text>
-        <view class="action-btn outline" @tap="emit('open-branch-tree')">
-          <image class="btn-icon" src="/static/icons/char_branch.svg" mode="aspectFit" />
-          <text class="btn-text">查看分支时空树</text>
-        </view>
-      </view>
-    </template>
-
     <template #memory-extra>
-      <MemoryProcessingPanel :session-id="sessionId" />
-      <view class="action-btn outline" @tap="updateCognition">
-        <image class="btn-icon" src="/static/icons/drawer_sync.svg" mode="aspectFit" />
-        <text class="btn-text">更新微观认知</text>
+      <view class="panel-section">
+        <text class="section-title">记忆与认知同步</text>
+        <MemoryProcessingPanel :session-id="sessionId" />
+        <view class="action-btn outline" @tap="updateCognition">
+          <image class="btn-icon" src="/static/icons/drawer_sync.svg" mode="aspectFit" />
+          <text class="btn-text">更新微观认知</text>
+        </view>
       </view>
     </template>
   </ChatDrawer>

@@ -6,7 +6,7 @@
 
 ## Current role state
 
-`GET /sessions/{session_id}/role-state` returns `{session_id, revision, state}`. `revision` is a 64-character SHA-256 digest of the branch baseline and active message/state sequence. `state` contains optional `scene` and `characters`, where character names map to optional `posture`, `clothing`, and `location` strings. Unknown fields may be absent; an explicitly cleared scene is `null` and does not restore the opening location.
+`GET /sessions/{session_id}/role-state` returns `{session_id, revision, state}`. `revision` is a 64-character SHA-256 digest of the branch baseline and active message/state sequence. `state` contains optional `scene`, `time` (story time) and `characters`. Character names map to optional strings `posture`, `clothing`, `location`, `activity`, `holding`, `intent`, `plans`, `relationship`, `feelings` and `attitude`. Unknown fields may be absent; an explicitly cleared scene is `null` and does not restore the opening location.
 
 `PUT /sessions/{session_id}/role-state` accepts:
 
@@ -16,15 +16,16 @@
   "expected_revision": "0000000000000000000000000000000000000000000000000000000000000000",
   "patch": {
     "scene": "客厅",
-    "characters": {"露娜": {"posture": "坐在沙发上", "clothing": "白色衬衫", "location": "窗边"}}
+    "time": "傍晚",
+    "characters": {"露娜": {"relationship": "老友", "feelings": "信赖、戒备", "intent": null, "plans": "周末一起看展", "posture": "坐在沙发上", "clothing": "白色衬衫", "location": "窗边"}}
   }
 }
 ```
 
-- Returns the updated GET shape. Omitted fields remain unchanged; manual `null` or empty string clears a field. Clearing all known fields removes that character's state. Scene limit: 300 characters; character names: 1–50 characters; posture/clothing/location: 1–200 characters; at most 8 characters in the resulting state. Up to 16 character entries are allowed in a manual patch to clear old entries while adding new ones. Unknown keys, invalid types, oversized payloads or invalid revisions return `422`.
+- Returns the updated GET shape. Omitted fields remain unchanged; manual `null` or empty string clears a field. Clearing all known fields removes that character's state. Scene limit: 300 characters; character names: 1–50 characters; time: 1–50 characters; each actor field: 1–200 characters; at most 8 characters in the resulting state. Up to 16 character entries are allowed in a manual patch to clear old entries while adding new ones. Unknown keys, invalid types, oversized payloads or invalid revisions return `422`.
 - Missing session/persona returns `404`. A stale revision or a session currently generating a reply returns `409`. Corrections attach to the latest active local message, or the baseline when no messages exist, and affect subsequent prompt assembly. Reads do not call an LLM.
-- Chat generation must append an increment such as `<state_update>{"scene":"客厅","characters":{"露娜":{"posture":"站着"}}}</state_update>` after reply/status when state changes or is first explicitly described; the entire increment may be omitted when nothing changes. This is an internal model-output protocol, not an extra SSE event. Only changed or first explicitly described fields are emitted; omitted updates preserve state. LLM patches cannot clear fields or use nulls. Invalid patches are ignored atomically while reply/status are retained; raw state tags never enter stored reply text or streamed body chunks.
-- Active candidates determine state. Regeneration starts before the replaced candidate; branches snapshot only their selected message boundary. Editing assistant text invalidates that message's model-derived patch, preserving manual corrections. Existing emotion/affection behavior remains separate. See [role-state behavior](../../docs/features/ROLE_STATE.md) for scope and limitations.
+- Chat generation must append an increment such as `<state_update>{"scene":"客厅","characters":{"露娜":{"posture":"站着"}}}</state_update>` after reply/status when state changes or is first explicitly described; return `<state_update>{}</state_update>` when nothing changes. This is an internal model-output protocol, not an extra SSE event. Scene, time, location and pending intentions may be restated for continuity; omitted updates preserve state. LLM patches can use null only to clear `activity`, `holding`, `intent` or `plans`. Clearing the immediate intent leaves future plans intact. `plans` is a single string containing the remaining commitments. A model-only `location` object with `scene` and `position` is split into the existing scene and location strings before validation. HTTP clients continue to send flat strings. Model-only normalization skips extra keys and empty placeholders, and converts short lists of feelings to text. Invalid patches after normalization are ignored atomically while reply and mood are retained; raw state tags never enter stored reply text or streamed body chunks.
+- Active candidates determine state. Regeneration starts before the replaced candidate; branches snapshot only their selected message boundary. Editing assistant text invalidates that message's model-derived patch, preserving manual corrections. New stories start at 50 affection. Existing scores and inherited scores are preserved. For three-part model outputs, a nonzero change requires an affection event and a relationship field in the validated update. See [role-state behavior](../../docs/features/ROLE_STATE.md) for scope and limitations.
 
 
 立绘管理和会话选图见 [角色与立绘接口](CHARACTERS.md#manual-character-portraits)。
@@ -312,6 +313,94 @@
   }
   ```
 
+## GET `/sessions/{session_id}/knowledge-graph`
+
+只读返回当前单聊故事线可见且证据仍然有效的知识图谱实体、关系三元组及支撑记忆摘要，严格遵守分支 `fork_message_id` 与平行分支隔离规则，且不返回未确认最后一轮的数据。
+
+关系保留原始 `relation_type`，新增 `relation_label` 用于展示。标准词及已知别名返回中文（如 `trusts` 对应“信任”），自定义词无映射时返回原值。目标是物品时，自认和未参与的展示标签可补上描述与来源原文共同指明的行为，例如“自认伪造”。指向职业词条的医生、领航员关系显示为“职业”。历史关系沿用原方向。旧服务未提供此字段时，客户端回退到 `relation_type`。
+
+单聊知情关系从人物指向具名事项。图谱用 `witnessed`（亲眼目睹）、`was_told`（被告知）、`aware_of`（已知情）、`unaware_of`（尚不知情）区分依据。`was_told` 的起点是接收者，传话人保留在经核验的描述中。`knows` 仍指认识某人。同一人物对同一事项的相反当前状态按证据顺序更新，旧状态显示为历史，不推断其他人也知道。
+
+明确的曾任职务（`former_captain_of`、`former_leader_of` 及已知同义词）返回 `temporal_status: historical`，只取历史证据中的时间说明，没有则 `temporal_note` 为 null。该展示规则也适用于旧记录，不改写支持卡或同卡的其他关系。
+
+实体的 `id` 通常是当前展示版本的记录号，`entity_id` 是同一故事内跨版本定位档案的数字标识，`merged_entity_ids` 列出当前合并到该实体的其他标识。刷新时可用上次的 `entity_id` 匹配这两个字段。身份纠正后以最新响应为准，不跨故事复用映射。旧服务缺少新字段时客户端沿用 `key`。
+
+当前故事的原文与图谱记忆都明确区分同名者时，实体名称和关系端点可带限定称呼，如“医生林夏”和“记者林夏”。仅有同名声明也返回相应人物档案。限定称呼的 `entity_id` 使用负数，尚无个人记录时 `id` 也使用该负数。客户端应将编号视作不透明标识。不能唯一归属的关系暂不展示，原记忆仍可在手记查看。实体的 `memory_ids` 可包含区分两人的依据。
+
+实体键及关系端点按当前可见的唯一别名链解析，可能随更名、证据修正而变化。对仍有证据的相反当前状态，旧边可显示为 `historical`。移交事件中明确指向现在的保管状态可显示为 `current`。这些状态不改写原记忆卡。详见[跨批次身份、关系和认知](../features/GRAPH_MEMORY_CONSISTENCY.md#跨批次身份关系和认知)。
+
+* **Response (200 OK)**:
+  ```json
+  {
+    "session_id": 1,
+    "default_focus_key": "林深",
+    "stats": {
+      "entity_count": 2,
+      "relation_count": 1,
+      "local_entity_count": 2,
+      "inherited_entity_count": 0
+    },
+    "entities": [
+      {
+        "key": "林深",
+        "id": 10,
+        "entity_id": 10,
+        "merged_entity_ids": [],
+        "name": "林深",
+        "aliases": ["阿深"],
+        "entity_type": "person",
+        "description": "旧城书店店主",
+        "is_local": true,
+        "degree": 1,
+        "memory_ids": [1]
+      },
+      {
+        "key": "樱花签",
+        "id": 11,
+        "entity_id": 11,
+        "merged_entity_ids": [],
+        "name": "樱花签",
+        "aliases": [],
+        "entity_type": "object",
+        "description": "林深赠予的书签",
+        "is_local": true,
+        "degree": 1,
+        "memory_ids": [1]
+      }
+    ],
+    "relations": [
+      {
+        "id": 5,
+        "source_key": "林深",
+        "source_name": "林深",
+        "target_key": "樱花签",
+        "target_name": "樱花签",
+        "relation_type": "赠送",
+        "relation_label": "赠送",
+        "description": "林深在下雨天送出了樱花签。",
+        "importance": 0.85,
+        "temporal_status": "unknown",
+        "temporal_note": null,
+        "is_local": true,
+        "memory_ids": [1]
+      }
+    ],
+    "evidence_memories": [
+      {
+        "id": 1,
+        "content": "下雨天林深把一枚樱花签送给了我。",
+        "memory_type": "event",
+        "importance_score": 0.85,
+        "is_local": true,
+        "created_at": "2026-05-23T16:00:19"
+      }
+    ]
+  }
+  ```
+* **Errors**:
+  - `404 Not Found`: 会话不存在或缺少对应 `SessionPersona`。
+  - `409 Conflict`: 请求的 `session_id` 属于群聊会话而非单聊会话。
+
 ## GET `/sessions/{session_id}/memories`
 * **Query Parameters**:
   - `q`: Optional content keyword, at most 200 characters.
@@ -373,6 +462,22 @@
   created on one child branch does not globally invalidate the same old memory on its
   parent or sibling branches. Superseded records remain stored, but are excluded by
   the default `status=active`. Use `status=superseded` or `status=all` to retrieve them.
+
+## GET `/sessions/{session_id}/memories/{memory_id}`
+
+在当前单聊故事线内按 ID 查看记忆，不受列表分页或搜索影响。不可见或不存在的卡返回 404。返回示例（200）如下。
+
+```json
+{
+  "session_id": 1,
+  "memory": {"id": 9, "content": "用户喜欢雨天。", "memory_type": "fact", "importance_score": 0.8, "is_local": true, "created_at": "2026-12-20T10:00:00", "origin_session_id": 1, "source_start_message_id": 12, "source_message_id": 12, "supersedes_id": null, "is_superseded": false, "consolidation_id": null},
+  "origins": [],
+  "source_status": "verified",
+  "messages": [{"id": 12, "role": "user", "content": "我喜欢雨天。"}]
+}
+```
+
+`origins` 是可见的直接前一版或整理原卡，结构同列表项。仅 `verified` 返回按 ID 升序排列的来源原文，逐条核验消息指纹、确认边界与有效版本。缺少证据或整理摘要返回 `unavailable`，证据失效返回 `invalid`，两者的 `messages` 均为空。不会以消息范围补入未引用的对话。同一事实有多组来源时，优先返回原始组，失效后按记录顺序返回第一组完整有效且在分叉边界内的来源。此时 `messages` 的 ID 可不同于卡片保留的首次来源范围，不混合多组原文。该验证针对来源消息，手动修订的卡片可能与对话措辞不同。
 
 ## POST `/sessions/{session_id}/memories`
 

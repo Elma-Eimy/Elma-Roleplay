@@ -92,3 +92,61 @@ test("server saves reset live stores and reject old history, details and charact
   f.events.notifyServerChange();
   assert.equal(chat.activeSessionId, 30); assert.equal(persona.activeCharacter.id, 30);
 });
+
+test("request rejects non-JSON HTML and empty/null payloads on HTTP 200 while parsing valid JSON strings", async () => {
+  const f = connectionFixture();
+  let mockData;
+  let mockStatus = 200;
+  f.uni.request = (options) => {
+    options.success({ statusCode: mockStatus, data: mockData });
+  };
+
+  mockData = "<!DOCTYPE html><html><body>SPA</body></html>";
+  await assert.rejects(f.config.request("/characters"), /非 JSON 响应/);
+
+  mockData = '{"characters":[]}';
+  const parsed = await f.config.request("/characters");
+  assert.equal(JSON.stringify(parsed), '{"characters":[]}');
+
+  mockData = "";
+  await assert.rejects(f.config.request("/characters"), /无效的响应结构/);
+
+  mockData = null;
+  await assert.rejects(f.config.request("/characters"), /无效的响应结构/);
+
+  mockStatus = 204;
+  mockData = "";
+  assert.equal(await f.config.request("/characters"), undefined);
+});
+
+test("loadCharacters rejects malformed responses without corrupting existing characterList", async (t) => {
+  setActivePinia(createPinia());
+  const f = connectionFixture();
+  let response = {};
+  const load = createLoader({
+    mocks: {
+      "@/api/config": f.config,
+      "@/utils/connectionEvents": f.events,
+      "@/api/sessions": { getSession: async () => ({}) },
+      "@/api/characters": {
+        getCharacters: async () => response,
+        getCharacter: async () => ({}),
+        deleteCharacter: async () => ({}),
+      },
+    },
+    globals: { uni: f.uni, console: { ...console, error() {} } },
+  });
+  const persona = load("store/personaStore.ts").usePersonaStore();
+  t.after(() => persona.$dispose());
+
+  persona.characterList = [{ id: 1, name: "Alice" }];
+  response = {};
+  assert.equal(await persona.loadCharacters(24, 0, false), 0);
+  assert.deepEqual(persona.characterList, [{ id: 1, name: "Alice" }]);
+  assert.equal(persona.isLoadingCharacters, false);
+
+  response = null;
+  assert.equal(await persona.loadCharacters(24, 0, false), 0);
+  assert.deepEqual(persona.characterList, [{ id: 1, name: "Alice" }]);
+  assert.equal(persona.isLoadingCharacters, false);
+});

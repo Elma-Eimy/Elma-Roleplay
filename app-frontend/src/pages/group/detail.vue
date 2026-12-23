@@ -74,30 +74,10 @@
           @round-action="onRoundAction"
         />
         <view v-if="group" class="group-composer">
-          <view v-if="composerFeedback" class="composer-feedback" :class="{ 'is-error': !!operationError }" role="status">
+          <view v-if="showFeedbackBanner" class="composer-feedback" :class="{ 'is-error': !!operationError }" role="status">
             <text class="feedback-copy">{{ composerFeedback }}</text>
             <button v-if="historyStale && !operationBusy" class="feedback-action" :disabled="loading || loadingRounds" @tap="refreshRounds">刷新</button>
             <button v-else-if="operationError && (pending || current?.active_operation)" class="feedback-action" :disabled="recovering || submitting || loading" @tap="state.recover">{{ recovering ? '查询中' : '查询结果' }}</button>
-          </view>
-          <view class="group-composer-toolbar" :class="{ 'is-immersive': isImmersive && !isSplitStage }">
-            <view
-              class="composer-tool-pill is-observe"
-              :class="{ 'is-disabled': !canObserve }"
-              role="button"
-              :aria-disabled="!canObserve"
-              @tap="canObserve && observe()"
-            >
-              <text class="composer-tool-text">先不插话 · 继续聊</text>
-            </view>
-            <view
-              class="composer-tool-pill is-pacing"
-              :class="{ 'is-disabled': pacingControlDisabled }"
-              role="button"
-              :aria-disabled="pacingControlDisabled"
-              @tap="!pacingControlDisabled && cyclePacing()"
-            >
-              <text class="composer-tool-text">节奏 · {{ pacingCompactLabel }}</text>
-            </view>
           </view>
           <ChatComposer
             :model-value="optimisticUserContent ? '' : draft"
@@ -113,6 +93,7 @@
             :disabled="composerDisabled"
             :send-disabled="!canSendEffective"
             :character-name="group.title || '群聊成员'"
+            :placeholder="composerPlaceholder"
             :maxlength="20000"
             @update:model-value="draft = $event"
             @open-model-settings="openModelSettings"
@@ -120,7 +101,48 @@
             @line-change="followNewContent"
             @send="send"
             @stop="stopGeneration"
-          />
+          >
+            <template #toolbar-extra>
+              <view
+                class="composer-meta-pill is-pacing"
+                :class="{
+                  'is-disabled': pacingControlDisabled,
+                  'is-immersive': isImmersive && !isSplitStage,
+                }"
+                role="button"
+                :aria-label="`切换聊天节奏，当前：${pacingCompactLabel}`"
+                :aria-disabled="pacingControlDisabled"
+                tabindex="0"
+                @tap="!pacingControlDisabled && cyclePacing()"
+                @keydown.enter.prevent="!pacingControlDisabled && cyclePacing()"
+                @keydown.space.prevent="!pacingControlDisabled && cyclePacing()"
+              >
+                <text class="composer-meta-key">节奏</text>
+                <text class="composer-meta-sep">·</text>
+                <text class="composer-meta-value">{{ pacingCompactLabel }}</text>
+              </view>
+            </template>
+            <template #toolbar-right>
+              <view
+                class="composer-meta-pill is-observe"
+                :class="{
+                  'is-disabled': !canObserve,
+                  'is-subdued': canObserve && hasDraftContent,
+                  'is-immersive': isImmersive && !isSplitStage,
+                }"
+                role="button"
+                aria-label="先不插话，让角色继续聊"
+                :aria-disabled="!canObserve"
+                tabindex="0"
+                @tap="canObserve && observe()"
+                @keydown.enter.prevent="canObserve && observe()"
+                @keydown.space.prevent="canObserve && observe()"
+              >
+                <text class="composer-meta-label">继续聊</text>
+                <text class="composer-meta-arrow">›</text>
+              </view>
+            </template>
+          </ChatComposer>
         </view>
       </view>
     </view>
@@ -377,6 +399,14 @@ const composerFeedback = computed(() => resolveGroupComposerFeedback({
   canSend: canSend.value,
   rounds: rounds.value,
 }));
+const isSoftTurnFeedback = computed(() =>
+  !operationError.value
+  && !historyStale.value
+  && !operationBusy.value
+  && composerFeedback.value === "轮到你了"
+);
+const showFeedbackBanner = computed(() => !!composerFeedback.value && !isSoftTurnFeedback.value);
+const composerPlaceholder = computed(() => (isSoftTurnFeedback.value ? "轮到你了，写下接下来的故事…" : ""));
 const palette = STORY_PALETTES[0];
 const paletteStyle = { '--story-accent': palette.color, '--story-soft': palette.soft, '--story-mist': palette.mist };
 const hasGreetings = computed(() => !!group.value?.members.some(member => member.greeting_content?.trim()));
@@ -538,6 +568,7 @@ const optimisticObserve = computed(() => (
     && submittedMode.value === "observe"
 ));
 const composerDisabled = computed(() => !!optimisticUserContent.value || optimisticObserve.value);
+const hasDraftContent = computed(() => !optimisticUserContent.value && draft.value.trim().length > 0);
 const canSendEffective = computed(() => canSend.value && !allActiveMembersMuted.value && !memberMutating.value);
 const canGenerateEffective = computed(() => canGenerate.value && !allActiveMembersMuted.value && !memberMutating.value);
 const canRegenerateEffective = computed(() => canRegenerate.value && !allActiveMembersMuted.value && !memberMutating.value);

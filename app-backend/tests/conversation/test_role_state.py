@@ -139,9 +139,93 @@ class RoleStateTests(unittest.TestCase):
         messages = build_chat_messages(self.character, None, [], "继续", current_role_state={"scene": "客厅"}, retrieved_memories=[{"content": "曾在卧室"}])
         self.assertIn('"scene": "客厅"', messages[-3]["content"])
         self.assertIn("优先于召回的旧记忆", messages[-3]["content"])
-        self.assertIn("全部未变化时省略整个 state_update", messages[-1]["content"])
-        self.assertIn("有明确变化或首次明确描述时，必须", messages[-1]["content"])
-        self.assertIn("发生状态变化时的 state_update", messages[-1]["content"])
+        self.assertLess(messages[-3]["content"].index("<recalled_memories>"),
+                        messages[-3]["content"].index("<current_role_state>"))
+        self.assertIn("没有变化也必须输出 <state_update>{}</state_update>", messages[-1]["content"])
+        self.assertIn("首次明确或已改变", messages[-1]["content"])
+        self.assertIn("不决定关系阶段", messages[-1]["content"])
+
+    def test_intent_completion_and_relationship_follow_candidates_and_manual_time(self):
+        actor = {"activity": "排队", "holding": "书", "intent": "归还", "relationship": "同学",
+                 "feelings": "欣赏、戒备", "attitude": "愿意合作但仍有顾虑"}
+        self.reply(self.user(), {"time": "清晨", "characters": {"露娜": actor}})
+        uid = self.user()
+        old = self.reply(uid, {"time": "午后", "characters": {"露娜": {
+            "activity": None, "holding": None, "intent": None, "feelings": "信任"}}})
+        self.reply(uid, old=old)
+        self.assertEqual(actor, get_state(self.sid, self.db)["state"]["characters"]["露娜"])
+        switch_candidate(old, self.db)
+        current = get_state(self.sid, self.db)
+        self.assertEqual({"relationship": "同学", "feelings": "信任", "attitude": actor["attitude"]},
+                         current["state"]["characters"]["露娜"])
+        updated = update_state(self.sid, {"time": None}, current["revision"], self.db)
+        self.assertIsNone(updated["state"]["time"])
+
+    def test_plans_survive_immediate_completion_and_replay_per_candidate(self):
+        from services.conversation.reply_parser import extract_xml_block
+        import json
+
+        def model(fields):
+            data = json.dumps({"characters": {"露娜": fields}})
+            return extract_xml_block(f"<reply>正文</reply><state_update>{data}</state_update>")["role_state_patch"]
+
+        self.reply(self.user(), model({"intent": "交表", "plans": "周六购物；周日看展", "holding": "笔"}))
+        uid = self.user()
+        done = self.reply(uid, model({"intent": None, "holding": None}))
+        self.assertEqual({"plans": "周六购物；周日看展"}, get_state(self.sid, self.db)["state"]["characters"]["露娜"])
+        self.reply(uid, model({"plans": "周六购物"}), old=done)
+        self.assertEqual({"plans": "周六购物", "intent": "交表", "holding": "笔"},
+                         get_state(self.sid, self.db)["state"]["characters"]["露娜"])
+        switch_candidate(done, self.db)
+        self.reply(self.user(), model({"plans": None}))
+        self.assertNotIn("characters", get_state(self.sid, self.db)["state"])
+        branch = create_session_service(self.character.id, self.sid, "分支", None, done, self.db)
+        self.assertEqual({"plans": "周六购物；周日看展"},
+                         get_state(branch["session_id"], self.db)["state"]["characters"]["露娜"])
+
+    def test_state_review_uses_only_current_actors_and_preserves_user_input(self):
+        def contract(actors):
+            messages = build_chat_messages(self.character, None, [], "次日清晨",
+                current_role_state={"characters": actors})
+            self.assertEqual({"role": "user", "content": "次日清晨"}, messages[-2])
+            return messages[-1]["content"]
+
+        initial = contract({})
+        self.assertIn("关系尚未建档", initial)
+        self.assertNotIn("本轮有旧意图", initial)
+        self.assertIn("affection_change 默认为 0", initial)
+        self.assertIn("换场、跨日、跳时", initial)
+        pending = contract({"露娜": {"relationship": "同学", "intent": "秘密内容"}})
+        self.assertIn("本轮有旧意图", pending)
+        self.assertIn("scene、time、人物 location", pending)
+        self.assertNotIn("秘密内容", pending)
+        self.assertNotIn("关系尚未建档", pending)
+        mixed = contract({"露娜": {"relationship": "同学"}, "小月": {"holding": "笔"}})
+        self.assertIn("关系尚未建档", mixed)
+        self.assertNotIn("本轮有旧意图", mixed)
+        scheduled = contract({"露娜": {"plans": "秘密约定"}})
+        self.assertIn("已有后续计划", scheduled)
+        self.assertNotIn("秘密约定", scheduled)
+        self.assertIn("同时写 scene 与 position", scheduled)
+        self.assertIn("空手写 null", scheduled)
+
+    def test_new_story_has_room_for_negative_change_and_preserves_existing_score(self):
+        from core.models import SessionPersona
+        persona = self.db.get(SessionPersona, self.pid)
+        self.assertEqual(50, persona.affection_score)
+        persona.affection_score = 13
+        self.db.commit()
+        mid = self.reply(self.user())
+        branch = create_session_service(self.character.id, self.sid, "分支", None, mid, self.db)
+        self.assertEqual(13, self.db.get(SessionPersona, branch["persona_id"]).affection_score)
+
+    def test_history_teaches_real_delta_and_explicit_no_change(self):
+        history = [{"role": "assistant", "content": "走到窗边", "role_state_patch": '{"scene":"窗边"}'},
+                   {"role": "assistant", "content": "嗯"}]
+        messages = build_chat_messages(self.character, None, history, "继续")
+        replies = [item["content"] for item in messages if item["role"] == "assistant"]
+        self.assertTrue(replies[-2].endswith('<state_update>{"scene":"窗边"}</state_update>'))
+        self.assertTrue(replies[-1].endswith("<state_update>{}</state_update>"))
 
     def test_api_rejects_invalid_fields_stale_edits_and_edits_during_generation(self):
         app = create_app()

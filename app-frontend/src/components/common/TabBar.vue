@@ -1,5 +1,8 @@
 <template>
-  <view class="tabbar-container">
+  <view
+    class="tabbar-container"
+    :class="[`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`, { 'is-android': isAndroid }]"
+  >
     <view class="tabbar-panel">
       <!-- 标签页：会话列表 -->
       <view
@@ -45,6 +48,28 @@
         </view>
       </view>
 
+      <!-- 标签页：总览 -->
+      <view
+        class="tab-item"
+        :class="{ 'is-active': activeTab === 'dashboard' }"
+        role="button"
+        aria-label="总览"
+        :aria-current="activeTab === 'dashboard' ? 'page' : undefined"
+        tabindex="0"
+        @tap="switchTab('/pages/dashboard/index')"
+        @keydown.enter.prevent="switchTab('/pages/dashboard/index')"
+        @keydown.space.prevent="switchTab('/pages/dashboard/index')"
+      >
+        <view class="tab-pill">
+          <image
+            class="tab-icon"
+            :src="activeTab === 'dashboard' ? '/static/icons/tab_dashboard_active.svg' : '/static/icons/tab_dashboard.svg'"
+            mode="aspectFit"
+          />
+          <text class="tab-label">总览</text>
+        </view>
+      </view>
+
       <!-- 标签页：设置 -->
       <view
         class="tab-item"
@@ -71,23 +96,54 @@
 </template>
 
 <script setup lang="ts">
+import { useChatSettingsStore } from "@/store/chatSettingsStore";
+
 const props = defineProps<{
-  activeTab: "index" | "character" | "settings";
+  activeTab: "index" | "character" | "dashboard" | "settings";
 }>();
+
+const chatSettingsStore = useChatSettingsStore();
+
+let isAndroid = false;
+// #ifdef APP-PLUS
+try {
+  isAndroid = uni.getSystemInfoSync().platform === "android";
+} catch {
+  isAndroid = false;
+}
+// #endif
 
 const switchTab = (url: string) => {
   const targetTab = url.includes("/character/")
     ? "character"
-    : url.includes("/settings/")
-      ? "settings"
-      : "index";
+    : url.includes("/dashboard/")
+      ? "dashboard"
+      : url.includes("/settings/")
+        ? "settings"
+        : "index";
 
   if (targetTab === props.activeTab) return;
 
+  const readErrMsg = (err: unknown) =>
+    err && typeof err === "object" && "errMsg" in err && typeof (err as { errMsg?: unknown }).errMsg === "string"
+      ? (err as { errMsg: string }).errMsg
+      : "";
+
   uni.switchTab({
     url,
-    // 避免快速重复点击导航时产生未处理的 Promise 拒绝。
-    fail: () => {},
+    fail: (err) => {
+      if (/locked/i.test(readErrMsg(err))) return;
+      uni.reLaunch({
+        url,
+        fail: (relaunchErr) => {
+          const detail = readErrMsg(relaunchErr) || readErrMsg(err);
+          uni.showToast({
+            title: detail ? `页面切换失败：${detail}` : "页面切换失败，请重试",
+            icon: "none",
+          });
+        },
+      });
+    },
   });
 };
 </script>
@@ -110,15 +166,20 @@ const switchTab = (url: string) => {
   display: flex;
   justify-content: space-around;
   align-items: center;
-  width: 90vw;
-  max-width: 600rpx;
+  width: 92vw;
+  max-width: 680rpx;
   height: 110rpx;
-  background-color: var(--app-color-surface-translucent, rgba(255, 255, 255, 0.88));
+  background-color: var(--app-color-surface-elevated, rgba(255, 255, 255, 0.92));
   backdrop-filter: blur(24px);
-  border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
+  border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
   border-radius: 55rpx;
   box-shadow: var(--app-shadow-raised, 0 20rpx 52rpx rgba(45, 72, 62, 0.12));
   padding: 0 16rpx;
+}
+
+.tabbar-container.is-android .tabbar-panel {
+  backdrop-filter: none;
+  background-color: var(--app-color-surface, #ffffff);
 }
 
 .tab-item {
@@ -151,7 +212,7 @@ const switchTab = (url: string) => {
 
 .tab-item.is-active .tab-pill {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  border-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
+  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .tab-item:active {

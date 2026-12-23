@@ -2,7 +2,7 @@
 
 [API 总表](../../API_TABLE.md) · [接口维护与校验](README.md)
 
-快速定位：[服务检查](#get-) · [配置](#get-utilssettings) · [语音](#post-utilstts) · [音频下载](#get-audiofilename)
+快速定位：[服务检查](#get-) · [配置](#get-utilssettings) · [Token 账本](#get-utilsdashboardtoken-usage) · [语音](#post-utilstts) · [音频下载](#get-audiofilename)
 
 ## GET `/`
 * **Response (200 OK)**:
@@ -66,6 +66,9 @@
     "temperature": 0.7,
     "reasoning_mode": false,
     "context_history_limit": 10,
+    "compression_min_batch_messages": 12,
+    "lorebook_cache_friendly": true,
+    "claude_prompt_cache": true,
     "retrieval_top_k": 3,
     "retrieval_context_turns": 3,
     "retrieval_query_max_chars": 2400,
@@ -92,7 +95,7 @@
 * `chat_thinking_mode` controls thinking independently of `default_chat_model`; `reasoning_mode` remains a boolean compatibility alias. Conflicting aliases return `400`. Nullable task efforts do not inherit chat effort. Fixed-thinking models cannot be explicitly disabled. Invalid model combinations return `400`, malformed fields return `422`.
 * Updates are serialized, fully validated and atomically saved before runtime publication. Save failures return `500` and retain the old file and runtime state. The new frontend omits `reasoning_mode` when sending `chat_thinking_mode`.
 * Implicit defaults for fixed-thinking models are normalized to `enabled`, so a complete GET response can be saved unchanged. Explicitly disabling such a model still returns `400`. An empty model capability `efforts` list suppresses the effort parameter, including inherited or explicitly supplied effort values.
-* **Supported fields**: Only fields declared by `app-backend/schemas.py::SettingsUpdate` are accepted. Retrieval scoring weights, ancestor weight, deduplication threshold, and graph thresholds are not exposed by this HTTP API; edit YAML and restart for those settings. `memory_handoff_margin` is accepted by PUT but is not currently included in the GET response.
+* **Supported fields**: Only fields declared by `app-backend/schemas.py::SettingsUpdate` are accepted (including `compression_min_batch_messages` in `4–30`, `lorebook_cache_friendly`, and `claude_prompt_cache`). Retrieval scoring weights, ancestor weight, deduplication threshold, and graph thresholds are not exposed by this HTTP API; edit YAML and restart for those settings. `memory_handoff_margin` is accepted by PUT but is not currently included in the GET response.
 * **Request (JSON)**: *(All fields optional)*
 <!-- request-example: PUT /utils/settings -->
   ```json
@@ -117,6 +120,118 @@
     }
   }
   ```
+
+## GET `/utils/dashboard/token-usage`
+
+聚合读取指定时间窗口与可选维度的 Token 消耗、Prompt Caching 命中率、按任务与按模型分布，以及最新 15 条调用流水（删除历史故事后仍保留历史账本记录，关联故事标题会回退为 `null`）。
+
+* 缓存命中率按缓存读取量除以总输入量计算。使用 Anthropic 原生字段时，总输入包含普通输入、缓存写入和缓存读取；已有 OpenAI 兼容字段 prompt_tokens 时直接使用该总数。缓存写入计入未命中输入，不单独列出。上游未报告用量时仅统计调用和耗时。
+* 查询全部历史时，range.start_date 取筛选后首条流水的本地日期，空结果取当天。汇总、峰值和分布覆盖全部匹配记录，daily_trend 最多返回最近 365 个自然日。
+
+* **Query Parameters**:
+  - `days`: 整数，`0` 表示全部历史，`1–365` 表示按本地自然日计算的最近天数，默认 `30`。
+  - `tz_offset_minutes`: 客户端相对 UTC 的分钟偏移（`[-720, 840]`，例如东八区 `480`），用于将记录按本地自然日分桶，默认 `0`。
+  - `task_type`: 可选，按任务类型过滤（`chat` / `group_chat` / `group_director` / `memory` / `compression` / `translation` / `tts_preprocess` / `other`）。
+  - `model`: 可选，按模型 ID 精确过滤。
+* **Response (200 OK)**:
+  ```json
+  {
+    "range": {
+      "days": 30,
+      "start_date": "2026-11-17",
+      "end_date": "2026-12-16",
+      "tz_offset_minutes": 480,
+      "task_type": null,
+      "model": null
+    },
+    "summary": {
+      "total_calls": 42,
+      "reported_calls": 42,
+      "prompt_tokens": 128000,
+      "cached_tokens": 86400,
+      "uncached_prompt_tokens": 41600,
+      "completion_tokens": 19500,
+      "reasoning_tokens": 4200,
+      "total_tokens": 147500,
+      "cache_hit_rate": 0.675,
+      "avg_latency_ms": 2140,
+      "active_days": 12,
+      "peak_day": {
+        "date": "2026-12-15",
+        "total_tokens": 28400,
+        "cached_tokens": 18200,
+        "calls": 8
+      }
+    },
+    "previous_summary": {
+      "total_calls": 30,
+      "total_tokens": 110000,
+      "cached_tokens": 60500,
+      "cache_hit_rate": 0.55
+    },
+    "daily_trend": [
+      {
+        "date": "2026-12-16",
+        "calls": 5,
+        "prompt_tokens": 15000,
+        "cached_tokens": 10200,
+        "uncached_prompt_tokens": 4800,
+        "completion_tokens": 2300,
+        "reasoning_tokens": 500,
+        "total_tokens": 17300,
+        "cache_hit_rate": 0.68
+      }
+    ],
+    "by_task": [
+      {
+        "task_type": "chat",
+        "calls": 24,
+        "prompt_tokens": 84000,
+        "cached_tokens": 62000,
+        "completion_tokens": 12400,
+        "reasoning_tokens": 3100,
+        "total_tokens": 96400,
+        "cache_hit_rate": 0.7381,
+        "share": 0.6536
+      }
+    ],
+    "by_model": [
+      {
+        "model": "your-chat-model",
+        "calls": 42,
+        "prompt_tokens": 128000,
+        "cached_tokens": 86400,
+        "completion_tokens": 19500,
+        "reasoning_tokens": 4200,
+        "total_tokens": 147500,
+        "cache_hit_rate": 0.675,
+        "avg_latency_ms": 2140,
+        "share": 1.0
+      }
+    ],
+    "recent_calls": [
+      {
+        "id": 101,
+        "created_at": "2026-12-16T12:00:00Z",
+        "task_type": "chat",
+        "model": "your-chat-model",
+        "session_id": 3,
+        "session_title": "雨夜长谈",
+        "session_kind": "single",
+        "prompt_tokens": 4200,
+        "cached_tokens": 3100,
+        "completion_tokens": 520,
+        "reasoning_tokens": 120,
+        "total_tokens": 4720,
+        "cache_hit_rate": 0.7381,
+        "latency_ms": 1980,
+        "is_stream": true,
+        "usage_source": "reported"
+      }
+    ]
+  }
+  ```
+* **Error Responses**: `400` when `days`, `tz_offset_minutes`, or `task_type` is out of range/unsupported.
 
 ## POST `/utils/tts`
 

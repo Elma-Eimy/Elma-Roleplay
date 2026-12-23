@@ -97,6 +97,11 @@
 .is-immersive :deep(.chat-bubble-wrapper.has-speaker-accent .name-dot) { background-color: var(--speaker-accent-dark, #fff); }
 .is-immersive :deep(.meta-tag),
 .is-immersive :deep(.action-bar-btn) { background: rgba(18,30,26,.65); border-color: rgba(255,255,255,.12); color: #d9e4df; }
+.is-immersive :deep(.chat-action-bar.is-subtle .action-bar-btn) {
+  background: rgba(18, 30, 26, 0.28);
+  border-color: transparent;
+  color: rgba(217, 228, 223, 0.72);
+}
 .is-immersive :deep(.candidate-pager) { background: rgba(18,30,26,.65); border-radius: 999px; }
 .is-immersive :deep(.thought-container),
 .is-immersive :deep(.md-status-card) { background: rgba(210,235,222,.08); }
@@ -185,10 +190,13 @@
   border-left-color: var(--speaker-accent-dark, rgba(157, 207, 179, 0.72));
 }
 
-/* 沉浸模式顶部柔和渐隐（让出立绘面部）与立绘独占模式。 */
+/* 沉浸模式顶底柔和渐隐（让出立绘面部与底部工具栏）与立绘独占模式。 */
 .is-immersive:not(.is-android) :deep(.chat-scroll-area) {
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 64rpx, #000 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, #000 64rpx, #000 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 64rpx, #000 calc(100% - 36rpx), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 64rpx, #000 calc(100% - 36rpx), transparent 100%);
+}
+.is-immersive:not(.is-android) :deep(.chat-list-padding) {
+  padding-bottom: 48rpx;
 }
 .page-container.is-portrait-only :deep(.custom-header),
 .page-container.is-portrait-only .chat-workspace,
@@ -310,6 +318,12 @@
 .page-container.theme-dark:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .name-dot) {
   background-color: var(--speaker-accent-dark, var(--app-color-primary));
 }
+.page-container.theme-dark:not(.is-immersive) :deep(.has-speaker-accent .ai-dot) {
+  background-color: var(--speaker-accent-dark, var(--app-color-primary));
+}
+.page-container.theme-dark:not(.is-immersive) :deep(.group-waiting-row.has-speaker-accent .waiting-speaker-label) {
+  color: var(--speaker-accent-dark, var(--app-color-primary-strong));
+}
 .page-container.style-novel.theme-dark:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .ai-bubble) {
   border-left-color: var(--speaker-accent-dark, var(--story-mist));
 }
@@ -363,6 +377,12 @@
   }
   .page-container.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .name-dot) {
     background-color: var(--speaker-accent-dark, var(--app-color-primary));
+  }
+  .page-container.theme-system:not(.is-immersive) :deep(.has-speaker-accent .ai-dot) {
+    background-color: var(--speaker-accent-dark, var(--app-color-primary));
+  }
+  .page-container.theme-system:not(.is-immersive) :deep(.group-waiting-row.has-speaker-accent .waiting-speaker-label) {
+    color: var(--speaker-accent-dark, var(--app-color-primary-strong));
   }
   .page-container.style-novel.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .ai-bubble) {
     border-left-color: var(--speaker-accent-dark, var(--story-mist));
