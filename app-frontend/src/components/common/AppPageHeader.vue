@@ -1,5 +1,5 @@
 <template>
-  <view class="app-page-header" :class="{ 'is-compact': compact }">
+  <view class="app-page-header" :class="{ 'is-compact': compact, 'is-library': library }">
     <view class="header-leading">
       <view
         v-if="showBack"
@@ -22,7 +22,10 @@
 
     <view class="header-copy">
       <text v-if="eyebrow" class="header-eyebrow">{{ eyebrow }}</text>
-      <text class="header-title">{{ title }}</text>
+      <view class="header-title-row">
+        <text class="header-title">{{ title }}</text>
+        <text v-if="count" class="header-count">{{ count }}</text>
+      </view>
       <text v-if="subtitle" class="header-subtitle">{{ subtitle }}</text>
     </view>
 
@@ -40,6 +43,8 @@ withDefaults(
     subtitle?: string;
     showBack?: boolean;
     compact?: boolean;
+    library?: boolean;
+    count?: string;
   }>(),
   {
     eyebrow: "",
@@ -107,6 +112,39 @@ const handleBack = () => {
   letter-spacing: 1.6rpx;
 }
 
+.header-title-row {
+  display: flex;
+  max-width: 100%;
+  align-items: baseline;
+  gap: 16rpx;
+}
+
+.header-count {
+  flex-shrink: 0;
+  font-size: var(--app-font-size-body-sm, 24rpx);
+  color: var(--app-color-text-secondary);
+}
+
+.is-library {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  grid-template-columns: 0 minmax(0, 1fr) 88rpx;
+  padding-top: calc(env(safe-area-inset-top, 40rpx) + 24rpx);
+  padding-bottom: 0;
+  background: transparent;
+  border-bottom: 0;
+  backdrop-filter: none;
+}
+
+.is-library .header-copy { align-items: flex-start; text-align: left; }
+.is-library .header-title {
+  font-family: var(--app-font-serif, serif);
+  font-size: 48rpx;
+  letter-spacing: 3rpx;
+}
+
 .header-title {
   max-width: 100%;
   overflow: hidden;
@@ -135,5 +173,14 @@ const handleBack = () => {
   width: 40rpx;
   height: 40rpx;
   filter: var(--app-icon-filter, none);
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .is-library {
+    min-height: calc(env(safe-area-inset-top, 0px) + 52px);
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .is-library .header-title { font-size: 23px; }
+  .header-count, .is-library .header-subtitle { font-size: 12px; }
 }
 </style>

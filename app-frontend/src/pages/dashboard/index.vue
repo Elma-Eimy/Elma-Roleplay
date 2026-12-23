@@ -8,7 +8,7 @@
     <AppPageHeader
       title="总览"
       :subtitle="isMockMode ? '离线演示账本' : ''"
-      compact
+      library
     >
       <template #action>
         <view

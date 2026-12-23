@@ -4,12 +4,12 @@
     :class="[`app-theme-${chatSettingsStore.readingPrefs?.colorTheme || 'system'}`, { 'is-android': isAndroid }]"
   >
     <view class="tabbar-panel">
-      <!-- 标签页：会话列表 -->
+      <!-- 标签页：故事列表 -->
       <view
         class="tab-item"
         :class="{ 'is-active': activeTab === 'index' }"
         role="button"
-        aria-label="会话"
+        aria-label="故事"
         :aria-current="activeTab === 'index' ? 'page' : undefined"
         tabindex="0"
         @tap="switchTab('/pages/index/index')"
@@ -22,7 +22,7 @@
             :src="activeTab === 'index' ? '/static/icons/tab_session_active.svg' : '/static/icons/tab_session.svg'"
             mode="aspectFit"
           />
-          <text class="tab-label">会话</text>
+          <text class="tab-label">故事</text>
         </view>
       </view>
 
@@ -150,6 +150,7 @@ const switchTab = (url: string) => {
 
 <style scoped>
 .tabbar-container {
+  background-color: transparent;
   position: fixed;
   bottom: calc(env(safe-area-inset-bottom, 24rpx) + 16rpx);
   left: 0;
@@ -168,11 +169,11 @@ const switchTab = (url: string) => {
   align-items: center;
   width: 92vw;
   max-width: 680rpx;
-  height: 110rpx;
+  height: 108rpx;
   background-color: var(--app-color-surface-elevated, rgba(255, 255, 255, 0.92));
   backdrop-filter: blur(24px);
   border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-  border-radius: 55rpx;
+  border-radius: 38rpx;
   box-shadow: var(--app-shadow-raised, 0 20rpx 52rpx rgba(45, 72, 62, 0.12));
   padding: 0 16rpx;
 }
@@ -203,7 +204,7 @@ const switchTab = (url: string) => {
   width: 100%;
   height: 100%;
   gap: 2rpx;
-  border-radius: 44rpx;
+  border-radius: 30rpx;
   border: 1px solid transparent;
   transition:
     background-color var(--app-motion-normal, 0.25s) ease,
@@ -212,7 +213,6 @@ const switchTab = (url: string) => {
 
 .tab-item.is-active .tab-pill {
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  border-color: var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
 }
 
 .tab-item:active {
@@ -230,8 +230,8 @@ const switchTab = (url: string) => {
 }
 
 .tab-icon {
-  width: 48rpx;
-  height: 48rpx;
+  width: 42rpx;
+  height: 42rpx;
   transition: transform var(--app-motion-normal, 0.25s) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -248,5 +248,15 @@ const switchTab = (url: string) => {
   font-size: 20rpx;
   font-weight: 600;
   letter-spacing: 0.5px;
+}
+
+/* 横屏和高缩放窗口使用单行导航，保留每项的点击区域。 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .tabbar-container { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .tabbar-panel { height: 48px; max-width: 480px; border-radius: 22px; padding: 0 5px; }
+  .tab-item { padding: 4px 2px; }
+  .tab-pill { flex-direction: row; gap: 5px; border-radius: 18px; }
+  .tab-icon { width: 21px; height: 21px; }
+  .tab-label { font-size: 13px; }
 }
 </style>

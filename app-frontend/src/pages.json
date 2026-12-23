@@ -73,20 +73,20 @@
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
 		"navigationBarTitleText": "AI Roleplay",
-		"navigationBarBackgroundColor": "#F7F9F7",
-		"backgroundColor": "#F7F9F7",
-		"backgroundColorTop": "#F7F9F7",
-		"backgroundColorBottom": "#F7F9F7"
+		"navigationBarBackgroundColor": "#F8FAF7",
+		"backgroundColor": "#F8FAF7",
+		"backgroundColorTop": "#F8FAF7",
+		"backgroundColorBottom": "#F8FAF7"
 	},
 	"tabBar": {
-		"color": "#68766F",
-		"selectedColor": "#427A6A",
+		"color": "#5C6F68",
+		"selectedColor": "#316957",
 		"backgroundColor": "#ffffff",
 		"borderStyle": "white",
 		"list": [
 			{
 				"pagePath": "pages/index/index",
-				"text": "会话"
+				"text": "故事"
 			},
 			{
 				"pagePath": "pages/character/index",

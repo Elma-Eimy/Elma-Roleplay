@@ -3,8 +3,7 @@
     <AppSoftGlow />
     <AppPageHeader
       title="设置"
-      eyebrow="PREFERENCES"
-      compact
+      library
     >
       <template #action>
         <view
