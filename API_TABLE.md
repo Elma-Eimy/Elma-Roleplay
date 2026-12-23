@@ -140,7 +140,7 @@
 | **POST** | `/sessions/{session_id}/memory-consolidations/{batch_id}/apply` | Apply selected groups with revision checking |
 | **PUT** | `/sessions/{session_id}/memory-consolidations/{batch_id}/groups/{group_id}` | Review or edit one suggestion group |
 | **POST** | `/sessions/{session_id}/memory-consolidations/{batch_id}/undo` | Undo an applied batch within the visible story boundary |
-| **GET** | `/sessions/{session_id}/compile_prompt` | [预览组装后的提示词、分段 Token 估算](docs/api/SESSIONS.md#get-sessionssession_idcompile_prompt) |
+| **GET** | `/sessions/{session_id}/compile_prompt` | [预览组装后的提示词、分段 Token 估算和来源](docs/api/SESSIONS.md#get-sessionssession_idcompile_prompt) |
 | **GET** | `/sessions/{session_id}/context-compression` | Read the valid rolling summary and its message coverage without calling a model |
 
 ### 世界书 API

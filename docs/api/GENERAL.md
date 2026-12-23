@@ -130,6 +130,7 @@
 
 * **Query Parameters**:
   - `days`: 整数，`0` 表示全部历史，`1–365` 表示按本地自然日计算的最近天数，默认 `30`。
+  - `end_date`: 可选，窗口结束本地日期（`YYYY-MM-DD`），不能晚于客户端当前本地日期；仅 `days > 0` 时生效，用于按固定窗口向历史滑动游标。日期过早导致当前或前一周期换算到 UTC 后越界时返回 400。
   - `tz_offset_minutes`: 客户端相对 UTC 的分钟偏移（`[-720, 840]`，例如东八区 `480`），用于将记录按本地自然日分桶，默认 `0`。
   - `task_type`: 可选，按任务类型过滤（`chat` / `group_chat` / `group_director` / `memory` / `compression` / `translation` / `tts_preprocess` / `other`）。
   - `model`: 可选，按模型 ID 精确过滤。
@@ -140,6 +141,8 @@
       "days": 30,
       "start_date": "2026-11-17",
       "end_date": "2026-12-16",
+      "earliest_date": "2026-11-01",
+      "today": "2026-12-16",
       "tz_offset_minutes": 480,
       "task_type": null,
       "model": null
@@ -231,7 +234,7 @@
     ]
   }
   ```
-* **Error Responses**: `400` when `days`, `tz_offset_minutes`, or `task_type` is out of range/unsupported.
+* **Error Responses**: `400` when `days`, `end_date`, `tz_offset_minutes`, or `task_type` is invalid or out of range.
 
 ## POST `/utils/tts`
 

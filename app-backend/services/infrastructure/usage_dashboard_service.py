@@ -104,6 +104,7 @@ def get_token_usage_dashboard(
     tz_offset_minutes: int = 0,
     task_type: str | None = None,
     model: str | None = None,
+    end_date: date | None = None,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """聚合指定时间窗口与筛选条件下的 Token 消耗、缓存命中与近期流水。"""
@@ -119,7 +120,14 @@ def get_token_usage_dashboard(
 
     now = now_utc or datetime.utcnow()
     offset = timedelta(minutes=tz_offset_minutes)
-    end_date = (now + offset).date()
+    today = (now + offset).date()
+    if end_date is not None:
+        if not isinstance(end_date, date) or isinstance(end_date, datetime):
+            raise ValueError("end_date 必须为有效日期")
+        if end_date > today:
+            raise ValueError("end_date 不能晚于当前日期")
+        if days and end_date.toordinal() < 2 * days + int(tz_offset_minutes > 0):
+            raise ValueError("end_date 过早，无法计算当前及上一统计周期")
 
     base_query = _apply_dimension_filters(
         db.query(LlmUsageLog),
@@ -127,10 +135,22 @@ def get_token_usage_dashboard(
         model=clean_model,
     )
 
+    earliest_utc = base_query.with_entities(func.min(LlmUsageLog.created_at)).scalar()
+    if isinstance(earliest_utc, str):
+        earliest_dt = datetime.fromisoformat(earliest_utc.replace("Z", "+00:00"))
+        if earliest_dt.tzinfo is not None:
+            earliest_dt = earliest_dt.replace(tzinfo=None)
+        earliest_date_str: str | None = (earliest_dt + offset).date().isoformat()
+    elif isinstance(earliest_utc, datetime):
+        earliest_date_str = (earliest_utc + offset).date().isoformat()
+    else:
+        earliest_date_str = None
+
     if days > 0:
-        start_date = end_date - timedelta(days=days - 1)
+        window_end = end_date or today
+        start_date = window_end - timedelta(days=days - 1)
         start_utc = datetime.combine(start_date, time.min) - offset
-        end_utc_exclusive = datetime.combine(end_date + timedelta(days=1), time.min) - offset
+        end_utc_exclusive = datetime.combine(window_end + timedelta(days=1), time.min) - offset
         current_query = base_query.filter(
             LlmUsageLog.created_at >= start_utc, LlmUsageLog.created_at < end_utc_exclusive
         )
@@ -146,6 +166,7 @@ def get_token_usage_dashboard(
             "cache_hit_rate": prev_summary_full["cache_hit_rate"],
         }
     else:
+        window_end = today
         current_query = base_query
         previous_summary = None
 
@@ -160,11 +181,11 @@ def get_token_usage_dashboard(
         key: sum(bucket[key] for bucket in daily_buckets.values()) for key in _empty_bucket()
     })
     if days == 0:
-        start_date = min(daily_buckets, default=end_date)
+        start_date = min(daily_buckets, default=today)
 
     daily_trend: list[dict[str, Any]] = []
-    cursor = max(start_date, end_date - timedelta(days=_MAX_TREND_SPAN_DAYS - 1))
-    while cursor <= end_date:
+    cursor = max(start_date, window_end - timedelta(days=_MAX_TREND_SPAN_DAYS - 1))
+    while cursor <= window_end:
         bucket = daily_buckets.get(cursor, _empty_bucket())
         prompt_tokens = bucket["prompt_tokens"]
         cached_tokens = bucket["cached_tokens"]
@@ -287,7 +308,9 @@ def get_token_usage_dashboard(
         "range": {
             "days": days,
             "start_date": start_date.isoformat(),
-            "end_date": end_date.isoformat(),
+            "end_date": window_end.isoformat(),
+            "earliest_date": earliest_date_str,
+            "today": today.isoformat(),
             "tz_offset_minutes": tz_offset_minutes,
             "task_type": clean_task,
             "model": clean_model,

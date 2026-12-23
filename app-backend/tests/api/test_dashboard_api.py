@@ -85,6 +85,36 @@ class DashboardApiTests(unittest.TestCase):
             )
             self.assertEqual(400, bad_task.status_code)
 
+            from datetime import timedelta
+            today_str = body["range"]["today"]
+            self.assertEqual(today_str, body["range"]["earliest_date"])
+
+            cursor_ok = self.client.get(
+                f"/utils/dashboard/token-usage?days=7&tz_offset_minutes=480&end_date={today_str}",
+                headers={"X-API-Key": "secret-token"},
+            )
+            self.assertEqual(200, cursor_ok.status_code)
+            self.assertEqual(today_str, cursor_ok.json()["range"]["end_date"])
+            self.assertEqual(today_str, cursor_ok.json()["range"]["earliest_date"])
+
+            bad_end_fmt = self.client.get(
+                "/utils/dashboard/token-usage?days=7&end_date=2026/12/20",
+                headers={"X-API-Key": "secret-token"},
+            )
+            self.assertEqual(400, bad_end_fmt.status_code)
+            for params in ("days=30&end_date=0001-01-01", "days=1&end_date=0001-01-02&tz_offset_minutes=480",
+                           "days=7&end_date=20261201"):
+                response = self.client.get("/utils/dashboard/token-usage?" + params,
+                                           headers={"X-API-Key": "secret-token"})
+                self.assertEqual(400, response.status_code, params)
+
+            future_str = (datetime.fromisoformat(today_str).date() + timedelta(days=2)).isoformat()
+            future_end = self.client.get(
+                f"/utils/dashboard/token-usage?days=7&tz_offset_minutes=480&end_date={future_str}",
+                headers={"X-API-Key": "secret-token"},
+            )
+            self.assertEqual(400, future_end.status_code)
+
 
 if __name__ == "__main__":
     unittest.main()

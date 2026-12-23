@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Optional
 from fastapi import UploadFile, File, HTTPException, Depends
 import os
@@ -156,12 +157,24 @@ def get_token_usage_dashboard(
     tz_offset_minutes: int = 0,
     task_type: Optional[str] = None,
     model: Optional[str] = None,
+    end_date: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     """聚合指定时间窗口与筛选条件下的 Token 消耗与 Prompt Caching 账本数据。"""
     from services.infrastructure.usage_dashboard_service import (
         get_token_usage_dashboard as aggregate_token_usage,
     )
+
+    parsed_end_date: Optional[date] = None
+    if isinstance(end_date, str) and end_date.strip():
+        try:
+            parsed_end_date = date.fromisoformat(end_date.strip())
+            if parsed_end_date.isoformat() != end_date.strip():
+                raise ValueError("non-canonical date")
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="end_date 格式必须为 YYYY-MM-DD"
+            ) from exc
 
     try:
         return aggregate_token_usage(
@@ -170,6 +183,7 @@ def get_token_usage_dashboard(
             tz_offset_minutes=tz_offset_minutes,
             task_type=task_type,
             model=model,
+            end_date=parsed_end_date,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

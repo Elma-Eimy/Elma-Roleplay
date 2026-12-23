@@ -270,6 +270,29 @@ class TokenUsageTests(unittest.TestCase):
             self.assertEqual(0, empty["summary"]["total_calls"])
             self.assertIsNone(empty["summary"]["peak_day"])
             self.assertEqual(7, len(empty["daily_trend"]))
+            self.assertIsNone(empty["range"]["earliest_date"])
+            self.assertEqual("2026-12-16", empty["range"]["today"])
+
+            # 游标 end_date 历史窗口查询与元数据校验
+            from datetime import date
+            self.assertEqual("2026-12-06", data["range"]["earliest_date"])
+            self.assertEqual("2026-12-16", data["range"]["today"])
+
+            hist = get_token_usage_dashboard(
+                db, days=7, tz_offset_minutes=480, end_date=date(2026, 12, 9), now_utc=now
+            )
+            self.assertEqual("2026-12-03", hist["range"]["start_date"])
+            self.assertEqual("2026-12-09", hist["range"]["end_date"])
+            self.assertEqual("2026-12-06", hist["range"]["earliest_date"])
+            self.assertEqual("2026-12-16", hist["range"]["today"])
+            self.assertEqual(1, hist["summary"]["total_calls"])
+            self.assertEqual(1200, hist["summary"]["total_tokens"])
+            self.assertEqual(0, hist["previous_summary"]["total_calls"])
+
+            with self.assertRaises(ValueError):
+                get_token_usage_dashboard(
+                    db, days=7, tz_offset_minutes=480, end_date=date(2026, 12, 17), now_utc=now
+                )
 
 
 class AsyncTokenUsageTests(unittest.IsolatedAsyncioTestCase):
