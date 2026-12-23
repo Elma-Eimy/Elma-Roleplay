@@ -77,8 +77,13 @@ class ReplyParserTests(unittest.TestCase):
         pair = {"scene": "车站", "position": "门外"}
         with self.assertRaises(ValueError):
             validate_patch({"characters": {"甲": {"location": pair}}}, manual=True)
+        same_scene = {"characters": {"甲": {"location": pair},
+                                     "乙": {"location": dict(pair, position="站台")}}}
+        result = extract_xml_block("正文<state_update>" + json.dumps(same_scene) + "</state_update>")
+        self.assertEqual({"scene": "车站", "characters": {"甲": {"location": "门外"},
+                                                           "乙": {"location": "站台"}}}, result["role_state_patch"])
         for data in ({"scene": "室内", "characters": {"甲": {"location": pair}}},
-                     {"characters": {"甲": {"location": pair}, "乙": {"location": pair}}},
+                     {"characters": {"甲": {"location": pair}, "乙": {"location": dict(pair, scene="店内")}}},
                      {"characters": {"甲": {"location": {"scene": "错误"}}}}):
             self.assertNotIn("role_state_patch", extract_xml_block("正文<state_update>" + json.dumps(data) + "</state_update>"))
 

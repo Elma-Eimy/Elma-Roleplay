@@ -23,7 +23,7 @@ from services.conversation.session_access import SessionKindConflict
 class GroupGenerationTests(GroupGenerationFixture, unittest.TestCase):
     def test_repeated_relation_does_not_score_again_for_group_member(self):
         context = SimpleNamespace(speaker_name="林夏", state_json='{"characters":{"林夏":{"attitude":"信任"}}}')
-        for attitude, expected in (("信任", 0), ("愿意托付原件", 2)):
+        for attitude, expected in (("信任", 0), ("信任。", 0), ("愿意托付原件", 2)):
             raw = ('<reply>收好</reply><status emotion="平静" affection_change="2" affection_event="trust"/>'
                    '<state_update>{"characters":{"林夏":{"attitude":"' + attitude + '","holding":null}}}</state_update>')
             _, _, delta, patch = generation._parse(raw, context)

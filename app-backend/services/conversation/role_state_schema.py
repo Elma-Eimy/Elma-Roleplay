@@ -11,11 +11,24 @@ MAX_ACTORS = 8
 INITIAL_AFFECTION = 50
 
 
+def _relationship_value(key, value):
+    """只用于计分比较，存储仍保留原文和情感词顺序。"""
+    if not isinstance(value, str):
+        return value
+    value = value.removesuffix("。").rstrip()
+    if key == "feelings":
+        # 协议规定持续情感为并列词。关系定位和现状是自由文本，不能重排。
+        words = [word.strip() for word in value.split("、")]
+        if 1 <= len(words) <= 3 and all(words):
+            return frozenset(words)
+    return value
+
+
 def has_relationship_change(state, patch):
     """按回合起点核对关系字段，重复写回同一值不能再次计分。"""
     actors = state.get("characters", {})
     return any(
-        fields[key] != actors.get(name, {}).get(key)
+        _relationship_value(key, fields[key]) != _relationship_value(key, actors.get(name, {}).get(key))
         for name, fields in patch.get("characters", {}).items()
         for key in RELATIONSHIP_FIELDS.intersection(fields)
     )
@@ -73,7 +86,6 @@ def normalize_model_patch(value):
     actors = value.get("characters", {})
     if not isinstance(actors, dict) or len(actors) > MAX_ACTORS:
         raise ValueError("人物列表无效")
-    paired_scene = None
     for name, fields in actors.items():
         if not isinstance(fields, dict):
             raise ValueError("人物状态无效")
@@ -85,11 +97,11 @@ def normalize_model_patch(value):
                 skipped = True
                 continue
             if key == "location" and isinstance(raw, dict):
-                # 仅焦点人物能指定场景。拆回旧存储结构，沿用原有长度和类型校验。
-                if (set(raw) != {"scene", "position"} or paired_scene is not None
+                # 同场人物可能重复提交同一场景；只合并完全一致的值，不猜测冲突时谁是焦点。
+                if (set(raw) != {"scene", "position"}
                         or ("scene" in clean and clean["scene"] != raw["scene"])):
                     raise ValueError("场景和人物位置必须唯一且一致")
-                paired_scene = clean["scene"] = raw["scene"]
+                clean["scene"] = raw["scene"]
                 raw = raw["position"]
             if (key == "feelings" and isinstance(raw, list) and 1 <= len(raw) <= 3
                     and all(isinstance(word, str) and word.strip() for word in raw)):

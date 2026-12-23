@@ -123,6 +123,37 @@ class RoleStateTests(unittest.TestCase):
             actor = get_state(self.sid, self.db)["state"]["characters"]["露娜"]
             self.assertEqual({"holding": "书", "attitude": attitude}, actor)
 
+    def test_reordered_feelings_do_not_rescore_or_discard_other_updates(self):
+        from services.conversation.reply_parser import extract_xml_block
+        self.reply(self.user(), {"characters": {"露娜": {"feelings": "信任、感激", "attitude": "愿意合作"}}})
+        for feelings, delta, expected in (('["感激","信任"]', 2, 50), ('"信任、戒备"', -2, 48)):
+            raw = (f'<reply>收到。</reply><status emotion="平静" affection_change="{delta}" affection_event="trust"/>'
+                   '<state_update>{"characters":{"露娜":{"holding":"钥匙","attitude":"愿意合作。",'
+                   '"feelings":' + feelings + '}}}</state_update>')
+            result = extract_xml_block(raw)
+            _, score, candidates = save_chat_response(
+                self.sid, self.pid, self.user(), result["reply"], "", result["emotion_tag"],
+                result["affection_change"], False, None, self.db, role_state_patch=result["role_state_patch"])
+            self.assertEqual(expected, score)
+            self.assertEqual(expected - 50, candidates[-1]["affection_change"])
+            self.assertEqual(result["role_state_patch"]["characters"]["露娜"],
+                             get_state(self.sid, self.db)["state"]["characters"]["露娜"])
+
+    def test_shared_scene_preserves_character_after_filtering_spurious_user(self):
+        from services.conversation.reply_parser import extract_xml_block
+        raw = ('<reply>到了。</reply><status emotion="平静" affection_change="2" affection_event="trust"/>'
+               '<state_update>{"characters":{"露娜":{"location":{"scene":"车站","position":"站台"},'
+               '"plans":"次日出发"},"小明":{"location":{"scene":"车站","position":"门口"},'
+               '"attitude":"信任"}}}</state_update>')
+        parsed = extract_xml_block(raw)
+        _, score, _ = save_chat_response(
+            self.sid, self.pid, self.user(), parsed["reply"], "", parsed["emotion_tag"],
+            parsed["affection_change"], False, None, self.db,
+            role_state_patch=parsed["role_state_patch"], user_nickname="小明")
+        self.assertEqual(50, score)
+        self.assertEqual({"scene": "车站", "characters": {"露娜": {"location": "站台", "plans": "次日出发"}}},
+                         get_state(self.sid, self.db)["state"])
+
     def test_explicit_user_actor_cannot_score_but_namesake_card_is_preserved(self):
         _, score, _ = save_chat_response(
             self.sid, self.pid, self.user(), "收到", "", "平静", 2, False, None, self.db,
