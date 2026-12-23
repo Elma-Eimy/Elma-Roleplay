@@ -194,6 +194,25 @@ class PromptCompilationSnapshotTests(unittest.TestCase):
         self.assertLess(tail.index("保留原卡口吻"), tail.index("本轮有旧意图"))
         self.assertLess(tail.index("本轮有旧意图"), tail.index("<reply>"))
 
+    def test_rolling_summary_changes_only_after_static_prefix_and_preserves_state(self):
+        case = compilation_cases()["basic"]
+        patch = {"characters": {"露娜": {"holding": "A B <旧物>"}}}
+        case["recent_history"][1]["role_state_patch"] = json.dumps(patch)
+        case.update(context_summary="曾拿着旧物", current_role_state={"scene": "书店"})
+        earlier = compile_case(case)
+        case.update(context_summary="已交还旧物", current_role_state={"scene": "公园"})
+        later = compile_case(case)
+        stable, history = later.cache_breakpoints
+        self.assertEqual(earlier[:stable + 1], later[:stable + 1])
+        self.assertIn("已交还旧物", later[stable + 1]["content"])
+        self.assertEqual(earlier[history], later[history])
+        block = later[history]["content"].split("<state_update>")[1].split("</state_update>")[0]
+        self.assertEqual(patch, json.loads(block))
+        self.assertNotIn("<", block)
+        self.assertNotIn('": ', block)
+        self.assertIn("公园", later[history + 1]["content"])
+        self.assertIn("回顾或确认旧关系不计分", later[-1]["content"])
+
     def test_final_xml_is_unique_after_phi_and_optional_checks(self):
         case = compilation_cases()["macros"]
         for messages in (compile_case(case), compile_group_case(1), compile_group_case(2)):

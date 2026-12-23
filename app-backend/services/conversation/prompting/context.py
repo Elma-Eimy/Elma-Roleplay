@@ -276,7 +276,7 @@ def compile_dynamic_context(
         state_text = _dynamic_json(current_role_state)
         add("role_state",
             "<current_role_state>\n" + state_text + "\n</current_role_state>\n"
-            "以上为本轮起点状态（含用户校正），优先于召回的旧记忆、旧场景与认知。"
+            "本轮起点优先于召回的旧记忆、旧场景与认知，以本轮实际变化为准。"
         )
 
     return dynamic_context_blocks

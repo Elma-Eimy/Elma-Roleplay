@@ -69,7 +69,7 @@ class ReplyParserTests(unittest.TestCase):
         from services.conversation.role_state_schema import merge_state, validate_patch
         patch = {"scene": "图书馆", "characters": {"甲": {"location": "借阅台", "holding": None}}}
         raw = _format_assistant_xml("正文", state_patch=json.dumps(patch))
-        self.assertIn('"location": {"scene": "图书馆", "position": "借阅台"}', raw)
+        self.assertIn('"location":{"scene":"图书馆","position":"借阅台"}', raw)
         self.assertEqual(patch, extract_xml_block(raw)["role_state_patch"])
         start = {"scene": "走廊", "characters": {"甲": {"holding": "书", "plans": "周末出游"}}}
         self.assertEqual({"scene": "图书馆", "characters": {"甲": {"location": "借阅台", "plans": "周末出游"}}},
