@@ -62,6 +62,18 @@ class CognitionServiceTests(unittest.TestCase):
         with patch.object(cognition, "get_llm_provider", return_value=provider):
             return cognition.update_cognition_state(self.pid, self.db)
 
+    def test_cognition_is_background_not_a_script_for_the_character(self):
+        requests = []
+        self.assertEqual("新认知", self.update(lambda _, kwargs: requests.append(kwargs["messages"])))
+        system, source = requests[0]
+        self.assertIn("认知角色", system["content"])
+        self.assertIn("保留来源和不确定性", system["content"])
+        self.assertIn("不代写台词、内心独白或后续反应", system["content"])
+        self.assertNotIn("第一人称", system["content"])
+        self.assertNotIn("现代、克制", system["content"])
+        self.assertIn("原认知", source["content"])
+        self.assertIn("原回复", source["content"])
+
     def test_hidden_narration_is_redacted_before_model_call(self):
         self.db.get(ChatMessage, self.uid).content = "你好【仅作者可见】海底密信【公开】再见"
         self.db.commit()

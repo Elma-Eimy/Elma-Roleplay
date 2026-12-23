@@ -3,16 +3,31 @@ import asyncio
 from datetime import datetime
 import json
 import unittest
+from unittest.mock import patch
 
 from core.models import GroupMemoryCapture, GroupRound, GroupRoundCandidate
 from services.conversation.group import history_service as history, session_service as groups
 from services.conversation.group.unit_protocol import ContentUnit, UnitPlan
-from services.memory.group_memory_capture import _evidence, _capture_results, enqueue_confirmed_group
+from services.memory.group_memory_capture import _evidence, _capture_results, _extract, enqueue_confirmed_group
 from tests.support.group import session_service as fixtures
 
 
 class GroupMemoryEvidenceTests(unittest.TestCase):
     setUp = fixtures.GroupSessionFixture.setUp
+
+    def test_member_impressions_need_evidence_of_the_members_own_reaction(self):
+        with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
+            generate = provider.return_value.generate
+            choice = generate.return_value.choices[0]
+            choice.finish_reason = "stop"
+            choice.message.content = '{"cards":[],"insights":[],"partitions":[],"unmatched_corrections":[]}'
+            for version in (1, 2):
+                evidence = {"schema_version": version, "records": [{"ref": "1", "text": "我帮你。"}]}
+                self.assertEqual([], _extract(evidence)["insights"])
+                system, source = generate.call_args.kwargs["messages"]
+                self.assertIn("不能仅凭他人做了什么", system["content"])
+                self.assertNotIn("应另给该成员的印象", system["content"])
+                self.assertEqual(evidence, json.loads(source["content"]))
 
     def test_fact_survives_without_role_repetition_and_relationship_refs_exclude_other_sources(self):
         group = asyncio.run(groups.create_group_session(self.cards, self.db))

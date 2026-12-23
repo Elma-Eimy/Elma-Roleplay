@@ -64,6 +64,16 @@ class TTSPreprocessingTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_preprocess_examples_do_not_invent_emotion_for_the_speaker(self):
+        text = "阿宁说：“可别去呀。”"
+        system, source = self.service._build_preprocess_messages(text, character_name="阿宁")
+        self.assertIn("没有依据就省略标签", system["content"])
+        self.assertIn("只保留 阿宁 说出口的内容", system["content"])
+        self.assertIn("[轻笑]你终于来啦。", source["content"])
+        self.assertNotIn("[温柔", source["content"])
+        self.assertNotIn("[认真", source["content"])
+        self.assertTrue(source["content"].rstrip().endswith(text))
+
     def test_inherited_text_strategy_honors_service_overrides(self):
         with patch.object(self.service, "_sanitize_spoken_text", return_value="兼容清洗") as clean:
             self.assertEqual("兼容清洗", self.service._parse_preprocess_response(

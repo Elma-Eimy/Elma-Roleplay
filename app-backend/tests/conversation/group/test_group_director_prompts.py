@@ -5,12 +5,26 @@ from services.conversation.group import director_service as director
 
 
 class DirectorPromptTests(unittest.TestCase):
-    def context(self, max_chars=24000):
+    def context(self, max_chars=24000, *, pacing=None):
         sources = {'7': {'item:1': {'source': 'user', 'turn': 'current'}},
                    '9': {'item:1': {'source': 'user', 'turn': 'current'}}}
         payload = {'history': [{'kind': 'user', 'reference': 'item:1', 'content': '用户原文'}],
                    'eligible_persona_ids': [7, 9], 'response_sources': sources}
+        if pacing:
+            payload["pacing"] = pacing
         return director.DirectorContext(json.dumps(payload, ensure_ascii=False), (7, 9), (7, 9), max_chars, 1, sources)
+
+    def test_pacing_guides_speaker_count_without_specifying_tone(self):
+        for pacing, count in (("concise", "1–2"), ("lively", "3–6"), ("balanced", None)):
+            with self.subTest(pacing=pacing):
+                messages = director.build_director_messages(self.context(pacing=pacing))
+                system = messages[0]["content"]
+                self.assertEqual(pacing, json.loads(messages[1]["content"])["pacing"])
+                if count:
+                    self.assertIn(count, system)
+                self.assertIn("不代写台词", system)
+                for rule in ("打趣", "精炼回应", "主动插话"):
+                    self.assertNotIn(rule, system)
 
     def test_director_only_selects_speaker_target_or_end(self):
         messages = director.build_director_messages(self.context())

@@ -132,7 +132,7 @@ class TTSTextProcessor:
         length_rule = (
             f"输出 spoken_text 不得超过 {self.MAX_SPOKEN_CHARS} 个字符。"
             "保留人名、地点、数字、承诺、警告、问题、结论和剧情关键事实；"
-            "合并重复表达，删除铺垫和不影响含义的细节，并保持角色直接说话的口吻。"
+            "优先删减不影响含义的细节，保留原台词的称呼、用词、语气和否定条件。"
             if is_long or force_compress
             else "尽量保留原台词，不要无故改写或总结。"
         )
@@ -143,14 +143,14 @@ class TTSTextProcessor:
 2. 删除纯物理动作、心理活动、场景叙述、说话人前缀和未发音的说明。
 3. 保持目标台词原本使用的语言，不要翻译；中英文混合台词也保持原语言分布。
 4. {length_rule}
-5. 可在 spoken_text 中使用少量方括号情绪或声音标签，例如 [温柔]、[叹气]、[冷漠，低沉]；不要把动作描写伪装成标签。
+5. 仅给原文明确写出的情绪或声音添加方括号标签。没有依据就省略标签，不把动作描写伪装成标签。
 6. 如果输入没有任何可发音台词，status 必须为 no_speech，spoken_text 必须为空。
 7. 只能返回一个 JSON 对象，不要输出 Markdown 或解释：
 {{"status":"ok|no_speech","spoken_text":"...","was_compressed":true|false}}
 """
         user_prompt = f"""示例（短文本）：
 输入：*她轻轻笑了笑* “你终于来啦。”
-输出：{{"status":"ok","spoken_text":"[温柔，轻笑]你终于来啦。","was_compressed":false}}
+输出：{{"status":"ok","spoken_text":"[轻笑]你终于来啦。","was_compressed":false}}
 
 示例（只有旁白）：
 输入：她走到窗前，把信放在桌上，然后沉默地离开。
@@ -158,7 +158,7 @@ class TTSTextProcessor:
 
 示例（长文本压缩）：
 输入：我今天去了旧城区，见到了管理员……（重复解释经过）……仓库钥匙还在北门值班室。所以明天千万不要独自过去，一定等我一起行动。
-输出：{{"status":"ok","spoken_text":"[认真，严肃]仓库钥匙还在北门值班室。明天不要独自过去，等我一起行动。","was_compressed":true}}
+输出：{{"status":"ok","spoken_text":"仓库钥匙还在北门值班室。所以明天千万不要独自过去，一定等我一起行动。","was_compressed":true}}
 
 待处理输入：
 {text}

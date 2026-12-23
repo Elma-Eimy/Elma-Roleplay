@@ -112,7 +112,7 @@ def _extract(evidence, correction=None):
               'relationship_refs 按对象列出可引用的 ref；对象键仅为查找索引，target 仍按 allowed_targets 的原始类型填写。'
               '当用户亲口承认欺骗、栽赃、道歉或履行承诺，且足以改变本人认识时，优先引用该用户原话提取对用户的印象。'
               '例如用户承认“是我偷的，我故意栽赃你”，对用户的印象应引用这句，而不是本人回应“我很难过”。'
-              '自己的感受或心理可作为 self，但不能作为 user 的引文。另一个成员支持本人时，应另给该成员的印象。'
+              '自己的感受或心理可作为 self，但不能作为 user 的引文。仅在本人对其他成员的印象有明确变化时分别记录。'
               'perspective 是本人的背景，只用于理解其反应；新认识和记忆都须由 records 提供新证据。'
               'prior_cards 仅供对照。当可见引文明确更正同一事实或取消同一计划，且新卡记下该修正时，'
               '可在新卡额外填写 replaces_id，值为该旧卡的整数 id。话题相似、转述或猜测不足以覆盖旧卡。'
@@ -148,6 +148,7 @@ def _extract(evidence, correction=None):
             'insights 最多4条，包含 target、content（1–240字）、ref、quote；target 原样选择该ref的 allowed_targets。'
             '分别检查对用户与同伴的信任变化。对用户印象只能引用用户台词，不能引用自己的感受；无新变化时留空。'
             'perspective 只用于理解反应，不是新事实证据。不要为了填满数量记录无关细节。新版禁止 replaces_id。')
+    system += '区分他人的言行和本人对此的反应。不能仅凭他人做了什么就推定本人的情感或关系变化。'
     if evidence.get('schema_version') == 2:
         required_refs = [r['ref'] for r in evidence['records'] if r.get('correction')]
         system += f'本次必须逐项处理的更正 ref：{json.dumps(required_refs)}。各自要有带 replaces_part 的卡或 unmatched_corrections 条目。'

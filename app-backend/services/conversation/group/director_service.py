@@ -139,7 +139,7 @@ def _next_action_contract(context):
         f'需要成员回应时只返回 {example}；reason_code 只允许 direct_response 或 follow_up。'
         '没有实质推进或用户要求停止时只返回 {"action":"end","reason_code":"wait_user"}。'
         '只能从 eligible_persona_ids 中选择实际整数 ID；该集合只表示有可见依据，不代表必须发言。'
-        '允许成员根据自己看见的动作或听到的话主动插话、询问；未完成的安排不要求持续点名。'
+        '成员看见的动作或听到的话都可作为调度依据；未完成的安排不要求持续点名。'
         '根据已发生的场景选择下一步，不预演未来台词。允许同一成员再次回应，也允许知情成员沉默；'
         '可见依据不等于发言请求；遵守用户指定的回应对象、顺序和暂时沉默安排。'
         '本轮尚无角色发言时，用户明确提问或要求回应则先安排相应成员；用户要求沉默则可结束。'
@@ -189,13 +189,12 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
     pacing = payload.get("pacing")
     if pacing == "concise":
         contract += (
-            '\n当前聊天节奏为 concise（简短收口）：偏向 1–2 条精炼回应后尽快把话权交还用户；'
+            '\n当前聊天节奏为 concise，倾向在 1–2 条成员发言后把话权交还用户。'
             '本轮已有 2 条及以上角色发言时，除非用户明确指定了尚未完成的回应对象或次数，否则优先返回 end 等待用户。'
         )
     elif pacing == "lively":
         contract += (
-            '\n当前聊天节奏为 lively（爱接茬多聊）：鼓励成员围绕当前话题多聊几句（约 3–6 条），'
-            '可以自然接茬、打趣或补充不同视角，不必在首条回应后过早结束；'
+            '\n当前聊天节奏为 lively，有新的可见回应依据时可安排多条成员发言（约 3–6 条），不要求凑足条数。'
             '若本轮已达到 6 条及以上角色发言，请寻找自然落点返回 end 等待用户，避免无限延续。'
         )
     if payload.get("earlier_summary"):

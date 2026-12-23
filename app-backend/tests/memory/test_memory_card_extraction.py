@@ -160,7 +160,10 @@ class MemoryCardExtractionTests(MemoryCardExtractionFixture, unittest.TestCase):
         self.assertEqual(self.messages[3].id, second_call["source_start_message_id"])
         self.assertEqual(self.messages[3].id, second_call["source_message_id"])
 
-        extraction_prompt = provider.generate.call_args.kwargs["messages"][1]["content"]
+        messages = provider.generate.call_args.kwargs["messages"]
+        self.assertIn("群像、旁白或代写中按实际人物分别记录", messages[0]["content"])
+        self.assertNotIn("Assistant 始终代表", messages[0]["content"])
+        extraction_prompt = messages[1]["content"]
         for message in self.messages:
             self.assertIn(f"[\u6d88\u606fID={message.id}]", extraction_prompt)
         self.assertNotIn(
