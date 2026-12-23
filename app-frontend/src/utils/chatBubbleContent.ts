@@ -16,6 +16,15 @@ export function replaceBubblePlaceholders(
     .replace(/\{\{user\}\}/gi, userName);
 }
 
+// 首页摘录和回忆册使用纯文本，保留段落，不改动消息或收藏快照。
+export function storyReadingText(value: string): string {
+  return value
+    .replace(/<thought\b[^>]*>[\s\S]*?(?:<\/thought>|$)/gi, "")
+    .replace(/<\/?(?:reply|status)\b[^>]*>/gi, "")
+    .replace(/(^|[^\d*])(\*{1,2})([^*\s](?:[^*]*?[^*\s])?)\2(?!\d)/g, "$1$3")
+    .trim();
+}
+
 export function stripStatusTags(text: string): string {
   return text.replace(/<status[^>]*\/?>/gi, "");
 }

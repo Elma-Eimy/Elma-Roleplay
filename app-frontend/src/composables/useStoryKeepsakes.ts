@@ -94,6 +94,35 @@ export function useCharacterPalette(
   return { savedPaletteId, paletteId, hasCustomPalette, paletteStyle, reload, resetForServer, selectPalette, clearPalette };
 }
 
+/** 阅读视图只接收当前故事的收藏快照，不查询历史消息。 */
+export function useKeepsakeReader(cards: () => StoryKeepsake[]) {
+  const query = ref("");
+  const selectedId = ref<string | null>(null);
+  const entries = computed(() => {
+    const keyword = query.value.trim().toLowerCase();
+    const source = cards();
+    return source.map((card, index) => ({ card, number: source.length - index }))
+      .filter(({ card }) => !keyword || [card.title, card.speaker, card.content]
+        .some(text => text.toLowerCase().includes(keyword)));
+  });
+  const position = computed(() => entries.value.findIndex(({ card }) => card.id === selectedId.value));
+  const current = computed(() => entries.value[position.value]?.card);
+  const move = (step: -1 | 1) => {
+    if (!current.value) return;
+    const target = entries.value[position.value + step];
+    if (target) selectedId.value = target.card.id;
+  };
+  const shuffle = () => {
+    const count = entries.value.length;
+    if (!count) return;
+    const index = position.value;
+    const next = index < 0 ? Math.floor(Math.random() * count)
+      : (index + 1 + Math.floor(Math.random() * (count - 1))) % count;
+    selectedId.value = entries.value[next].card.id;
+  };
+  return { query, selectedId, entries, position, current, move, shuffle };
+}
+
 export function useStoryKeepsakes(sessionId: Ref<number | null>, characterId: () => number | undefined) {
   const cards = ref<StoryKeepsake[]>([]);
   const isOpen = ref(false);

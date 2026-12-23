@@ -166,3 +166,38 @@ test("useCharacterPalette reads saved palettes, shares state with keepsakes, sup
   assert.equal(palette.hasCustomPalette.value, false);
   assert.equal(palette.paletteId.value, "sage");
 });
+
+test("reader searches only supplied snapshots, preserves order and skips the current card when shuffling", () => {
+  const load = createLoader({ mocks: {
+    "@/api/config": { getBaseUrl: () => "local" },
+    "@/utils/connectionEvents": {},
+  } });
+  const cards = ref([
+    { id: "a", title: "夜航", speaker: "甲", content: "Wind" },
+    { id: "b", title: "雨", speaker: "乙", content: "你好" },
+    { id: "c", title: "风", speaker: "夜航", content: "午后" },
+  ]);
+  const reader = load("composables/useStoryKeepsakes.ts").useKeepsakeReader(() => cards.value);
+  reader.query.value = " wind ";
+  reader.shuffle();
+  assert.equal(reader.current.value.id, "a");
+  reader.query.value = "夜航";
+  assert.equal(reader.entries.value[1].number, 1);
+  reader.move(-1);
+  assert.equal(reader.current.value.id, "a");
+  reader.move(1);
+  assert.equal(reader.current.value.id, "c");
+  reader.shuffle();
+  assert.equal(reader.current.value.id, "a");
+  cards.value = [];
+  reader.shuffle();
+  assert.equal(reader.current.value, undefined);
+  assert.equal(reader.entries.value.length, 0);
+});
+
+test("keepsake reading preserves paragraphs and arithmetic while hiding message markup", () => {
+  const { storyReadingText } = createLoader()("utils/chatBubbleContent.ts");
+  const text = "<thought>思考\n内容</thought><reply>*他转身。*\n\n“**早安**，2*3*4。”</reply>";
+  assert.equal(storyReadingText(text), "他转身。\n\n“早安，2*3*4。”");
+  assert.equal(storyReadingText("你好<thought>未完成"), "你好");
+});
