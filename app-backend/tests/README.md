@@ -49,17 +49,20 @@ Windows 未激活虚拟环境时，将命令中的 `python` 替换为 `.\venv\Sc
 ### 1. 配置、启动、API 与架构边界
 - **配置与启动迁移**：`core/test_config_boundaries.py` 与 `api/test_application.py` 在独立进程和隔离副本中验证 Schema/Settings 模块导入不读运行文件、兼容入口不隐式写盘、取得运行权后先保存再迁移、保存失败释放运行权；`core/test_migration_logging.py` 验证重复迁移不破坏宿主 Uvicorn 日志与整理诊断日志。
 - **路由边界与文档校验**：`api/test_session_access_architecture.py` 自动扫描全部路由及 `services/` 中带 `db` 和标准资源参数的公开函数，验证单聊与群聊隔离（共享算法需声明 `@session_kind_agnostic`，群聊专用需声明 `@group_session_operation`）；`api/test_api_documentation.py` 校验 `API_TABLE.md` 与 `scripts/api_documentation.py` 清单的领域文档路由覆盖及 JSON 请求样本（`python -m tests --group api --pattern test_api_documentation.py`）。
+- **用量总览**：`api/test_dashboard_api.py` 核对鉴权、聚合与参数校验，`infrastructure/test_token_usage.py` 和 `test_llm_usage_migration.py` 核对用量解析、记录和迁移。
 - **静态资源与缩略图**：`api/test_avatar_thumbnails.py` 与 `api/test_static_asset_auth_contract.py` 覆盖按需 WebP 缩略图、缓存头及静态资产免鉴权/音频受保护契约。
 
 ### 2. 单聊、Prompt 编译与上下文
-- **Prompt 编译与快照**：`conversation/prompting/test_prompt_compilation_snapshot.py` 对照 `fixtures/prompt_compilation_snapshots.json` 逐字检查 10 组完整消息（覆盖角色卡宏、混合示例、分支、动态状态、世界书和群聊协议）；`conversation/prompting/test_character_prompt_compatibility.py` 与 `test_prompt_token_estimator.py` 覆盖 DSL 与 Token 范围估算。
+- **Prompt 编译与快照**：`conversation/prompting/test_prompt_compilation_snapshot.py` 对照 `fixtures/prompt_compilation_snapshots.json` 逐字检查完整消息（覆盖角色卡宏、混合示例、分支、动态状态、世界书和群聊协议）；`conversation/prompting/test_character_prompt_compatibility.py` 与 `test_prompt_token_estimator.py` 覆盖 DSL 与 Token 范围估算。
+- **提示词缓存与压缩**：`conversation/prompting/test_lorebook_cache_friendly.py`、`infrastructure/test_prompt_cache.py` 检查世界书位置和缓存断点。`conversation/test_context_compression.py`、`conversation/group/test_group_context_compression.py` 与 `api/test_model_settings_api.py` 覆盖压缩阈值和设置读写。
 - **单聊访问、流持久化与维护**：`conversation/test_single_session_access.py` 验证单聊查询模块不加载生命周期/配置/记忆且严格过滤群聊；`api/test_recent_sessions.py` 覆盖固定查询与稳定分页；`conversation/test_stream_background_persistence.py` 与 `test_chat_maintenance.py` 验证后台流持久化、读取竞争状态标记、维护任务登记与关闭等待释放。
 - **上下文压缩与角色状态**：`conversation/test_context_compression.py` 与 `infrastructure/test_context_compression_migration.py` 覆盖单聊滚动摘要、来源修改/删除、失败重试、分支冻结与旧库迁移；`conversation/test_role_state.py` 覆盖单聊角色状态增量、版本保护与分支隔离。
 
 ### 3. 多角色共同群聊
 - **依赖与调度边界**：`conversation/group/test_group_service_dependencies.py` 静态检查 `services/conversation/group/` 全部导入禁止循环依赖；`test_group_history.py`、`test_group_candidate_state.py`、`test_group_dispatch.py`、`test_group_generation_cleanup.py` 覆盖个人历史隔离、候选状态机与检查点不跳步、独立业务调度与旧裁决执行清理。
 - **共同群聊流程与恢复**：`conversation/group/test_group_generation.py`（隔离原型）、`test_group_shared_chat.py`、`test_group_round.py`、`test_group_director.py`、`test_group_director_prompts.py`、`test_group_operations.py`、`test_group_background.py` 覆盖 A→B→A 回应、`basis` 权限、导演预算/取消、任务执行令牌、断连恢复与 `resource_paused` 续接。
-- **新近能力与预览**：`conversation/group/test_group_observe_and_pacing.py` 覆盖旁观继续聊与软性节奏档位；`test_group_manual_state_and_memory.py` 覆盖成员状态与群内本地记忆手动校正；`test_group_context_compression.py` 覆盖群聊滚动压缩；`test_group_memory_recall.py` 覆盖短问题召回；`test_group_preview.py` 检查 M3-D 只读预览路由与 CLI 5 个共同群聊离线场景（详见 [群聊 M3 联通验收](../../docs/testing/group-chat/M3_DIRECTOR.md) 与 [群聊 M4 交接](../../docs/testing/group-chat/M4_ROUNDS_AND_RECOVERY.md)）。
+- **动态成员和实时回复**：`conversation/group/test_group_dynamic_members.py` 覆盖人数、共同设定、暂离、退场和归队，以及成员变化后的续接与可见性。`test_group_streaming.py` 覆盖实时事件、迟到订阅、取消、超时与慢消费者降级。
+- **旁观、校正与预览**：`conversation/group/test_group_observe_and_pacing.py` 覆盖旁观继续聊与软性节奏档位；`test_group_manual_state_and_memory.py` 覆盖成员状态与群内本地记忆手动校正；`test_group_context_compression.py` 覆盖群聊滚动压缩；`test_group_memory_recall.py` 覆盖短问题召回；`test_group_preview.py` 检查 M3-D 只读预览路由与 CLI 5 个共同群聊离线场景（详见 [群聊 M3 联通验收](../../docs/testing/group-chat/M3_DIRECTOR.md) 与 [群聊 M4 交接](../../docs/testing/group-chat/M4_ROUNDS_AND_RECOVERY.md)）。
 
 ### 4. 长期记忆、事件缓冲、整理与图谱
 - **提取、事件与重试**：`memory/test_memory_card_extraction.py`、`test_memory_write_admission.py`、`test_memory_processing_status.py`、`test_memory_extraction_jobs.py`、`test_memory_retry_worker.py` 覆盖写入专用查重、`same/replace/coexist` 替代、后台任务租约与关闭清理；`test_memory_event_buffer.py` 与 `test_event_retention.py`（`fixtures/event_retention_cases.json`）覆盖进行中事件跨批缓冲与阶段保留。

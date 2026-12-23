@@ -4,7 +4,9 @@
 
 ## 自动更新
 
-真实聊天准备 Prompt 时，按 `context_history_limit` 留出最近原文窗口，当前用户消息计入窗口。窗口之外累计至少 4 条未压缩消息时，用“上一版摘要＋这批原文”调用现有记忆模型生成新摘要。只处理严格早于本轮用户消息的 active 用户或助手消息，不接收当前回复、其他候选、推理文本或检索结果。
+真实聊天准备 Prompt 时，按 `context_history_limit` 留出最近原文窗口，当前用户消息计入窗口。当窗口之外尚未压缩的消息数达到批量阈值时，系统将上一版摘要和这批原文交给记忆模型生成新摘要。只处理严格早于本轮用户消息的 active 用户或助手消息，不接收当前回复、其他候选、推理文本或检索结果。
+
+单聊和共同群聊共用「设置 → 记忆与世界 → 提示词缓存优化 → 滚动压缩批量阈值」（`compression_min_batch_messages`），默认 12 条，可调范围为 4–30 条。它控制何时尝试压缩，最近原文窗口由 `context_history_limit` 单独控制。以默认值为例，窗口外积累 11 条时会继续保留原文，第 12 条进入待压缩范围后才满足数量条件。
 
 单聊对话先按[角色可见范围](GRAPH_MEMORY_CONSISTENCY.md#跨批次身份关系和认知)遮掉显式私密旁白，再计算压缩前缀指纹。包含这些片段的旧原文指纹不匹配时，回退到有效版本或可见原文。已冻结的旧摘要若已将秘密改述成无标记文字，无法自动识别。原始消息不被改写。
 
@@ -30,7 +32,7 @@ SQLite `context_checkpoints` 保存摘要、模型、覆盖条数及来源前缀
 
 共同群聊（`shared_chat=true`）由 `services/conversation/group/context_compression.py` 复用 `context_checkpoints` 表（`source_message_id` 为 `null`，删除群聊时由外键级联清理）：
 
-- 仅压缩严格早于当前轮次的**已确认采纳轮次**（`confirmed_at IS NOT NULL`、`discarded_at IS NULL`、`status == "awaiting_confirmation"`），自动跳过 `user_mode="observe"` 的空用户文本；若前缀混有旧私密片段或 `thought` 单元则拒绝生成共享摘要。
+- 仅压缩严格早于当前轮次的**已确认采纳轮次**（`confirmed_at IS NOT NULL`、`discarded_at IS NULL`、`status == "awaiting_confirmation"`），自动跳过 `user_mode="observe"` 的空用户文本；生成和读取共享摘要前要核对当前在场成员对整段历史的可见性。若新成员缺少早期消息权限，或前缀混有旧私密片段或 `thought` 单元，则跳过共享摘要，按个人可见范围组装原文。
 - 摘要除作为 `<context_summary>` 注入各成员 Prompt（并保持成员可见窗口不低于配置窗口与本轮序列之和，调大窗口自动回退原文）外，在 `reply_target=true` 模式下还会作为 `earlier_summary` 注入导演上下文（超出导演预算时自动回退省略）。
 - `GET /sessions/{session_id}/context-compression` 仅适用于单聊（传群聊 ID 返回 `409`）；群聊目前通过成员 Prompt 预览查看摘要注入结果，暂未提供独立的压缩状态接口。
 

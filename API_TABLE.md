@@ -4,10 +4,10 @@
 
 | 任务 | 详细契约 |
 | --- | --- |
-| 连接、鉴权、配置与语音 | [通用接口](docs/api/GENERAL.md) |
+| 连接、鉴权、配置、用量总览与语音 | [通用接口](docs/api/GENERAL.md) |
 | 角色卡、翻译、CHARX 与立绘 | [角色接口](docs/api/CHARACTERS.md) |
 | 故事分支、消息、状态与长期记忆 | [会话接口](docs/api/SESSIONS.md)、[记忆规则补充](docs/api/MEMORY_API.md) |
-| 群聊创建、动态成员管理、来源快照与整群删除 | [群聊接口](docs/api/GROUP_SESSIONS.md) |
+| 群聊成员、来源快照、整轮生成、实时订阅与恢复 | [群聊接口](docs/api/GROUP_SESSIONS.md) |
 | 独立世界书、词条与绑定 | [世界书接口](docs/api/LOREBOOKS.md) |
 | 模型对话、SSE 与候选切换 | [聊天接口](docs/api/CHAT.md) |
 | 修改接口或排查文档漂移 | [维护与校验说明](docs/api/README.md) |
@@ -43,7 +43,7 @@
 | **GET** | `/assets/avatar-thumbs/{preset}/{filename}` | Generate and serve cached WebP avatar thumbnail (`sm` / `card`) |
 | **GET** | `/utils/settings` | Retrieve active customizable dialogue and retrieval settings |
 | **PUT** | `/utils/settings` | Update customizable dialogue and retrieval settings (instant & persistent) |
-| **GET** | `/utils/dashboard/token-usage` | Retrieve Token & Prompt Caching ledger aggregates and recent calls |
+| **GET** | `/utils/dashboard/token-usage` | [查询 Token 用量、缓存命中率与近期调用](docs/api/GENERAL.md#get-utilsdashboardtoken-usage) |
 | **POST** | `/utils/tts` | Synthesize speech from text (returns audio URL) |
 | **GET** | `/audio/{filename}` | Download/play synthesized audio file; missing files may require a new TTS request |
 
@@ -140,7 +140,7 @@
 | **POST** | `/sessions/{session_id}/memory-consolidations/{batch_id}/apply` | Apply selected groups with revision checking |
 | **PUT** | `/sessions/{session_id}/memory-consolidations/{batch_id}/groups/{group_id}` | Review or edit one suggestion group |
 | **POST** | `/sessions/{session_id}/memory-consolidations/{batch_id}/undo` | Undo an applied batch within the visible story boundary |
-| **GET** | `/sessions/{session_id}/compile_prompt` | Preview the assembled prompt and its heuristic Token range/section breakdown |
+| **GET** | `/sessions/{session_id}/compile_prompt` | [预览组装后的提示词、分段 Token 估算](docs/api/SESSIONS.md#get-sessionssession_idcompile_prompt) |
 | **GET** | `/sessions/{session_id}/context-compression` | Read the valid rolling summary and its message coverage without calling a model |
 
 ### 世界书 API

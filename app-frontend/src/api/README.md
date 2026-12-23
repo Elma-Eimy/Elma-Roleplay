@@ -12,10 +12,10 @@
 | `chatStream.ts` | H5 与微信小程序底层 SSE 流传输接收（单聊 POST 流与群聊只读 GET 流） | `../types/chatStream.ts` | 仅在线流式传输，不直接走 Mock |
 | `sessions.ts` | 单聊创建、列表、分支、详情、标题、删除与认知更新 | `../types/sessions.ts` | `mock/sessions.ts` |
 | `messages.ts` | 历史分页、消息编辑/删除与候选切换 | `../types/messages.ts` | `mock/messages.ts` |
-| `memories.ts` | 记忆提纯、列表筛选、角色概览、增删改与整理预览/审阅/应用/撤销 | `../types/memories.ts` | `mock/memories.ts`；模型整理与审阅明确不支持 |
-| `prompts.ts` | 编译提示词预览与 Token 估算结果 | `../types/prompts.ts` | `mock/prompts.ts` |
+| `memories.ts` | 记忆提纯、列表筛选、单卡详情、关系图谱、角色概览、增删改与整理预览/审阅/应用/撤销 | `../types/memories.ts` | `mock/memories.ts`；模型整理与审阅明确不支持 |
+| `prompts.ts` | 单聊提示词预览与分段估算 | `../types/prompts.ts` | `mock/prompts.ts` |
 | `roleStates.ts` | 单聊当前角色状态读取与携带版本的增量校正 | `../types/roleState.ts` | 明确提示暂不支持，不伪造成功 |
-| `groupSessions.ts` | 固定成员管理、整轮操作、取消、请求与只读 SSE 流订阅、候选查询、立绘/状态校正、成员记忆与重命名/节奏设置 | `../types/groupSessions.ts` | `mock/groupSessions.ts`；原卡起步/标题与节奏可用，来源快照、生成、流订阅、恢复、候选操作及状态/立绘/记忆写入明确拒绝 |
+| `groupSessions.ts` | 共同设定、暂离、邀请、退场及归队、成员提示词预览、整轮操作、取消、请求与只读 SSE 流订阅、候选查询、立绘/状态校正、成员记忆与重命名/节奏设置 | `../types/groupSessions.ts` | `mock/groupSessions.ts`；支持原卡起步、标题、节奏、共同设定和动态成员管理，拒绝快照导入、生成、流订阅、恢复、候选操作、成员提示词预览、成员记忆和状态/立绘写入 |
 | `lorebooks.ts` | 独立世界书导入、增删改查与角色绑定 | 模块内导出 | 内置 `config.ts` MockDB 分支 |
 | `settings.ts` | 运行时模型配置与检索参数读取/热更新 | `../types/generation.ts` 与模块内导出 | 直接请求 `/utils/settings`，无独立 Mock |
 | `dashboard.ts` | Token 与 Prompt Caching 账本聚合及近期调用查询 | `../types/dashboard.ts` | `mock/dashboard.ts` 演示账本 |
@@ -31,4 +31,4 @@ import type { MemoryChunk } from "@/types/memories";
 
 Mock 实现仅作本地离线演示，不视为后端所有业务规则的完整实现。接口契约见根目录 [API 总表](../../../API_TABLE.md)，回归范围见 [前端测试说明](../../tests/README.md)。
 
-群聊数据使用独立类型与 Mock 存储集合，不混入单聊列表；创建、整轮生成与恢复写操作按每次调用发一次请求，不在此层轮询或自动重发，查询 UUID 按路径编码并保留会话与候选版本参数。页面层的 GET 轮询、本机请求 ID 恢复与状态校验由 `composables/useGroupRoundFlow.ts` 协调，详见 [前端架构](../../../docs/architecture/FRONTEND.md)。
+群聊数据使用独立类型与 Mock 存储集合，不混入单聊列表；创建、整轮生成与恢复写操作按每次调用发一次请求，不在此层轮询或自动重发，查询 UUID 按路径编码并保留会话与候选版本参数。页面层的只读 SSE 订阅、降级轮询、本机请求 ID 恢复与状态校验由 `composables/useGroupRoundFlow.ts` 协调，详见 [前端架构](../../../docs/architecture/FRONTEND.md)。

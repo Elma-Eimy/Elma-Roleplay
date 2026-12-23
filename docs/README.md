@@ -10,6 +10,9 @@
 | 模块职责与调用链 | [后端架构](architecture/BACKEND.md)、[前端架构](architecture/FRONTEND.md)、[群聊架构](architecture/GROUP_CHAT.md) |
 | 当前功能规则 | 本页的 [功能说明](#当前功能与业务规则)；HTTP 细节查 [API 总表](../API_TABLE.md) |
 | 开发、排错与测试 | [Agent 上手指南](guides/AGENT_ONBOARDING.md)、本页的 [验证与维护入口](#开发测试与维护) |
+| 群聊中途换人、暂离或修改设定 | [成员管理](features/GROUP_CHAT.md#共同设定与成员管理)、[实时回复与保存](features/GROUP_CHAT.md#实时回复与已保存发言) |
+| 排查 Token 用量或缓存命中率 | [用量总览与费用估算](features/USAGE_DASHBOARD.md)、[单聊 Prompt 预览](api/SESSIONS.md#get-sessionssession_idcompile_prompt) |
+| 从关系图谱查原文 | [图谱与证据](features/GRAPH_MEMORY_CONSISTENCY.md#在记忆库查看关系和证据)、[单卡详情](api/SESSIONS.md#get-sessionssession_idmemoriesmemory_id) |
 | 群聊实现进度与质量边界 | [群聊实施进度](plans/group-chat/README.md)、[群聊验收索引](testing/group-chat/README.md) |
 | 未完成规划与历史变更 | 本页的 [规划入口](#规划与历史)、[更新日志](../CHANGELOG.md) |
 
@@ -19,11 +22,12 @@
 | --- | --- |
 | [角色卡导入](features/CHARACTER_CARDS.md) | 格式兼容、中文阅读版本、CHARX 导入与资源生命周期 |
 | [模型与思考设置](features/MODEL_SELECTION.md) | 默认模型、故事覆盖、辅助任务模型与兼容 |
+| [用量总览与提示词缓存](features/USAGE_DASHBOARD.md) | 用量与预览的区别、费用估算、缓存命中率与设置 |
 | [当前角色状态](features/ROLE_STATE.md) | 增量状态、人工校正、候选与分支恢复 |
-| [会话上下文压缩](features/CONTEXT_COMPRESSION.md) | 单聊滚动摘要、原文覆盖、失败回退与分支隔离 |
+| [会话上下文压缩](features/CONTEXT_COMPRESSION.md) | 单聊与群聊滚动摘要、批量阈值、失败回退与可见范围 |
 | [图谱与记忆一致性](features/GRAPH_MEMORY_CONSISTENCY.md) | 共同事实、联合检索、证据、时间与分叉边界 |
 | [进行中事件](features/MEMORY_EVENTS.md) | 跨批事件缓冲、阶段保存、长期准入与重试 |
-| [群聊功能与业务规则](features/GROUP_CHAT.md) | 成员起点、知情、整轮候选、恢复、成员记忆与当前能力边界 |
+| [群聊功能与业务规则](features/GROUP_CHAT.md) | 成员起点、暂离与退场、实时回复、整轮候选、恢复与成员记忆 |
 
 Prompt、世界书和 TTS 的部分机制仍在 [后端说明](../app-backend/README.md) 中，记忆查询与整理规则见 [记忆 API](api/MEMORY_API.md)。这里直接指向已有正文，不另建重复说明。
 
@@ -33,7 +37,10 @@ Prompt、世界书和 TTS 的部分机制仍在 [后端说明](../app-backend/RE
 | --- | --- |
 | [HTTP API 总表](../API_TABLE.md) | 前后端共享的路由索引与各领域契约入口 |
 | [API 阅读与校验](api/README.md) | 请求、响应、兼容规则导航及隔离校验方法 |
-| [群聊 API](api/GROUP_SESSIONS.md) | 创建、来源快照、整轮操作、候选预览与请求恢复 |
+| [通用 API](api/GENERAL.md) | 服务器配置、用量总览、头像缩略图与语音 |
+| [单聊与消息 API](api/SESSIONS.md)、[聊天 API](api/CHAT.md) | 会话与分支、记忆详情、提示词预览、发送与 SSE |
+| [角色 API](api/CHARACTERS.md)、[世界书 API](api/LOREBOOKS.md) | 角色卡、立绘、翻译及世界书绑定 |
+| [群聊 API](api/GROUP_SESSIONS.md) | 创建、成员管理、来源快照、整轮操作、实时事件与请求恢复 |
 | [记忆 API](api/MEMORY_API.md) | 筛选、统计、继承、导航、整理预览与撤销 |
 | [前端 API 模块](../app-frontend/src/api/README.md) | 领域请求封装、共享类型、兼容导出与 Mock 边界 |
 
@@ -91,5 +98,3 @@ docs/
 ## 本地资料
 
 `docs/local/` 保存个人草稿、第三方参考、原型与本地验收材料，不作为当前功能或接口的权威正文。真实群聊测试的本机入口是 `docs/local/group-chat-tests/README.md` 和同目录的 `index.json`，按日期、版本、场景保留原始报告、完整对话与测试库；它们不随 Git 分发。正式验证结论由 [群聊验收索引](testing/group-chat/README.md) 组织。
-
-本轮于 2026-12-06 对齐前后端文档、API 契约与规划/验收归档状态，未重新执行全部真实模型或真机业务验收。

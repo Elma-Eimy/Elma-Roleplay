@@ -29,19 +29,19 @@
 - **角色中文阅读副本**：可手动将角色设定翻译并独立缓存为中文阅读副本，切换浏览而不修改原始英文卡面或注入模型的 Prompt。
 
 ### 3. 多角色共同群聊
-- **固定成员与起点快照**：支持 2–3 名角色同群，成员可从原卡开场或已有单聊故事的冻结快照起步（不修改来源单聊）。
-- **导演调度与单聊协议复用**：后端导演逐次决定下一位发言角色、主要回应对象与自然结束时机；角色直接复用单聊 XML 输出契约与状态解析，逐条落库并按轮询即时展示。
+- **成员与起点快照**：支持 2–5 名角色在场，可从原卡或单聊快照起步。群聊中可编辑共同设定、邀请新角色、安排暂离或退场，已退场角色可带着原有记忆归队。
+- **导演调度与单聊协议复用**：后端导演逐次决定下一位发言角色、主要回应对象与自然结束时机；角色直接复用单聊 XML 输出契约与状态解析，前端通过只读 SSE 展示正在生成的发言，逐条保存完整回复，流不可用时切回进度轮询。详见[群聊说明](docs/features/GROUP_CHAT.md)。
 - **旁观继续聊、节奏档位与主动停止**：输入区上方提供「先不插话 · 继续聊」旁观入口与三档软性节奏（简短收口 / 自然节奏 / 爱接茬多聊），生成期间可随时主动停止并保留已完成发言前缀。
 - **整轮候选、续接与宽屏同台**：支持整轮重生成、候选切换、资源暂停后的检查点续接与轮次撤回；宽屏详情页支持最多 3 名成员立绘同台并随发言自动聚焦，也可点击锁定视角。
 - **群内状态与本地记忆**：支持按群与候选版本手动校正成员角色状态，支持编辑或软删除群内产生的本地有效记忆（继承快照与历史原卡保持只读；群聊暂不开放存量记忆整理）。
 
 ### 4. 多分支剧情与时间线
-- **多候选回复切换**：同一轮单聊回复支持生成多个候选版本，切换时同步重算并联动回滚好感度、心情与对应语音。
+- **多候选回复切换**：最新未确认的单聊轮次可以重生成和切换候选。切换时同步恢复对应状态与语音。
 - **树状剧情分叉**：支持从任意历史消息节点分叉出新故事线，持久化 `fork_message_id` 边界并继承当时状态，可通过分支树（`BranchTreeView`）自由切换不同时间线。
 
 ### 5. 提示词编译、世界书与角色状态
-- **Prompt Caching 友好编排**：静态人设与动态背景（世界书、长期记忆、知识图谱、当前状态）彻底分离，保留用户纯净原话，并将角色 `post_history_instructions` 与最终 `<reply>/<status>` 契约置底。
-- **角色卡 DSL 与 Token 观测**：支持 `{{original}}`、`<START>` 分块示例与 `extensions.depth_prompt`；`/sessions/{session_id}/compile_prompt` 提供分段预览与启发式 Token 范围估算。
+- **提示词与缓存**：编译器分开组织稳定设定和本轮背景。单聊会过滤显式标记的私密旁白，将角色可见的用户输入独立发送，最后附上角色卡后置指令和回复、状态输出规则。
+- **角色卡 DSL 与 Token 观测**：支持 `{{original}}`、`<START>` 分块示例与 `extensions.depth_prompt`；单聊和群聊成员均可预览当前组装结果，按区段查看 Token 估算。
 - **独立百科世界书**：兼容 SillyTavern JSON 格式、`Before/After Char Defs`、`@ Depth`、正则关键词、触发概率及四类组合过滤逻辑，使用 Aho-Corasick 自动机进行递归扫描与预算裁剪。
 - **当前角色状态**：随对话增量记录场景及各人物的姿势、衣着与位置变化，支持侧栏手动校正与版本冲突保护，优先于召回的旧背景进入 Prompt。
 
@@ -49,10 +49,12 @@
 - **滚动上下文压缩**：单聊与共同群聊均支持对超出最近窗口的已确认对话生成滚动摘要，保留未覆盖原文并遵守分支边界。
 - **故事线隔离记忆与整理**：按故事线和继承链保存语义记忆，提纯仅处理已被下一轮确认的对话；支持进行中事件跨批缓冲、基于 `facets` 的分类筛选、以及可预览/可编辑/可撤销的存量记忆整理。
 - **知识图谱联合召回（Graph RAG）**：从提纯记忆提取实体（含 `aliases` 别名）与关系，按来源指纹和分叉边界筛选并执行 2-hop 邻接遍历，与向量命中记忆合并去重后按统一预算注入。
+- **记忆手记与关系图谱**：手记按日期排列。单聊中可从记忆卡核对来源对话，也可从关系图谱查看支持这段关系的记忆。
 - **语音合成与缓存（TTS）**：集成小米 MIMO TTS，使用辅助模型提取或压缩实际台词并保护声音事件标签，本地缓存音频文件并在缺失绑定时支持按需重新合成。
 
 ### 7. 五分区设置与连接管理
-- 统一整理为**外观、模型配置、记忆与世界、连接与安全、数据管理**五个分区：支持配置对话默认模型、思考开关与推理强度，独立指定翻译、记忆、语音预处理与群聊导演模型，热更新检索与生成参数，管理服务器地址、`X-API-Key` 及离线 Mock 数据重置。
+- 设置分为「模型配置」「生成与采样」「记忆与世界」「外观与阅读」「连接与系统」。默认模型与辅助任务可分别配置，服务器地址和 `X-API-Key` 在「连接与系统」中填写。
+- 底部「总览」可按时间、任务和模型查看 Token 用量、缓存命中率与近期调用。填入本机单价后可估算费用，详见[用量总览](docs/features/USAGE_DASHBOARD.md)。
 
 ---
 
@@ -78,7 +80,7 @@
 ├── tools/                     # 文档链接检查脚本与自测
 ├── app-backend/               # 后端服务 (FastAPI + SQLAlchemy + ChromaDB)
 │   ├── main.py                # ASGI 轻量入口
-│   ├── schemas.py             # Pydantic 请求/响应模型
+│   ├── schemas.py             # Pydantic 请求模型
 │   ├── config.yaml.example    # 不含密钥的常用配置示例
 │   ├── application/           # 应用工厂、生命周期、运行权锁与启动提示
 │   ├── core/                  # 配置拆分模块、数据库迁移、鉴权、会话锁与 models/ 子包
@@ -92,9 +94,9 @@
     ├── src/
     │   ├── api/               # 领域接口封装、统一连接配置、App 传输与 mock/
     │   ├── types/             # 前后端交互共享类型
-    │   ├── components/        # character/、chat/（含群聊复用组件）、common/
+    │   ├── components/        # character/、chat/、dashboard/、common/
     │   ├── composables/       # 群聊轮次/立绘、CHARX 导入、记忆整理、角色状态、音频与滚动等组合逻辑
-    │   ├── pages/             # index（首页）、character（画册/档案）、chat（单聊）、group（群聊）、settings（设置与世界书）
+    │   ├── pages/             # index（首页）、character（画册/档案）、chat（单聊）、group（群聊）、dashboard（总览）、settings（设置与世界书）
     │   ├── store/             # Pinia 全局状态（会话、角色、聊天设置）
     │   ├── utils/             # SSE 协议、流缓冲、草稿、Markdown、展示辅助与主题工具
     │   ├── App.vue            # 全局语义变量与基础样式
@@ -110,7 +112,7 @@
 ```mermaid
 graph TD
     subgraph Frontend ["app-frontend (Vue 3 / uni-app)"]
-        UI["故事首页 / 画册档案 / 五分区设置"]
+        UI["故事首页 / 画册档案 / 用量总览 / 设置"]
         CHAT_UI["单聊叙事 / 分支树 / 多立绘与暖羊皮主题"]
         GROUP_UI["共同群聊 / 旁观与节奏 / 宽屏多立绘同台"]
         AUDIO["TTS 音频播放与本地缓存"]
@@ -133,7 +135,7 @@ graph TD
         end
 
         MEDIA["services/media (立绘 / CHARX / WebP 缩略图 / TTS 预处理)"]
-        INFRA["services/infrastructure (LLM 适配器 & Outbox Worker)"]
+        INFRA["services/infrastructure (LLM 适配器 / 用量账本 / Outbox Worker)"]
     end
 
     subgraph Storage ["持久化存储"]
@@ -147,7 +149,7 @@ graph TD
 
     UI -->|HTTP / X-API-Key| API
     CHAT_UI -->|SSE 流| API
-    GROUP_UI -->|轮次任务 & 轮询| API
+    GROUP_UI -->|轮次任务 / 只读 SSE / 进度查询| API
     API --> LOCK
     API --> ENGINE
     API --> GROUP_ENG
@@ -163,6 +165,7 @@ graph TD
     ENGINE --> DB
     GROUP_ENG --> DB
     MEM --> DB
+    INFRA -->|记录与汇总用量| DB
     INFRA -->|推理 / 提纯 / 压缩| LLM
     INFRA -->|幂等同步向量| VDB
     INFRA -->|清理无用媒体| FILES
@@ -180,13 +183,14 @@ graph TD
 
 详细配置与机制说明请见 [后端说明](app-backend/README.md)，接口契约索引见 [API 总表](API_TABLE.md)。
 
-1. **安装依赖**（推荐 Python 3.10+）：
-   ```bash
+1. **安装依赖**（推荐与 CI 一致的 Python 3.12）：
+   ```powershell
    cd app-backend
    python -m venv venv
-   # Windows: venv\Scripts\activate
-   # macOS / Linux: source venv/bin/activate
-   pip install -r requirements.txt
+   # Windows PowerShell
+   .\venv\Scripts\Activate.ps1
+   # macOS / Linux 请改用 source venv/bin/activate
+   python -m pip install -r requirements.txt
    ```
 2. **创建 `.env` 密钥文件**（置于 `app-backend/.env`）：
    ```dotenv
@@ -199,8 +203,10 @@ graph TD
    首次使用可复制 [config.yaml.example](app-backend/config.yaml.example) 为 `app-backend/config.yaml`，填入聊天与向量模型的 API 地址和模型 ID。已有配置请先备份再合并。
 4. **启动服务**（使用单 Worker，避免多进程竞争同一 SQLite 库）：
    ```bash
-   uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+   uvicorn main:app --host 127.0.0.1 --port 8000 --reload
    ```
+
+   同机调试使用回环地址。手机联调时改用 `--host 0.0.0.0`，配置 `ACCESS_API_KEY`，并在手机的「设置 → 连接与系统」中填写电脑的局域网地址和访问密钥。
 
 ### 2. 前端应用 (`app-frontend`)
 

@@ -23,8 +23,8 @@ npm run type-check
 - `connection-lifecycle.test.cjs`：服务器地址保存逻辑、地址变化后同步清空聊天与人物状态，以及 `A→B→A` 切服后拒绝旧回调和作用域释放。
 
 ### 2. 共同群聊流程与复用界面
-- `group-sessions.test.cjs`：群聊领域 API 路径/方法/参数、创建失败不重发、UUID 保留、Mock 原卡起步隔离与来源快照/生成明确拒绝。
-- `group-round-flow.test.cjs`：M4-D/M6-B 轮次 composable、一次 POST 与 UUID 预存、404 只查询恢复、终态补刷、页面重建恢复、当前采用状态读取隔离与版本冻结（见 [群聊 M4 交接](../../docs/testing/group-chat/M4_ROUNDS_AND_RECOVERY.md)）。
+- `group-sessions.test.cjs`：群聊领域 API 路径/方法/参数、创建失败不重发、UUID 保留、2–5 人容量、共同设定与成员管理，Mock 原卡起步隔离与来源快照/生成明确拒绝。
+- `group-round-flow.test.cjs`：实时 SSE 接力、App GET 桥接、流不可用时回退轮询、一次 POST 与 UUID 预存、404 只查询恢复、终态补刷、页面重建恢复、当前采用状态读取隔离与版本冻结（见 [群聊 M4 交接](../../docs/testing/group-chat/M4_ROUNDS_AND_RECOVERY.md)）。
 - `group-round-status.test.cjs`：正常停止/资源暂停/失败前缀展示、旧响应与未知错误码兼容，以及 `VITE_GROUP_PREVIEW=true` 专用 H5 预览固定当前来源与只读拦截（见 [群聊 M3 联通验收](../../docs/testing/group-chat/M3_DIRECTOR.md)）。
 - `group-pages.test.cjs`：群聊页面 composable 的重复提交保护、成员增删/重加、创建结果不确定、只读历史分页、首页混排入口与页面注册。
 - `group-portraits.test.cjs`：成员立绘查询、素材分页失败重试、冻结版本一次 PUT、候选切换与跨成员/切服隔离。
@@ -34,10 +34,13 @@ npm run type-check
 - `character-card.test.cjs` & `character-translation.test.cjs`：导入关闭/换卡旧响应隔离、字段替换与补充、开场原始索引、中文双语切换竞态与失败保留译文。
 - `charx.test.cjs`：H5/微信文件选择与 20 MiB 前置校验、App 缺失选择器提示、认证上传、回执恢复、类型/引用/关键词筛选、缩略图增量缓存、设定与独立世界书同步选项，以及切服令牌隔离。
 - `portraits.test.cjs` & `avatar-gallery.test.cjs`：多立绘路径/认证上传、写操作排队与切故事解锁隔离，以及画册作者筛选与按需 WebP 缩略图回退逻辑。
+- `memory-graph-view.test.cjs` 覆盖手记日期、图谱布局、证据解析、时间筛选和实体更名后的焦点保留。
+- `dashboard-ledger.test.cjs` 覆盖用量格式、趋势、历史窗口、Mock 筛选、单价缺失及缓存费用计算。
 - `role-state.test.cjs`：单聊与群聊角色状态读取、手动校正与版本冲突保护。
 - `memory-processing.test.cjs` & `memory-consolidation.test.cjs`：后台提纯只读轮询、重复提交保护、存量整理预览/逐组编辑/应用撤销及切换隔离。
 - `chat-display.test.cjs`、`chat-drafts.test.cjs`、`chat-composer.test.cjs`、`chat-keyboard.test.cjs`：滚动置底阈值、长会话渲染窗口、暖羊皮等阅读主题偏好、未发草稿本机持久化、输入禁用态、Markdown 与原生键盘高度计算。
 - `story-keepsakes.test.cjs`、`prompt-preview.test.cjs`、`lorebook-display.test.cjs`、`settings-draft.test.cjs`：本机回忆册收藏与角色配色隔离、Prompt 分段预览、世界书展示与五分区设置页草稿差量。
+- `confirm-dialog.test.cjs` 和 `theme-chrome.test.cjs` 检查确认弹窗的取消与重置、角色配色作用范围，以及不同平台的主题同步与回退。
 - `entry-case.test.cjs`：校验入口文件与导入路径的精确大小写一致。
 
 ---

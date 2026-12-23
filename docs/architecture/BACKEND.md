@@ -42,7 +42,7 @@ HTTP 请求 → routers/ → services/ → core/ 与基础设施客户端
 | `services/memory/` | 记忆提纯、版本、继承、检索、图谱和管理查询 | HTTP 路由装配 |
 | `services/lorebook/` | 世界书解析、触发和注入 | 服务器启动逻辑 |
 | `services/media/` | 角色卡图片导入、立绘资源与选择、`avatar_thumbnails.py` 按需 WebP 缩略图、音频缓存文件查找与恢复 | HTTP 状态码与 `FileResponse` |
-| `services/infrastructure/` | LLM/向量客户端、Outbox 和模型日志 | 页面展示逻辑 |
+| `services/infrastructure/` | LLM/向量客户端、用量统计、Outbox 和模型日志 | 页面展示逻辑 |
 | `core/` | 配置、ORM、数据库会话、迁移函数、锁和基础工具 | 路由注册与后台任务启动 |
 | `schemas.py` | 当前 Pydantic 请求模型 | ORM 表定义或数据库操作 |
 | `scripts/` | 显式执行的查询和重置工具 | 自动启动的业务流程 |
@@ -144,6 +144,12 @@ Outbox 任务保存在 `app.state.outbox_task` 中，由创建它的 lifespan �
 `application/chat_maintenance.py` 为每次 lifespan 创建单聊维护任务登记表，流式与非流式回复保存成功后统一提交维护任务。关闭开始即拒绝新增，聊天流清理后取消并等待已登记维护；取消只作用于外层任务，正在执行的工作线程完成记忆检查、认知调用及数据库会话关闭后，等待才结束。重复取消不会提前释放运行权；维护异常按故事与人格编号记录，不改变已保存回复。维护任务不持久排队，关闭后未受理的检查由后续回合或手动入口触发。
 
 `services/memory/cognition_service.py` 在显式读取事务中冻结旧认知、进度、人格与分支归属及新增 active 消息的正文、角色、父消息和顺序，提交后才调用模型。返回时先以 `BEGIN IMMEDIATE` 取得 SQLite 写权，再重新加载并复核版本及冻结消息区间；编辑、删除、候选切换、分支边界变化或另一更新已发布时，丢弃结果且不推进进度。冻结区间之后新增的消息留待下次处理，父故事未来消息和平行故事不进入输入。这里的版本是旧状态与来源值的比对，不新增数据库版本列，也不追溯重建此前已经发布的认知。
+
+## 模型用量账本
+
+`services/infrastructure/llm_provider.py` 将普通响应和流式响应交给 `token_usage.py` 采集用量，关联任务类型、模型与可选故事 ID。`llm_usage_logs` 保存调用统计，不存提示词和回复正文。未上报用量的记录仍可参与调用数和耗时统计。写入失败不会中断对话。
+
+`routers/utils.py` 将时间窗口、时区偏移和筛选条件交给 `usage_dashboard_service.py` 汇总。故事删除后流水保留。费用由前端按本机单价计算，详见[用量总览](../features/USAGE_DASHBOARD.md)和[账本查询接口](../api/GENERAL.md#get-utilsdashboardtoken-usage)。
 
 ## 日志与诊断
 

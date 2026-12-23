@@ -2,7 +2,7 @@
 
 ## 共同群聊与提示词预览（2026-11-11）
 
-新发送与重新生成的候选冻结 `shared_chat=true`。用户消息和角色正文直接提供给全部成员；角色复用单聊的 reply/status/state_update XML 与容错解析，导演只选择下一位发言者或结束。不调用知情裁决、格式转换或亲历审查。内部继续保存全文单元以兼容候选和检查点；这不是角色输出要求，也不表示模型判断过内容类型。
+新发送与重新生成的候选冻结 `shared_chat=true`。用户消息和角色正文对当时在场的成员可见；角色复用单聊的 reply/status/state_update XML 与容错解析，导演选择下一位发言者及主要回应依据，或结束本轮。不调用知情裁决、格式转换或亲历审查。内部继续保存全文单元以兼容候选和检查点；这不是角色输出要求，也不表示模型判断过内容类型。
 
 轮次列表保留所选候选的 `utterances`。重新生成期间和失败后，额外返回尚未采用的最新共同群聊 `pending_candidate`（`candidate_id`、`status`、`error_code`、`utterances`），使已保存的新回复可逐条展示而不更改旧候选选择；成功采用后该字段为 null。没有待展示候选时同样为 null。
 
@@ -12,7 +12,7 @@
 
 [API 总表](../../API_TABLE.md) · [文档导航](../README.md)
 
-当前支持 2–5 名在场 AI 成员的群聊管理、运行中共同设定编辑、成员暂离（静音）与动态增减/恢复、后台整轮生成、候选操作和请求恢复查询，全部沿用 `X-API-Key` 鉴权。群聊接口拒绝单聊 ID，旧单聊接口拒绝群聊 ID，均返回 409。没有手动选发言者接口。`can_generate` 为运行权可用且正在接收任务的布尔值，Mock 固定 false；M4-D 详情页已接入相应交互。
+当前支持 2–5 名在场 AI 成员的群聊管理、运行中共同设定编辑、成员暂离（静音）与动态增减/恢复、后台整轮生成、候选操作和请求恢复查询，全部沿用 `X-API-Key` 鉴权。群聊接口拒绝单聊 ID，旧单聊接口拒绝群聊 ID，均返回 409。没有手动选发言者接口。`can_generate` 为运行权可用且正在接收任务的布尔值，Mock 固定为 false。
 
 群聊路径与请求中的资源 ID（含成员角色及来源单聊 ID）范围为 1–9223372036854775807；版本及 offset 范围为 0–9223372036854775807，limit 和 max_steps 继续使用各自更小的上限。超范围参数在资源加载或 SQL 绑定前返回 422，不派发模型、不消费请求 UUID、不确认上一轮。范围内但不存在的 ID 仍返回 404；合法的大 offset 返回空页。
 
@@ -56,7 +56,7 @@
 
 `card` 从原卡起步，不能指定非空来源 ID。成员可带 `greeting_index`（null/缺省为默认 `first_mes`，非负整数为 `extensions.alternate_greetings` 原数组索引）和 `greeting_content`（最多 20000 字的编辑稿，非 null 时覆盖选中正文，空白表示跳过）。备用索引越界或内容不是文本时返回 422，不跳过空项重编号。保存前沿用单聊的角色/用户占位符替换规则，替换后同样限制 20000 字。
 
-开场对全员可见，按成员 slot 排列，在创建事务内冻结到成员起点，不插入用户消息、轮次、候选或后台任务。混合来源逐人处理；`single_snapshot` 不插入开场，拒绝非 null 的开场索引或编辑稿。用户发送第一条消息才启动生成。开场供导演与角色上下文读取，不直接登记成待提纯的角色生成发言；全员可读不等于全员亲身参与其中事件。旧群聊不回填，后续改卡、重试、切候选或撤回都不改写开场。
+开场对全员可见，按成员 slot 排列，在创建事务内冻结到成员起点，不插入用户消息、轮次、候选或后台任务。混合来源逐人处理；`single_snapshot` 不插入开场，拒绝非 null 的开场索引或编辑稿。创建本身不触发生成。有公开开场时，首轮也可用 `mode="observe"` 旁观继续聊。开场供导演与角色上下文读取，不直接登记成待提纯的角色生成发言；全员可读不等于全员亲身参与其中事件。旧群聊不回填，后续改卡、重试、切候选或撤回都不改写开场。
 
 `single_snapshot` 必须指定同角色的单聊来源，导入创建时当前已保存状态与记忆，不支持任意历史时点。来源正在处理时返回 409；所有成员和快照在同一事务提交，失败整体回滚。
 
@@ -178,7 +178,7 @@ send/regenerate/resume 返回 202，select/discard 返回 200，结构为 `{oper
 
 `GET /group-sessions/{session_id}/requests/{client_request_id}` 返回回执的 operation_id、request_id、kind、status、revision、round_id、candidate_id、call_count、call_limit、created_at、started_at、deadline_at、finished_at、error_code，以及 accepted、round、candidate、current、can_generate。revision 属于本次操作，candidate.revision 属于候选，current.group_revision 属于会话。查询不会派发模型、增加额度或延长期限。未找到请求返回 404，可能仍在接受事务中；撤回后仍能查询原回执。
 
-`GET /group-sessions/{session_id}/requests/{client_request_id}/stream` 提供只读 SSE 实时事件流，不创建或重发生成任务、不改变候选选择，沿用 `X-API-Key` 鉴权（缺省/错误 403、群聊或请求不存在 404、单聊目标 409）。事件帧为 JSON 对象：
+`GET /group-sessions/{session_id}/requests/{client_request_id}/stream` 提供只读 SSE 实时事件流，不创建或重发生成任务、不改变候选选择，沿用 `X-API-Key` 鉴权（启用访问保护后缺少密钥或密钥错误返回 403，群聊或请求不存在返回 404，单聊目标返回 409）。事件帧为 JSON 对象：
 
 - `snapshot`（重连/连接初始快照：`operation_id`、`round_id`、`candidate_id`、`kind`、`stage`、`call_count`、`live_utterance`、`saved_utterances`）
 - `stage`（调度阶段切换：`director` / `speaking` / `finishing`）
@@ -267,7 +267,7 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
 }
 ```
 
-`PUT /group-sessions/{session_id}/members/{persona_id}/mute` 切换在场成员暂离（静音）状态（`is_muted` 为严格布尔值，拒绝未知字段）。暂离成员仍保留在场与个人历史可见性，但被排除出导演 `eligible_persona_ids` 与 `response_sources`（同时在导演上下文带 `is_muted: true`）；所有在场成员均暂离时，后续 `send` / `regenerate` / `resume` 将被拒绝；待发言成员暂离时不可 `resume`。已退场成员返回 422，活动生成任务执行期间返回 409。返回 `{session_id, persona_id, is_muted, updated_at}`。
+`PUT /group-sessions/{session_id}/members/{persona_id}/mute` 切换在场成员暂离（静音）状态（`is_muted` 为严格布尔值，拒绝未知字段）。暂离成员仍保留在场与个人历史可见性，但被排除出导演 `eligible_persona_ids` 与 `response_sources`（同时在导演上下文带 `is_muted: true`）；全员暂离时，发送、重生成和仍需生成的续接返回 422。已调度的发言者暂离而其他人仍可发言时，续接返回 409。若候选已到 `checkpoint="finish"`，续接只做收尾，无需模型调用，跳过暂离检查。已退场成员返回 422，活动生成任务执行期间返回 409。返回 `{session_id, persona_id, is_muted, updated_at}`。
 
 <!-- request-example: PUT /group-sessions/{session_id}/members/{persona_id}/mute -->
 ```json
@@ -290,7 +290,7 @@ Mock 对这些新写操作、请求和候选查询明确报“不支持”，不
 
 `POST /group-sessions/{session_id}/members/{persona_id}/leave` 将指定在场成员软退场（无需请求体）：设置 `left_at` 并清除 `is_muted`，保留全部历史发言、外键归属、记忆卡与关系印象，递增 `group_revision`；至少保留 2 名在场成员（不足时返回 422）。已退场成员不再参与新轮次可见性、调用快照、记忆提纯、立绘与角色状态修改，其群内本地记忆亦处于只读状态（编辑或删除返回 409）。返回最新完整群聊详情。
 
-`POST /group-sessions/{session_id}/members/{persona_id}/restore` 将已软退场成员恢复归队（无需请求体）：清除 `left_at` 与 `is_muted`，保留原 `persona_id` 与群内累积记忆/印象并递增 `group_revision`；当前在场成员已满 5 人时返回 422。成员增减或恢复归队后，之前与旧成员集合绑定的失败候选将不再允许续接（`can_resume=false`），需整轮重生成。返回最新完整群聊详情。
+`POST /group-sessions/{session_id}/members/{persona_id}/restore` 将已软退场成员恢复归队（无需请求体）：清除 `left_at` 与 `is_muted`，保留原 `persona_id` 与群内累积记忆/印象并递增 `group_revision`；当前在场成员已满 5 人时返回 422。当前在场成员集合与失败候选冻结的集合不匹配时，候选不可续接（`can_resume=false`）。名单恢复后仍须通过检查点、版本和发言资格校验。返回最新完整群聊详情。
 
 ## 节奏、重命名、删除与错误
 

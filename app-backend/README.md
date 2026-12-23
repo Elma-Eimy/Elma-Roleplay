@@ -45,13 +45,13 @@
 - **结构化示例对话**：非空 `mes_example` 按 `<START>` 分块，将 `{{user}}:` / `{{char}}:` 转为真实 `user` / `assistant` few-shot 消息放在历史之前；assistant 示例沿用 `<reply>/<status>` 输出契约，并在末尾附带明确边界声明避免把示例当成已发生剧情。无 `<START>` 时按单块兼容，Main Prompt 或 PHI 已显式使用 `{{mesExamples}}` / `{{mesExamplesRaw}}` 时不重复注入。
 - **PHI 真正后置**：角色卡 `post_history_instructions` 在历史、动态背景和当前用户消息之后编译为最后一条 system 消息（其中的 `{{original}}` 展开为全局 PHI），紧随其后放置 `<reply>/<status>` XML 最终输出契约，减少长历史对结构化输出的稀释。
 - **统一容错解析**：流式与非流式共用同一份响应解析规则，兼容标签缺失、重复嵌套、残缺闭标签与常见拼写偏差；SSE 仅负责增量展示，流结束后始终以完整原文的规范化正文落库。
-- **静态与动态分离 & 信任边界**：稳定人设归入开头 `system`；场景、认知、状态、世界书与检索记忆以 XML 标签包裹置于当前 `user` 之前的独立动态 `system`（无资料时不生成空消息），并附带来源与优先级声明，防止召回正文伪装成系统或用户指令；单聊遮掉显式私密旁白并解析占位符后，将用户可见原话作为独立 `user` 消息提交。可用 `【角色不知情】隐情【公开】角色能听见的话` 在同一条消息里标明边界。
+- **静态与动态分离 & 信任边界**：稳定人设归入开头 `system`；场景、认知、状态、延后注入的世界书条目与检索记忆以 XML 标签包裹置于当前 `user` 之前的独立动态 `system`（无资料时不生成空消息），并附带来源与优先级声明，防止召回正文伪装成系统或用户指令；单聊遮掉显式私密旁白并解析占位符后，将用户可见原话作为独立 `user` 消息提交。可用 `【角色不知情】隐情【公开】角色能听见的话` 在同一条消息里标明边界。
 
 ### 2. 多角色共同群聊引擎
 
-- **共同群聊与单聊协议复用**：固定 2–3 名成员，支持原卡开场或已有单聊冻结快照起步；角色复用单聊 XML 输出契约与容错解析，逐条生成即原子提交，不再执行旧裁决、亲历审查或角色 JSON 格式重试（旧裁决候选仅保留只读兼容与拒绝续接）。
+- **共同群聊与单聊协议复用**：支持 2–5 名在场成员，可从原卡或单聊冻结快照起步。无活动任务时可编辑共同设定、邀请成员、暂离、退场或恢复归队；角色复用单聊 XML 输出契约与容错解析，逐条生成即原子提交，不再执行旧裁决、亲历审查或角色 JSON 格式重试（旧裁决候选仅保留只读兼容与拒绝续接）。
 - **导演调度、回应对象与聊天节奏**：导演使用独立 JSON 调度请求逐次决定下一位发言成员、主要回应消息（`basis`）与自然结束时机；支持三档软性节奏（`concise` / `balanced` / `lively`）及 `user_mode="observe"` 旁观继续聊（允许空用户文本），单次执行保护上限为 64 次调用与 300 秒（耗尽标记 `resource_paused` 供显式续接）。
-- **后台持久执行与单进程运行权**：发送、整轮重生成与续接通过 `group.background_service` 提交独立后台任务并生成持久回执（支持 `cancel` 主动取消并保留前缀）；启动时通过数据库旁的 `.runtime.lock` 独占单进程运行权，并在迁移后自动收敛残留生成状态为 `process_interrupted`。
+- **后台持久执行与单进程运行权**：发送、整轮重生成与续接通过 `group.background_service` 提交独立后台任务并生成持久回执。客户端用同一请求 ID 只读订阅 SSE 或查询进度，断开订阅不影响后台生成。主动取消会保留已保存的发言；启动时通过数据库旁的 `.runtime.lock` 独占单进程运行权，并在迁移后自动收敛残留生成状态为 `process_interrupted`。
 - **独立上下文压缩、成员状态与本地记忆**：共同群聊接入复用 `context_checkpoints` 的滚动摘要，并支持按群与候选版本手动校正成员角色状态、修改或软删除群内本地有效记忆（经 Outbox 同步清理 `group_memory_v1` 向量索引；继承快照与历史原卡保持只读）。
 - 完整规则与接口详见 [群聊功能说明](../docs/features/GROUP_CHAT.md)、[群聊架构](../docs/architecture/GROUP_CHAT.md) 与 [群聊接口](../docs/api/GROUP_SESSIONS.md)。
 
@@ -95,7 +95,7 @@
 
 完整链路遵循：`当前分支有效对话 → 短期上下文 / 滚动摘要 → 下一轮确认上一轮 active 候选 → 达到阈值后触发异步记忆提取与事件缓冲 → 语义与来源查重写入 → 上下文化检索（语义 + 图谱共源召回） → 装配 Prompt`。
 
-1. **分支边界与交接窗口**：`sessions.fork_message_id` 隔离祖先未来消息；自动提纯仅处理严格早于最新 active 用户消息的已确认轮次，`effective_trigger = min(memory_extract_history_limit, context_history_limit - memory_handoff_margin)`（默认 `context_history_limit=10`、`margin=2` 时在 8 条触发；如调大至 15 则在 13 条触发）。
+1. **分支边界与交接窗口**：`sessions.fork_message_id` 隔离祖先未来消息；自动提纯仅处理严格早于最新 active 用户消息的已确认轮次，提取上限和历史窗口至少按 1 条计算，交接余量限制在 0 到窗口大小减 1 之间。按调整后的值取 `min(memory_extract_history_limit, context_history_limit - memory_handoff_margin)`（默认 `context_history_limit=10`、`margin=2` 时在 8 条触发；如调大至 15 则在 13 条触发）。
 2. **单聊滚动上下文压缩**：`services/conversation/context_compression.py` 独立维护已淘汰窗口的滚动摘要并固定注入，未满批次或压缩失败时保留原文不推进覆盖边界；只读状态由 `GET /sessions/{session_id}/context-compression` 查询。详见 [会话上下文压缩](../docs/features/CONTEXT_COMPRESSION.md)。
 3. **上下文化检索查询**：单聊对较完整且没有明显指代的中文问题只检索本轮内容。短问、指代和其他需承接语境的输入默认结合最近 3 个用户轮次（上限 2400 字符）。向量与图谱共用一次查询，按本轮话题筛选图谱补充卡，优先提供已核验的澄清及状态更新。
 4. **语义卡片、来源追溯与版本替代**：单批最多 8 张卡（硬上限 500 字符），保留 `source_start_message_id` 到 `source_message_id` 最小区间及 `source_message_id_bound` 上界；写入时结合近期同类 SQLite 卡与向量近邻判断 `same / replace / coexist`，以 `supersedes_id` 保留旧版本而不改写祖先记忆。
@@ -114,10 +114,12 @@ cd app-backend
 
 ### 1. 安装依赖
 
+推荐使用与 CI 一致的 Python 3.12。下例中的虚拟环境激活命令按当前终端选择一条。
+
 ```bash
 python -m venv venv
-# Windows
-venv\Scripts\activate
+# Windows PowerShell
+.\venv\Scripts\Activate.ps1
 # macOS / Linux
 source venv/bin/activate
 
@@ -142,10 +144,10 @@ ACCESS_API_KEY=
 ### 4. 启动服务
 
 ```bash
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-启动后终端会打印本机局域网访问地址，供手机或其他设备在同一 Wi-Fi 下连接。请保持单 Worker 运行，不要同时启动多个进程操作同一个 SQLite 文件。
+上面的命令仅供同机访问。需要手机联调时，先配置 `ACCESS_API_KEY`，再将 `--host` 改为 `0.0.0.0`，让手机连接电脑的局域网地址。请保持单 Worker 运行，同一个 SQLite 文件只能由一个后端进程持有运行权。
 
 ---
 
@@ -153,7 +155,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
 所有非敏感配置集中在 `app-backend/config.yaml`，完整字段与默认值以 [config_schema.py](core/config_schema.py) 为准。导入 `core.config_schema`、`core.config_settings` 或兼容入口 `core.config` 不会隐式写盘；应用启动取得运行权并迁移前会显式保存补齐后的配置，设置接口则在原子写盘成功后立即发布新配置状态。
 
-修改监听端口直接使用 Uvicorn 的 `--port`，并在前端「设置 → 连接与安全 → 服务器连接地址」同步修改即可。
+修改监听端口直接使用 Uvicorn 的 `--port`，并在前端「设置 → 连接与系统 → 服务器连接地址」同步修改即可。
 
 ### 动态可调参数（通过 `PUT /utils/settings` 热更新，无需重启）
 
@@ -162,6 +164,9 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 - **模型与思考配置**：`default_chat_model` · `model_profiles` · `chat_thinking_mode` · `reasoning_effort` · `reasoning_mode` · `memory_model` · `memory_thinking_mode` · `memory_reasoning_effort` · `translation_model` · `translation_thinking_mode` · `translation_reasoning_effort` · `tts_preprocess_model` · `tts_thinking_mode` · `tts_reasoning_effort` · `group_director_model` · `group_director_thinking_mode` · `group_director_reasoning_effort`
 - **采样与上下文参数**：`temperature` · `max_tokens` · `top_p` · `presence_penalty` · `frequency_penalty` · `repetition_penalty` · `context_history_limit` · `memory_handoff_margin` · `cognition_max_words`
 - **检索与世界书参数**：`retrieval_top_k` · `retrieval_context_turns` · `retrieval_query_max_chars` · `retrieval_min_importance` · `retrieval_max_distance` · `retrieval_half_life_turns` · `retrieval_candidate_multiplier` · `lorebook_scan_depth` · `lorebook_token_budget` · `lorebook_max_recursive_passes`
+- **提示词缓存优化**：`compression_min_batch_messages`（默认 12，范围 4–30）、`lorebook_cache_friendly`（默认开启）、`claude_prompt_cache`（默认开启）。前端入口为「设置 → 记忆与世界」。
+
+`memory_handoff_margin` 可通过 PUT 写入，当前 GET 不返回该字段。压缩批次与最近原文窗口分别生效，见[上下文压缩](../docs/features/CONTEXT_COMPRESSION.md)。世界书布局、显式缓存与实际命中率见[用量总览](../docs/features/USAGE_DASHBOARD.md)。
 
 ### 模型调试日志
 
@@ -183,7 +188,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 ```text
 app-backend/
 ├── main.py                      # ASGI 入口：app = create_app()
-├── schemas.py                   # Pydantic 请求/响应模型
+├── schemas.py                   # Pydantic 请求模型
 ├── config.yaml.example          # 不含密钥的常用配置示例
 ├── requirements.txt
 ├── alembic.ini & alembic/       # SQLite 数据库迁移脚本
@@ -211,7 +216,7 @@ app-backend/
 │   ├── lorebook/                # AC 自动机、世界书解析与触发引擎
 │   ├── memory/                  # 记忆提纯、事件缓冲、存量整理、图谱共源检索、认知演化与群聊记忆服务
 │   ├── media/                   # 角色卡解析、CHARX 导入计划、立绘、WebP 缩略图、TTS 文本规则与缓存
-│   ├── infrastructure/          # LLM/TTS 适配器、模型能力、日志上下文、Chroma 客户端与 Outbox Worker
+│   ├── infrastructure/          # LLM/TTS 适配器、模型能力、用量账本、日志、Chroma 与 Outbox
 │   └── character_service.py / character_translation_service.py / tts_service.py / parse.py
 ├── scripts/                     # 显式维护、质量评估与原型命令（见 scripts/README.md）
 ├── tests/                       # 按领域分组的隔离自动回归与手动脚本（见 tests/README.md）
