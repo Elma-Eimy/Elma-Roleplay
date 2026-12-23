@@ -146,14 +146,12 @@ def apply_claude_cache_control(
     if not enabled or not messages or not is_claude_model(model):
         return messages, False
 
-    prefix_idx = _find_static_prefix_breakpoint(messages)
-    history_idx = _find_history_breakpoint(messages, prefix_idx)
-
-    breakpoint_indices: list[int] = []
-    if prefix_idx is not None:
-        breakpoint_indices.append(prefix_idx)
-    if history_idx is not None and history_idx not in breakpoint_indices:
-        breakpoint_indices.append(history_idx)
+    breakpoint_indices = getattr(messages, "cache_breakpoints", None)
+    if breakpoint_indices is None:
+        # 非角色生成与旧调用方没有编译元数据，沿用原有标记识别。
+        prefix_idx = _find_static_prefix_breakpoint(messages)
+        history_idx = _find_history_breakpoint(messages, prefix_idx)
+        breakpoint_indices = tuple(idx for idx in (prefix_idx, history_idx) if idx is not None)
 
     if not breakpoint_indices:
         return messages, False

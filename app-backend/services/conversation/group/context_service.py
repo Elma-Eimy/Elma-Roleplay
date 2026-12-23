@@ -34,6 +34,8 @@ class GroupMemberContext:
     generation_json: str
     protocol_version: int = 1
     shared_chat: bool = False
+    token_estimate: dict | None = None
+    cache_breakpoints: tuple[int, ...] | None = None
 
 
 def _initial_member_role_state(persona, group):
@@ -222,8 +224,10 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
         # 所有 ORM 读取与参数准备在事务内完成，外部调用仅使用序列化快照。
         kwargs = (_prepare_generation_kwargs(persona.character, messages, model=model) if generation_parameters_json is None
                   else {**json.loads(generation_parameters_json), "messages": messages})
+        from ..prompting.token_estimator import estimate_prompt_tokens
         return GroupMemberContext(candidate.id, candidate.revision, before, persona.character.name,
             json.dumps(state, ensure_ascii=False), json.dumps(messages, ensure_ascii=False), json.dumps(kwargs, ensure_ascii=False), candidate.protocol_version,
-            policy.get('shared_chat', False))
+            policy.get('shared_chat', False), token_estimate=estimate_prompt_tokens(messages) if preview else None,
+            cache_breakpoints=getattr(messages, "cache_breakpoints", None))
     finally:
         db.rollback()

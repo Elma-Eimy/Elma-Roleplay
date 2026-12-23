@@ -407,6 +407,7 @@ def save_chat_response(
     old_reply_id: Optional[int],
     db: DBSession,
     role_state_patch=None,
+    user_nickname=None,
 ) -> tuple[int, int, list[dict]]:
     """
     业务逻辑：保存 AI 回复消息，更新 Persona 好感度与心情，重置/更新 Swipe 历史候选列表，并提交事务。
@@ -422,6 +423,8 @@ def save_chat_response(
         is_regenerate: 是否是重新生成 (Swipe) 模式
         old_reply_id: 要被失效替换的旧回复消息 ID (仅 is_regenerate 为 True 且旧回复存在时非空)
         db: SQLAlchemy 数据库会话
+        role_state_patch: 解析后的本轮人物状态增量
+        user_nickname: 本轮提示词使用的用户昵称，用于排除误写的用户状态
         
     Returns:
         元组 (ai_message_id, final_affection_score, candidates_list)
@@ -431,16 +434,21 @@ def save_chat_response(
     if p is None or p.id != persona_id:
         raise ValueError("SessionPersona does not belong to this session")
 
-    from services.conversation.role_state_service import _validated_model_patch
-    encoded_state_patch = _validated_model_patch(session, user_msg_id, role_state_patch, db)
+    from services.conversation.role_state_service import validated_model_update
+    encoded_state_patch, affection_change = validated_model_update(
+        session, user_msg_id, role_state_patch, db, affection_change, user_nickname,
+    )
 
-    # Swipe 候选支持：此时才真正使旧回复失效，并扣减好感度评分以保持事务原子性
-    if is_regenerate and old_reply_id:
-        db_old_reply = db.get(ChatMessage, old_reply_id)
-        if db_old_reply:
-            db_old_reply.is_active = False
-            if db_old_reply.affection_change is not None:
-                p.affection_score -= db_old_reply.affection_change
+    from .turn_status import turn_status, apply_candidate
+    user = db.get(ChatMessage, user_msg_id)
+    if user is None or user.session_id != session_id or user.role != MessageRole.user:
+        raise ValueError("Invalid user message for this session")
+    old = db.get(ChatMessage, old_reply_id) if is_regenerate and old_reply_id else None
+    if old and (old.session_id != session_id or old.parent_id != user.id or old.role != MessageRole.assistant):
+        raise ValueError("Invalid candidate for this turn")
+    user.turn_status = turn_status(user, p, old, db)
+    if old:
+        old.is_active = False
 
     # 实例化新的 AI 助手回复消息
     ai_msg = ChatMessage(
@@ -456,10 +464,7 @@ def save_chat_response(
     )
     db.add(ai_msg)
 
-    # 累加好感度分数并应用上限规范限制 (0 ~ 100)
-    p.affection_score += affection_change
-    p.affection_score = max(0, min(100, p.affection_score))
-    p.current_mood = emotion_tag
+    apply_candidate(p, user.turn_status, ai_msg)
 
     # Touch Session 更新时间戳
     session.updated_at = func.now()

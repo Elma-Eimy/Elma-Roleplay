@@ -189,7 +189,8 @@ class GroupObserveAndPacingTests(unittest.TestCase):
             self.assertEqual("observe", json.loads(next_calls[0]["messages"][1]["content"])["current_round_mode"])
             first_role_msgs = role_calls[0]["messages"]
             self.assertFalse(any(msg["role"] == "user" and not msg["content"].strip() for msg in first_role_msgs))
-            self.assertTrue(any("安静听着" in msg["content"] for msg in first_role_msgs))
+            self.assertTrue(any("选择旁观，没有新发言" in msg["content"] for msg in first_role_msgs))
+            self.assertFalse(any("安静听着" in msg["content"] or "静静看着" in msg["content"] for msg in first_role_msgs))
 
             # UUID 幂等与改 mode 冲突校验。
             same_id = str(uuid4())

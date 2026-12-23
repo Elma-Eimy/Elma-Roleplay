@@ -172,9 +172,9 @@ class MainRoleplayPromptTests(unittest.TestCase):
         system_prompt = compile_system_prompt(character, None, "小明")
         output_prompt = compile_post_history_prompt(character, "小明")
 
-        self.assertIn("第一人称、第三人称或混合叙事", system_prompt)
-        self.assertIn("清晰的台词归属", system_prompt)
-        self.assertIn("控制场景内明确列出的所有 NPC", system_prompt)
+        self.assertIn("叙事视角和扮演范围以角色卡为准", system_prompt)
+        self.assertIn("区分各人物的言行归属", system_prompt)
+        self.assertIn("担任第三人称导演，并控制场景内明确列出的所有 NPC", system_prompt)
         self.assertIn("<reply>本次回复的完整正文。</reply>", output_prompt)
         self.assertNotIn("清楚区分发言者", output_prompt)
         self.assertNotIn("你的第一人称角色扮演回复文本", output_prompt)
@@ -211,12 +211,28 @@ class MainRoleplayPromptTests(unittest.TestCase):
                     self.assertIn("默认扮演原则", messages[0]["content"])
                     self.assertIn("用户明确授权代写时，仅在授权范围内描写", messages[0]["content"])
 
+    def test_framework_does_not_override_card_speech_habits(self):
+        style = "爱复述对方的话，每句话都配动作，习惯用反问收尾。"
+        for override in ("", "{{original}}\n沿用角色口头禅。", "完全按角色卡说话。"):
+            with self.subTest(override=override):
+                messages = build_chat_messages(
+                    character=_character(personality=style, system_prompt_override=override),
+                    persona=None, recent_history=[], user_message="今天呢？",
+                )
+                self.assertIn(style, messages[0]["content"])
+                for message in messages:
+                    if message["role"] == "system":
+                        for rule in ("少复述", "不必每句台词都配动作", "需要确认时再问", "以提问收尾"):
+                            self.assertNotIn(rule, message["content"])
+
     def test_status_contract_remains_single_card_level_state(self):
-        output_prompt = compile_post_history_prompt(_character(), "小明")
+        messages = build_chat_messages(_character(), None, [], "你好", user_nickname="小明")
+        prefix, output_prompt = messages[0]["content"], messages[-1]["content"]
 
         self.assertIn("主要互动焦点角色的主导情绪", output_prompt)
-        self.assertIn("角色卡主体与用户之间的总体关系变化量", output_prompt)
-        self.assertIn("范围在 -5 到 5 之间", output_prompt)
+        self.assertIn("角色卡主体与用户之间的总体关系变化量", prefix)
+        self.assertIn("取 -5 到 5 的整数", prefix)
+        self.assertIn("affection_change 默认为 0", output_prompt)
 
     def test_post_history_original_no_longer_duplicates_character_definition(self):
         character = _character(

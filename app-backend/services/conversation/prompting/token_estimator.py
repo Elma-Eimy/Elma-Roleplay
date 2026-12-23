@@ -10,7 +10,7 @@ import re
 from typing import Any, Iterable
 
 
-ESTIMATION_METHOD = "heuristic_v1"
+ESTIMATION_METHOD = "heuristic_v2"
 SECTION_ORDER = (
     "character",
     "examples",
@@ -23,6 +23,9 @@ SECTION_ORDER = (
     "long_term_memory",
     "graph",
     "current_user_message",
+    "depth_prompt", "ongoing_events", "pending_memories", "role_state",
+    "memory_guidance", "phi", "output_format", "state_protocol", "state_review",
+    "group_context", "group_anchor", "group_contract",
     "other",
 )
 
@@ -61,14 +64,20 @@ def estimate_text_tokens(text: str | None) -> dict[str, int]:
             "upper_bound": 0,
         }
 
-    cjk_count = len(re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", value))
-    latin_count = len(re.findall(r"[A-Za-z0-9]", value))
+    # 连续叙述常能合并分词，编号、年份两侧的短汉字段则较难合并。
+    runs = re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+", value)
+    cjk_count = sum(map(len, runs))
+    cjk_tokens = sum(min(len(run), len(run) * 0.56 + 1) for run in runs)
+    letters = len(re.findall(r"[A-Za-z]", value))
+    digits = re.findall(r"[0-9]{1,3}", value)
+    digit_count = sum(map(len, digits))
+    punctuation = len(re.findall(r"[，。！？《》、：；【】“”‘’（）·]", value))
     nonspace_count = len(re.findall(r"\S", value))
-    other_count = max(0, nonspace_count - cjk_count - latin_count)
+    other_count = nonspace_count - cjk_count - letters - digit_count - punctuation
 
-    lower = math.ceil(cjk_count * 0.50 + latin_count / 5.0 + other_count * 0.25)
-    estimated = math.ceil(cjk_count * 0.80 + latin_count / 4.0 + other_count * 0.60)
-    upper = math.ceil(cjk_count * 1.50 + latin_count / 3.0 + other_count * 2.0)
+    lower = math.ceil(cjk_count * 0.50 + (letters + digit_count) / 5 + (other_count + punctuation) * 0.25)
+    estimated = math.ceil(cjk_tokens + letters / 4 + len(digits) + punctuation + other_count * 0.60)
+    upper = math.ceil(cjk_count * 1.50 + letters / 3 + digit_count + (other_count + punctuation) * 2)
 
     lower = max(1, lower)
     estimated = max(lower, estimated)
@@ -128,6 +137,19 @@ def estimate_prompt_tokens(messages: list[dict[str, Any]] | None) -> dict[str, A
     payload = messages or []
     sections = {name: _empty_estimate() for name in SECTION_ORDER}
 
+    sources = getattr(payload, "sources", None)
+    if sources is not None:
+        trace = []
+        for index, (message, parts) in enumerate(zip(payload, sources)):
+            offset = 0
+            for section, length in parts:
+                detail = estimate_text_tokens(message["content"][offset:offset + length])
+                _add_estimate(sections[section], detail)
+                trace.append({"message_index": index, "section": section, "offset": offset, **detail})
+                offset += length
+        return _report(payload, sections, trace)
+
+    # 未带编译来源的旧消息仍按标签估算。
     if payload:
         first_content = str(payload[0].get("content", ""))
         example_marker_index = first_content.find(EXAMPLE_CONTEXT_MARKER)
@@ -215,6 +237,10 @@ def estimate_prompt_tokens(messages: list[dict[str, Any]] | None) -> dict[str, A
         else:
             _add_text(sections["current_user_message"], final_content)
 
+    return _report(payload, sections)
+
+
+def _report(payload, sections, trace=None):
     # Chat APIs add role/separator framing that is not present in content.
     # Keep it visible under "other" instead of pretending the section sum is exact.
     message_count = len(payload)
@@ -231,6 +257,7 @@ def estimate_prompt_tokens(messages: list[dict[str, Any]] | None) -> dict[str, A
         "method": ESTIMATION_METHOD,
         "is_exact": False,
         "sections": sections,
+        **({"sources": trace} if trace is not None else {}),
     }
 
 

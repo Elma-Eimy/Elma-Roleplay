@@ -2,7 +2,7 @@
 
 from typing import Optional
 from .templates import (
-    DYNAMIC_CONTEXT_HEADER, replace_placeholders, _format_assistant_xml,
+    DYNAMIC_CONTEXT_HEADER, ROLE_STATE_INSTRUCTIONS, replace_placeholders, _format_assistant_xml,
 )
 from .examples import (
     EXAMPLE_CONTEXT_NOTE, EXAMPLE_END_NOTE, _prompt_embeds_dialogue_examples, compile_dialogue_examples,
@@ -12,7 +12,7 @@ from .lorebook import (
 )
 
 def compile_message_prefix(character, persona, prompt_result: dict, lorebook_res: dict,
-                           user_nickname: str = "用户") -> list[dict]:
+                           user_nickname: str = "用户", *, sources=None) -> list[dict]:
     """编译静态设定及示例前缀，保持普通请求的静态消息合并方式。"""
     char_name = character.name or "AI"
     user_name = user_nickname or "用户"
@@ -44,6 +44,16 @@ def compile_message_prefix(character, persona, prompt_result: dict, lorebook_res
             messages.append({"role": "system", "content": after_char_block})
     else:
         messages = [{"role": "system", "content": prompt_result["system_prompt"]}]
+
+    if sources is not None:
+        for message in messages:
+            section = "lorebook" if message["content"] in (before_char_block, after_char_block) else "character"
+            sources[id(message)] = [(section, len(message["content"]))]
+
+    protocol = "\n\n" + ROLE_STATE_INSTRUCTIONS
+    messages[0]["content"] += protocol
+    if sources is not None:
+        sources[id(messages[0])].append(("state_protocol", len(protocol)))
 
     before_example_messages = _compile_lorebook_example_messages(
         lorebook_res.get("before_examples", []),
@@ -101,6 +111,15 @@ def compile_message_prefix(character, persona, prompt_result: dict, lorebook_res
             }
         )
 
+    if sources is not None:
+        first = sources[id(messages[0])]
+        extra = len(messages[0]["content"]) - sum(length for _, length in first)
+        if extra:
+            first.append(("examples", extra))
+        for message in before_example_messages + after_example_messages:
+            sources[id(message)] = [("lorebook", len(message["content"]))]
+        for message in messages:
+            sources.setdefault(id(message), [("examples", len(message["content"]))])
     return messages
 
 
@@ -133,10 +152,12 @@ def assemble_conversation(
     character_depth_prompt: Optional[dict],
     char_name: str,
     user_name: str,
+    *, sources=None, dynamic_sources=None,
 ) -> list[dict]:
     """集中处理深度插入与动态背景定位；保留当前输入的对象身份。"""
     conversation_messages = _inject_lorebook_at_depth(
         conversation_messages, depth_entries, char_name, user_name, character_depth_prompt,
+        sources=sources,
     )
     # 普通动态背景保持紧邻当前 user 之前；@ Depth 0 仍可按定义位于 user
     # 之后。使用对象身份定位，避免把 role=user 的世界书注入误认成真实用户消息。
@@ -158,4 +179,8 @@ def assemble_conversation(
             },
         )
 
+        if sources is not None:
+            parts = [("other", len(DYNAMIC_CONTEXT_HEADER))]
+            parts.extend((kind, len(block) + 2) for kind, block in zip(dynamic_sources, dynamic_context_blocks))
+            sources[id(conversation_messages[current_user_index])] = parts
     return conversation_messages

@@ -76,6 +76,10 @@ class LlmUsageMigrationTests(unittest.TestCase):
                         ).one()
                         self.assertEqual(("chat", "demo-model", 1200, 800, "reported"), tuple(row))
 
+                    command.upgrade(config, "b7c8d9e0f1a3")
+                    self.assertIn("turn_status", {col["name"] for col in inspect(engine).get_columns("chat_messages")})
+                    command.downgrade(config, HEAD)
+                    self.assertNotIn("turn_status", {col["name"] for col in inspect(engine).get_columns("chat_messages")})
                     command.downgrade(config, OLD)
                     self.assertNotIn("llm_usage_logs", inspect(engine).get_table_names())
                     with engine.connect() as db:

@@ -96,7 +96,7 @@ def compile_member_prompt(session_id, persona_id, db):
     context = build_member_context(session_id, persona_id, cid, revision, db,
         generation_parameters_json=parameters, history_limit=limit, preview=True)
     messages = json.loads(context.messages_json)
-    return {'messages': messages, 'token_estimate': estimate_prompt_tokens(messages),
+    return {'messages': messages, 'token_estimate': context.token_estimate or estimate_prompt_tokens(messages),
             'candidate_id': cid, 'revision': revision}
 
 

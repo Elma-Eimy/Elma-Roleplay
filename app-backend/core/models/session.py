@@ -1,7 +1,7 @@
 """会话容器、上下文检查点、子人格与聊天消息模型。"""
 
 from sqlalchemy import (
-    Column, Integer, String, Text, Boolean,
+    Column, JSON, Integer, String, Text, Boolean,
     ForeignKey, DateTime, Enum as SAEnum, Index, CheckConstraint, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
@@ -243,6 +243,7 @@ class ChatMessage(Base):
     # 消息级微状态（溯源用，不参与 RAG）
     emotion_tag      = Column(String(50),  nullable=True)  # 发出本条消息时角色的情绪标签
     affection_change = Column(Integer, nullable=True)  # 本条消息带来的好感度变动量（正/负）
+    turn_status = Column(JSON(none_as_null=True), nullable=True)  # 用户消息记录生成前好感度和心情
     role_state_patch = Column(Text, nullable=True)  # 本轮 LLM 状态增量
     role_state_manual = Column(Text, nullable=True)  # 此剧情节点之后的手动校正
     portrait_selection = Column(Integer, nullable=True)

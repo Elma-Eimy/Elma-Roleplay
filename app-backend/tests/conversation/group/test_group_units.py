@@ -155,7 +155,10 @@ class GroupUnitTests(GroupUnitFixture, unittest.TestCase):
         self.assertIn('<reply>', last)
         self.assertIn('<state_update>', last)
         self.assertIn('自闭合', last)
-        self.assertIn("不能复述或重演自己的上一条", ctx.messages_json)
+        self.assertIn("不重演已经发生的事件", ctx.messages_json)
+        self.assertIn("可见动作可以作为发言依据", ctx.messages_json)
+        self.assertNotIn("主动加入或询问", ctx.messages_json)
+        self.assertNotIn("不能复述", ctx.messages_json)
 
     def test_user_and_role_protocol_reject_incomplete_duplicate_or_cross_member_decisions(self):
         members = (101, 102)

@@ -7,7 +7,7 @@ from sqlalchemy.orm import load_only
 
 from services.conversation.session_access import get_single_session
 from core.models import Session, ChatMessage
-from services.conversation.role_state_schema import decode_state, encode_state, merge_state, validate_patch
+from services.conversation.role_state_schema import decode_state, encode_state, has_relationship_change, merge_state, validate_patch
 
 
 class StateConflict(ValueError):
@@ -112,18 +112,31 @@ def validated_model_patch(session_id, user_msg_id, patch, db):
     session = get_single_session(session_id, db)
     if session is None or session.persona is None:
         raise LookupError("故事不存在")
-    return _validated_model_patch(session, user_msg_id, patch, db)
+    return validated_model_update(session, user_msg_id, patch, db, 0)[0]
 
 
-def _validated_model_patch(session, user_msg_id, patch, db):
+def validated_model_update(session, user_msg_id, patch, db, affection_change, user_nickname=None):
+    """返回可落库的状态增量和经同一回合起点核对的好感变化。"""
+    # 旧版两段回复没有状态增量，保留解析器的旧计分语义。
+    if patch is None:
+        return None, affection_change
     if not patch:
-        return None
+        return None, 0
     try:
         patch = validate_patch(patch)
         state = _resolve_state(session, db, before_id=user_msg_id + 1)[0]["state"]
+        actors = patch.get("characters", {})
+        # 角色卡可以扮演多人，只过滤明确的用户昵称，卡名与昵称相同时不猜测归属。
+        if user_nickname in actors and user_nickname != session.persona.character.name:
+            actors.pop(user_nickname)
+            if not actors:
+                patch.pop("characters")
+            logging.getLogger(__name__).warning("state_update result=user_actor_ignored")
         merge_state(state, patch)
-        return encode_state(patch)
+        if affection_change and not has_relationship_change(state, patch):
+            affection_change = 0
+        return (encode_state(patch) if patch else None), affection_change
     except (ValueError, TypeError):
         logging.getLogger(__name__).warning("state_update result=merge_rejected")
         # 状态附属信息无效不影响正文落库，也不清空原状态。
-        return None
+        return None, 0

@@ -87,6 +87,54 @@ class RoleStateTests(unittest.TestCase):
         self.assertEqual(8, len(updated["state"]["characters"]))
         self.assertNotIn("角色0", updated["state"]["characters"])
 
+    def test_rejected_relationship_cannot_score_and_switch_restores_valid_candidate(self):
+        from core.models import SessionPersona
+        self.reply(self.user(), {"characters": {f"角色{i}": {"posture": "坐着"} for i in range(8)}})
+        uid = self.user()
+        old, score, _ = save_chat_response(
+            self.sid, self.pid, uid, "交给你", "", "放心", 2, False, None, self.db,
+            role_state_patch={"characters": {"角色0": {"attitude": "信任"}}})
+        self.assertEqual(52, score)
+        new, score, candidates = save_chat_response(
+            self.sid, self.pid, uid, "不交给你", "", "生气", -3, True, old, self.db,
+            role_state_patch={"characters": {"第九人": {"attitude": "不再信任"}}})
+        self.assertEqual(50, score)
+        self.assertEqual([2, 0], [c["affection_change"] for c in candidates])
+        self.assertIsNone(self.db.get(ChatMessage, new).role_state_patch)
+        for mid, expected, mood in ((old, 52, "放心"), (new, 50, "生气")):
+            switch_candidate(mid, self.db)
+            persona = self.db.get(SessionPersona, self.pid)
+            self.assertEqual((expected, mood), (persona.affection_score, persona.current_mood))
+            actor = get_state(self.sid, self.db)["state"]["characters"]["角色0"]
+            self.assertEqual(mid == old, "attitude" in actor)
+
+    def test_same_relation_does_not_score_twice_and_other_fields_still_apply(self):
+        from services.conversation.reply_parser import extract_xml_block
+        self.reply(self.user(), {"characters": {"露娜": {"attitude": "信任"}}})
+        for attitude, change, expected in (("信任", 2, 50), ("不再信任", -3, 47)):
+            raw = (f'<reply>回应</reply><status emotion="平静" affection_change="{change}" affection_event="trust"/>'
+                   '<state_update>{"characters":{"露娜":{"holding":"书","attitude":"' + attitude + '"}}}</state_update>')
+            result = extract_xml_block(raw)
+            self.assertEqual(change, result["affection_change"])
+            _, score, _ = save_chat_response(
+                self.sid, self.pid, self.user(), result["reply"], "", result["emotion_tag"],
+                change, False, None, self.db, role_state_patch=result["role_state_patch"])
+            self.assertEqual(expected, score)
+            actor = get_state(self.sid, self.db)["state"]["characters"]["露娜"]
+            self.assertEqual({"holding": "书", "attitude": attitude}, actor)
+
+    def test_explicit_user_actor_cannot_score_but_namesake_card_is_preserved(self):
+        _, score, _ = save_chat_response(
+            self.sid, self.pid, self.user(), "收到", "", "平静", 2, False, None, self.db,
+            role_state_patch={"characters": {"小明": {"attitude": "信任"}, "小月": {"holding": "票"}}},
+            user_nickname="小明")
+        self.assertEqual(50, score)
+        self.assertEqual({"小月": {"holding": "票"}}, get_state(self.sid, self.db)["state"]["characters"])
+        _, score, _ = save_chat_response(
+            self.sid, self.pid, self.user(), "收到", "", "平静", 1, False, None, self.db,
+            role_state_patch={"characters": {"露娜": {"attitude": "放心托付"}}}, user_nickname="露娜")
+        self.assertEqual(51, score)
+
     def test_empty_story_manual_baseline_is_persisted_without_fabricating_a_message(self):
         opening = self.db.query(ChatMessage).filter_by(session_id=self.sid).first()
         delete_message(opening.id, self.db)
@@ -137,13 +185,14 @@ class RoleStateTests(unittest.TestCase):
 
     def test_prompt_marks_current_state_as_authoritative_over_recalled_history(self):
         messages = build_chat_messages(self.character, None, [], "继续", current_role_state={"scene": "客厅"}, retrieved_memories=[{"content": "曾在卧室"}])
-        self.assertIn('"scene": "客厅"', messages[-3]["content"])
+        self.assertIn('"scene":"客厅"', messages[-3]["content"])
         self.assertIn("优先于召回的旧记忆", messages[-3]["content"])
         self.assertLess(messages[-3]["content"].index("<recalled_memories>"),
                         messages[-3]["content"].index("<current_role_state>"))
-        self.assertIn("没有变化也必须输出 <state_update>{}</state_update>", messages[-1]["content"])
+        self.assertIn("无需更新时保留 {}", messages[-1]["content"])
+        self.assertTrue(messages[-1]["content"].endswith("<state_update>{}</state_update>"))
         self.assertIn("首次明确或已改变", messages[-1]["content"])
-        self.assertIn("不决定关系阶段", messages[-1]["content"])
+        self.assertIn("不决定关系阶段", messages[0]["content"])
 
     def test_intent_completion_and_relationship_follow_candidates_and_manual_time(self):
         actor = {"activity": "排队", "holding": "书", "intent": "归还", "relationship": "同学",
@@ -188,16 +237,18 @@ class RoleStateTests(unittest.TestCase):
             messages = build_chat_messages(self.character, None, [], "次日清晨",
                 current_role_state={"characters": actors})
             self.assertEqual({"role": "user", "content": "次日清晨"}, messages[-2])
+            prefix = messages[0]["content"]
+            self.assertIn("换场、跨日、跳时核对 scene、time、人物 location", prefix)
+            self.assertIn("同时写 scene 与 position", prefix)
+            self.assertIn("空手写 null", prefix)
             return messages[-1]["content"]
 
         initial = contract({})
         self.assertIn("关系尚未建档", initial)
         self.assertNotIn("本轮有旧意图", initial)
         self.assertIn("affection_change 默认为 0", initial)
-        self.assertIn("换场、跨日、跳时", initial)
         pending = contract({"露娜": {"relationship": "同学", "intent": "秘密内容"}})
         self.assertIn("本轮有旧意图", pending)
-        self.assertIn("scene、time、人物 location", pending)
         self.assertNotIn("秘密内容", pending)
         self.assertNotIn("关系尚未建档", pending)
         mixed = contract({"露娜": {"relationship": "同学"}, "小月": {"holding": "笔"}})
@@ -206,8 +257,6 @@ class RoleStateTests(unittest.TestCase):
         scheduled = contract({"露娜": {"plans": "秘密约定"}})
         self.assertIn("已有后续计划", scheduled)
         self.assertNotIn("秘密约定", scheduled)
-        self.assertIn("同时写 scene 与 position", scheduled)
-        self.assertIn("空手写 null", scheduled)
 
     def test_new_story_has_room_for_negative_change_and_preserves_existing_score(self):
         from core.models import SessionPersona

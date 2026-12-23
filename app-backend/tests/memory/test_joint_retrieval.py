@@ -134,7 +134,8 @@ class JointRetrievalTests(unittest.TestCase):
         background = prompt[-3]["content"]
         self.assertIn("第1组·后续状态", background)
         self.assertIn("第1组·其余分句", background)
-        self.assertIn("按提问逐个方向回答", background)
+        self.assertIn("双方态度分别以各自的记录为准", background)
+        self.assertNotIn("按原意直接回答", background)
         self.assertNotIn("部分关系已变化", background)
         self.assertNotIn("目前不再信任", background)
         self.assertEqual(1, background.count("阿宁对沈遥的信任没有改变。"))

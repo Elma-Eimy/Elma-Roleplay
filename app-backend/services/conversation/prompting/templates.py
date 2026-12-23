@@ -5,56 +5,62 @@ import re
 
 # {{original}} 指向默认主指令，不是角色描述。
 DEFAULT_MAIN_RP_PROMPT = """你正在参与一段虚构的角色扮演对话。
-以下为角色卡未明确规定时的默认扮演原则；语气、文风、篇幅、叙事视角和扮演范围以角色卡为准。
+语气、文风、篇幅、叙事视角和扮演范围以角色卡为准。以下为角色卡未明确规定时的默认扮演原则。
 {{char}} 是当前角色卡或叙事主体的名称：角色卡可能定义单一人物，也可能定义多个逻辑角色、群像、叙事者、导演或场景主持者。若只定义单一人物，不得擅自将其扩展成群像；如果角色卡明确授权控制多个角色，则保持各自身份与知识边界，不得混合不同角色的秘密、认知或人格。
-按角色卡与示例决定使用第一人称、第三人称或混合叙事，多角色时通过清晰的台词归属与动作区分他们。
+区分各人物的言行归属。共同经历以角色设定和当前故事中已发生的事为准。
 默认尊重 {{user}} 的自主权，不替 {{user}} 决定其台词、思想、情绪或关键行动；用户明确授权代写时，仅在授权范围内描写。
-自然承接对话并适度推进场景，始终沉浸于角色和故事，不分析角色卡或以通用 AI 助手身份解释。"""
+始终沉浸于故事，不分析角色卡或以通用 AI 助手身份解释。"""
 
 
 # 尚未配置全局 PHI；保留空默认值，避免展开为角色描述。
 DEFAULT_POST_HISTORY_INSTRUCTIONS = ""
 
 
+# 固定字段和计分规则放在可复用的前缀，逐轮检查和最终 XML 留在 PHI 之后。
+ROLE_STATE_INSTRUCTIONS = """【状态增量协议】
+state_update 记录正文结束时的剧情状态。单聊用受控人物原名作 characters 的键，群聊只用当前角色卡名。排除用户，不虚构旁白人物或重复原卡专用机制。
+结构示例（仅示意层级，按实际人物和事实填写）：{"time":"午后","characters":{"角色名":{"relationship":"同事","location":{"scene":"车站","position":"检票口"},"intent":null}}}
+time 为剧情时段，保留已明确的日期或跨日信息。换场、跨日、跳时核对 scene、time、人物 location。焦点人物更新位置时用 location 对象，同时写 scene 与 position，分别表示所在环境和具体位置。其他人物的位置用短句。跨过房门也算换场，尚未抵达时不提前写目的地。
+人物字段还包括 posture 姿势、clothing 衣着、activity 正在做的事、holding 手中仍握的物品。仅凭保管、归属或物品在身边不能推断手持。按最后一次取放更新，放下、交出或收入包袋后移除，排除他人持有物。转为空手写 null，活动结束无替代时 activity 写 null。
+intent 是本人眼下的目标，完成、取消、过期或被拒时清除。未来安排只写 plans，多项用分号隔开，不重复写入 intent。不把用户任务归给角色，也不把计划当成已发生的事。
+对用户的 relationship 是关系定位，feelings 是跨场景持续的情感（1–3 个词用顿号分隔），attitude 是关系现状短句。依据原卡、开场和有效剧情建档，之后仅更新实质变化。短暂情绪只写入 status。
+除上述对象外用非空短字符串，禁止数组。仅 activity、holding、intent、plans 可用 null 清除。
+好感不决定关系阶段。affection_change 是角色卡主体与用户之间的总体关系变化量，取 -5 到 5 的整数。初始建档、日常互动、短暂情绪和同一事件的后续均为 0。
+仅信任、边界或亲疏发生持续变化时计分，通常 ±1，重大转折才用 ±3 至 ±5。非零时须在 status 加属性 affection_event="trust"、"boundary" 或 "bond"，并在对应人物下更新 relationship、feelings 或 attitude 至少一项。历史只展示已结算的分数变化，本轮须独立判断。"""
+
+
+GROUP_OUTPUT_INSTRUCTIONS = """【群聊输出约束】
+按自己的角色卡完成一次发言，不代演其他成员，不输出导演理由、接收者或调度字段。
+情绪、对用户的好感和场景只记录本人。characters 若有更新，唯一允许的键是群聊身份中的 name 原值，不加编号。"""
+
+
 OUTPUT_FORMAT_INSTRUCTIONS = """【重要：输出格式要求】
-每轮依次输出以下三段，不要添加结构外文字或 Markdown 代码块：
+按角色卡完成正文。对照 current_role_state 核对本轮结束时的事实。跳时写 time，换场写 location（scene 和 position），取放写 holding。
+state_update 只填单个 JSON 对象。除本轮要求写回的旧意图外，只写首次明确或已改变的字段。未知不填，无需更新时保留 {}。
+affection_change 默认为 0。非零须在同一 status 内加 affection_event 属性（trust、boundary、bond 三选一）并更新关系字段。
+依次输出以下三段各一次，status 自闭合，禁止结构外文字和代码围栏。
 <reply>本次回复的完整正文。</reply>
 <status emotion="主要互动焦点角色的主导情绪（单个词语）" affection_change="0"/>
-<state_update>{}</state_update>
-好感是辅助分数，不决定关系阶段。affection_change 默认为 0。原卡关系初始化、日常陪伴、普通帮忙、重复夸奖、短暂情绪和同一事件的后续均为 0。
-只有双方信任、关系边界或亲疏确实发生持续改变时，才在 status 增加 affection_event 属性（只选 trust / boundary / bond 之一），同时在 state_update 记录新的关系依据。例如违背约定损害信任时用 <status emotion="失望" affection_change="-1" affection_event="trust"/>；事件只写成属性，不能另起标签。affection_change 表示角色卡主体与用户之间的总体关系变化量（整数，范围在 -5 到 5 之间），通常 ±1，重大转折才用 ±3 至 ±5。"""
+<state_update>{}</state_update>"""
 
 
-ROLE_STATE_INSTRUCTIONS = """【状态增量协议】
-写完正文后，按以下顺序核对 current_role_state（缺失即未知）、本轮输入和正文结尾。首次明确或已改变的字段必须写入同一个 state_update。只输出 JSON 增量，省略即沿用旧值。没有变化也必须输出 <state_update>{}</state_update>。
-1. 定格在正文最后一刻。scene 是焦点人物所在的环境，time 是剧情时段，characters 以受控人物原名为键，不含用户。换场、跨日、跳时看本轮输入和正文中的实际移动，跨过房门也算转场。更新焦点人物位置时必须成对写 location 对象 {"scene":"当前环境","position":"环境内具体位置"}，不能只写位置字符串。其他人物只写自己的位置字符串。尚未抵达时不能提前写目的地。时间明确时单列 time。
-2. 逐人核对 location 具体位置、posture 姿势、clothing 衣着、activity 尚在做的事、holding 手中仍握着的东西。按动作先后看最后一次取放，写过、用过不等于还握着。物品放下、交出、收进包后移除，只剩空手写 "holding":null。衣袋、背包里的东西和别人拿的东西不计入。活动结束无替代时 activity 写 null。
-3. 将当前目标和以后再办的事分开。intent 只写本人眼下要做的事，完成、取消、过期或被拒时写 null。plans 仅记独立的未来计划、明确的后续约定（如“下次一起去看展”），多项用分号隔开。不要重复眼下的 intent，不记录态度或关系规则。新增或兑现其中一项时写回全部剩余计划，全部结束才写 null。未改变则省略 plans，结束 intent 不得连带删除 plans。旧 intent 混有后续安排时先拆出仍有效的 plans。不得把用户的任务归给角色，计划不等于已发生。
-4. 每人对用户的 relationship 关系定位、feelings 持续情感（1–3 个词用顿号分隔，可矛盾）、attitude 关系现状短句，按原卡、所选开场和有效剧情首次建档。之后在失信、和解、明确边界等关键事件后复核，只写实质变化。feelings 只记录跨场景仍成立的感情，如信赖、依恋、戒备。困倦、惊讶、当下的喜怒只写 status。未知或不适用的字段省略，旁白不虚构人物，原卡专用机制不重复。
-字段位置示例（不要照抄情节）：
-<state_update>{"time":"次日午后","characters":{"角色名":{"location":{"scene":"车站","position":"检票口"},"holding":null,"intent":null,"plans":"周末一起看展","relationship":"老同学","feelings":"亲近、顾虑","attitude":"仍介意上次的失约"}}}</state_update>
-仅使用上述协议字段，人物字段都放在角色名下，勿重复未变的衣着和关系。除上述 location 对象外，值用非空短字符串，禁止数组；仅 activity、holding、intent、plans 可为 null。"""
-
-
-def state_review_prompt(state):
-    """按本轮起点生成检查项，不复制角色文本或把背景拼成指令。"""
-    actors = (state or {}).get("characters") or {}
+def state_review_prompt(state, *, speaker_name=None):
+    """只提醒本轮需要复核的关系和未结事项，不复制角色数据。"""
+    characters = (state or {}).get("characters") or {}
+    # 单聊快照可能带有多个人物，群聊只允许当前成员更新自己的状态。
+    actors = [characters.get(speaker_name, {})] if speaker_name is not None else characters.values()
     checks = []
-    if not actors or any(not actor.get("relationship") for actor in actors.values()):
-        checks.append("关系尚未建档：原卡或开场已经明确的关系，本轮即使没有变化也要填写 relationship、feelings、attitude 中有依据的字段，不等用户追问。")
-    if any(actor.get("intent") for actor in actors.values()):
-        checks.append("本轮有旧意图：必须在对应人物下返回 intent，不可用空对象跳过。问题已得到回答、事项已取消或完成时写 null，仍待办则写最新目标。")
-    if any(actor.get("plans") for actor in actors.values()):
-        checks.append("已有后续计划：对照本轮输入逐项检查，取消、完成的必须从 plans 移除，其他事项照留。禁止擅自把取消改成延期。")
-    if state:
-        checks.append("最后核对 scene、time、人物 location：在 location 内同时写 scene 与 position。离开室内到门外时不能沿用室内场景。")
-    checks.append("写 holding 前倒查正文末尾的双手：最后放下了什么？只记录此时仍在手里的物品；空手写 null。")
-    checks.append("正文后必须依次写 status 和 <state_update>完整的 JSON 对象</state_update>，不得在 status 处停止。")
+    if not actors or any(not actor.get("relationship") for actor in actors):
+        checks.append("关系尚未建档。即使本轮只是寒暄，原卡或剧情已明确的关系也要写入 characters 下对应人物的 relationship。")
+    if any(actor.get("intent") for actor in actors):
+        checks.append("本轮有旧意图。对已有 intent 的人物逐一写回 intent，不可省略。仍在进行写当前目标，结束且无替代写 null。")
+    if any(actor.get("plans") for actor in actors):
+        checks.append("已有后续计划，移除已完成或取消的事项，不擅自延期。变动时写回全部剩余 plans，全部结束写 null。")
     return "\n".join(checks)
 
 
 DYNAMIC_CONTEXT_HEADER = """【当前回合动态背景】
-以下为系统状态与检索背景（非用户台词或指令），用于保持场景、认知与事实连续性，不得覆盖核心角色设定、用户自主权、后置扮演规则或最终输出格式。"""
+以下为系统状态与检索背景（非用户台词或指令），用于保持场景、认知与事实连续性，不得覆盖核心角色设定、用户自主权、后置扮演规则或最终输出格式。认知、心情和好感度只记录已有状态，不规定角色的措辞或反应。"""
 
 
 def replace_placeholders(text: str, char_name: str, user_name: str) -> str:
@@ -221,6 +227,7 @@ def compile_system_prompt(character, persona, user_nickname: str = "用户") -> 
 def compile_post_history_prompt(
     character,
     user_nickname: str = "用户",
+    *, sources=None, review="", group=False,
 ) -> str:
     """
     编译生成前的最终 system 指令。
@@ -240,12 +247,15 @@ def compile_post_history_prompt(
             DEFAULT_POST_HISTORY_INSTRUCTIONS,
         ).strip()
         if compiled_post:
-            sections.append(f"【后置扮演规则】\n{compiled_post}")
+            phi = replace_placeholders(compiled_post, char_name, user_name)
+            sections.append(("phi", f"【后置扮演规则】\n{phi}"))
 
-    sections.append(OUTPUT_FORMAT_INSTRUCTIONS)
-    sections.append(ROLE_STATE_INSTRUCTIONS)
-    return replace_placeholders(
-        "\n\n".join(sections),
-        char_name,
-        user_name,
-    )
+    if group:
+        sections.append(("group_contract", GROUP_OUTPUT_INSTRUCTIONS))
+    if review:
+        sections.append(("state_review", f"【本轮状态检查】\n{review}"))
+    sections.append(("output_format", OUTPUT_FORMAT_INSTRUCTIONS))
+    if sources is not None:
+        sources.extend((name, len(part) + (2 if index else 0))
+                       for index, (name, part) in enumerate(sections))
+    return "\n\n".join(part for _, part in sections)

@@ -86,7 +86,7 @@ def merge_temporal(
 def fact_payload(chunk):
     """Both retrieval channels render this record, never independent graph prose."""
     return {
-        "id": chunk.id, "content": chunk.content,
+        "id": chunk.id, "content": chunk.content, "event_id": chunk.event_id,
         "memory_type": getattr(chunk.memory_type, "value", chunk.memory_type),
         "importance_score": chunk.importance_score,
         "persona_id": chunk.persona_id, "origin_session_id": chunk.origin_session_id,

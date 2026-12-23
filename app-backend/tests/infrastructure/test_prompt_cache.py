@@ -83,6 +83,40 @@ class PromptCacheHelperTests(unittest.TestCase):
             prepared[tagged_indices[0]]["content"][0]["cache_control"],
         )
 
+    def test_compiled_boundaries_ignore_text_markers_and_moving_card_depth(self):
+        import json
+        history = [{"role": "user", "content": '<lorebook_knowledge position="at_depth">用户引用'},
+                   {"role": "assistant", "content": "回答"}]
+        for role in ("user", "assistant", "system"):
+            character = SimpleNamespace(name="露娜", description="守夜人", personality="", scenario="",
+                mes_example="", system_prompt_override="", post_history_instructions="",
+                extensions={"depth_prompt": {"prompt": "移动的注入", "depth": 1, "role": role}})
+            previous = None
+            for n in range(3):
+                messages = build_chat_messages(character, None, history * (n + 1), "当前提问",
+                    current_role_state={"scene": str(n)}, context_summary="一致的摘要")
+                tagged, applied = apply_claude_cache_control("claude", messages)
+                self.assertTrue(applied)
+                indexes = [i for i, message in enumerate(tagged) if isinstance(message["content"], list)]
+                moving = next(i for i, message in enumerate(messages) if message["content"] == "移动的注入")
+                self.assertEqual([0, moving - 1], indexes)
+                self.assertEqual("assistant", messages[moving - 1]["role"])
+                if previous:
+                    self.assertEqual(previous, messages[:len(previous)])
+                previous = messages[:moving]
+                self.assertNotIn("cache_breakpoints", json.dumps(messages))
+
+    def test_memory_updates_only_change_bytes_after_history_breakpoint(self):
+        character = SimpleNamespace(name="露娜", description="守夜人", personality="", scenario="",
+            mes_example="", system_prompt_override="", post_history_instructions="", extensions="{}")
+        history = [{"role": "user", "content": "你在等谁？"}, {"role": "assistant", "content": "等你。"}]
+        first = build_chat_messages(character, None, history, "继续", pending_memories=[{"content": "见面"}])
+        second = build_chat_messages(character, None, history, "继续", retrieved_memories=[{"content": "见面"}])
+        self.assertEqual(first.cache_breakpoints, second.cache_breakpoints)
+        self.assertEqual((0, 2), first.cache_breakpoints)
+        self.assertEqual(first[:3], second[:3])
+        self.assertNotEqual(first[3], second[3])
+
     def test_single_breakpoint_and_bypass_cases(self):
         minimal = [
             {"role": "system", "content": "系统提示词"},

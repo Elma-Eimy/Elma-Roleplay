@@ -159,6 +159,38 @@ class StreamBackgroundPersistenceTests(unittest.TestCase):
             self.assertEqual(12, persona.affection_score)
             self.assertEqual("开心", persona.current_mood)
 
+    def test_stream_meta_reports_saved_delta_after_filtering_user_state(self):
+        turn = chat_turn_service.prepare_chat_turn(
+            self.session_id, self.db, user_message="今天呢？", user_nickname="小明",
+        )
+        queue = asyncio.Queue()
+        lock = get_session_lock(self.session_id)
+
+        async def stream():
+            yield self._make_mock_chunk(content=(
+                '<reply>到了。</reply><status emotion="安心" affection_change="3" affection_event="bond"/>'
+                '<state_update>{"characters":{"小明":{"feelings":"信赖"},"测试伴侣":{"holding":"票"}}}</state_update>'
+            ))
+
+        async def run():
+            await lock.acquire()
+            with patch.object(chat_router, "schedule_post_turn_maintenance"):
+                await chat_router._run_stream_worker(
+                    turn, stream(), "test", queue, lock, self.session_id, self.persona_id,
+                    turn.user_message.id, None, False,
+                )
+
+        asyncio.run(run())
+        events = [queue.get_nowait() for _ in range(queue.qsize())]
+        meta, = [event["data"] for event in events if event and event["type"] == "meta"]
+        self.assertEqual((0, 10), (meta["affection_change"], meta["affection_score"]))
+        self.assertEqual(0, meta["candidates"][meta["active_index"]]["affection_change"])
+        with SessionLocal() as db:
+            from services.conversation.role_state_service import get_state
+            self.assertEqual({"测试伴侣": {"holding": "票"}}, get_state(self.session_id, db)["state"]["characters"])
+            self.assertEqual("安心", db.get(SessionPersona, self.persona_id).current_mood)
+        self.assertFalse(is_session_locked(self.session_id))
+
     def test_client_disconnect_cancellation_does_not_abort_turn(self):
         """当客户端断开连接（event_generator 抛出 CancelledError）时，Worker 必须继续落库。"""
         lock = get_session_lock(self.session_id)

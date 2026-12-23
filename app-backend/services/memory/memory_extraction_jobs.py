@@ -134,7 +134,7 @@ def processing_status(persona_id, db):
 
 
 @session_kind_agnostic('按显式资源归属执行共享读取，不选择单聊人格')
-def pending_context(persona_id, db, before_message_id):
+def pending_context(persona_id, db, before_message_id, *, include_origin=False):
     result = []
     rows = db.query(MemoryExtractionJob).filter(
         MemoryExtractionJob.persona_id == persona_id, MemoryExtractionJob.kind == "candidates",
@@ -151,7 +151,11 @@ def pending_context(persona_id, db, before_message_id):
                 needed += baseline["payload"]["sources"]
             if needed and not sources_are_current(persona_id, needed, db):
                 continue
-            result.append({key: card.get(key) for key in ("content", "memory_type", "temporal_status", "temporal_note")})
+            item = {key: card.get(key) for key in ("content", "memory_type", "temporal_status", "temporal_note")}
+            if include_origin:
+                item.update(source_start_message_id=card["source_start_message_id"],
+                            source_message_id=card["source_message_id"], buffer_id=card.get("_buffer_id"))
+            result.append(item)
             if len(result) >= 8:
                 return result
     return result

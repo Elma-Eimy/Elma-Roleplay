@@ -135,7 +135,8 @@ class ChatMaintenanceTests(unittest.IsolatedAsyncioTestCase):
     async def test_nonstream_success_registers_maintenance_after_persistence(self):
         turn = SimpleNamespace(character=object(), persona=SimpleNamespace(id=20),
                                user_message=SimpleNamespace(id=30))
-        completed = SimpleNamespace(affection_score=1, assistant_message_id=40, candidates=[])
+        completed = SimpleNamespace(affection_score=1, assistant_message_id=40,
+                                    candidates=[{"id": 40, "affection_change": 0}])
         events = []
 
         async def complete(*args):
@@ -143,10 +144,12 @@ class ChatMaintenanceTests(unittest.IsolatedAsyncioTestCase):
             return completed
 
         with (patch.object(chat, "_prepare_turn_and_messages", new_callable=AsyncMock, return_value=(turn, [])),
-              patch.object(chat.chat_engine, "generate_reply", new_callable=AsyncMock, return_value={"reply": "回复"}),
+              patch.object(chat.chat_engine, "generate_reply", new_callable=AsyncMock,
+                           return_value={"reply": "回复", "affection_change": 2}),
               patch.object(chat, "_complete_turn", side_effect=complete),
               patch.object(chat, "schedule_post_turn_maintenance", side_effect=lambda *args: events.append(args))):
             response = await chat.chat(ChatRequest(session_id=10, user_message="输入"), BackgroundTasks(), MagicMock())
         self.assertEqual(["saved", (10, 20)], events)
         self.assertEqual(40, response["assistant_message_id"])
+        self.assertEqual(0, response["affection_change"])
         self.assertFalse(get_session_lock(10).locked())

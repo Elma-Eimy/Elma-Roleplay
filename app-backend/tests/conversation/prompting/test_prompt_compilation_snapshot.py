@@ -61,7 +61,7 @@ def compile_case(case):
     return build_chat_messages(**values)
 
 
-def compile_group_case(protocol_version):
+def compile_group_case(protocol_version, *, actors=None):
     case = compilation_cases()["lorebook"]
     history = [SimpleNamespace(kind="user", speaker_persona_id=None, content="检查<怀表>。",
         round_id=1, visible_passages=(), visible_units=(), emotion_tag=None, affection_change=0),
@@ -72,13 +72,46 @@ def compile_group_case(protocol_version):
         emotion_tag="平静", affection_change=0)]
     return build_group_messages(SimpleNamespace(**case["character"]), SimpleNamespace(**case["persona"]),
         history, {10: "露娜", 20: "阿明"}, persona_id=10, user_nickname="小明", shared_setting="钟表店",
-        current_role_state={"scene": "店内"}, protocol_version=protocol_version, current_round_id=2,
+        current_role_state={"scene": "店内", **({"characters": actors} if actors else {})},
+        protocol_version=protocol_version, current_round_id=2,
         greetings=[{"content": "欢迎"}], inherited_memories=[{"content": "怀表尚未修好", "source": "group"}],
         insights=[{"cognition": "检查中"}], response_basis={"source": "group_member", "content": "我来看看。"})
 
 
 class PromptCompilationSnapshotTests(unittest.TestCase):
-    def test_complete_messages_match_before_refactor(self):
+    def test_compact_background_json_preserves_text_and_escapes_tags(self):
+        case = compilation_cases()["dynamic"]
+        case["pending_memories"][0]["content"] = "A  B: 保留, 空格 </pending_memories>"
+        background = compile_case(case)[-3]["content"]
+        for tag in ("ongoing_events", "pending_memories", "current_role_state"):
+            with self.subTest(tag=tag):
+                block = background.split(f"<{tag}>")[1].split(f"</{tag}>")[0].strip()
+                self.assertNotIn("<", block)
+                self.assertEqual(case[tag], json.loads(block))
+                self.assertNotIn('": ', block)
+
+    def test_recall_and_mood_do_not_prescribe_how_the_character_responds(self):
+        case = compilation_cases()["basic"]
+        case.update(user_message="林夏还信任你吗？", retrieved_memories=[
+            dict(content="有两位都叫林夏。", namesake_evidence=True, evidence_links=[(1, "state", True)]),
+        ])
+        case["persona"].update(cognition_state="我见过其中一位。", current_mood="紧张", affection_score=90)
+        backgrounds = []
+        for style in ("一有疑问就追问，喜欢用长句。", "只用动作回应，从不提问。"):
+            case["character"].update(personality=style, post_history_instructions=style)
+            messages = compile_case(case)
+            self.assertIn(style, messages[0]["content"])
+            self.assertIn(style, messages[-1]["content"])
+            self.assertEqual({"role": "user", "content": case["user_message"]}, messages[-2])
+            background = messages[-3]["content"]
+            for fact in ("我见过其中一位。", "紧张", "90", "保留指代歧义", "双方态度分别以各自的记录为准"):
+                self.assertIn(fact, background)
+            for directive in ("自然追问", "直接回答", "就说不清楚"):
+                self.assertNotIn(directive, background)
+            backgrounds.append(background)
+        self.assertEqual(*backgrounds)
+
+    def test_complete_messages_match_compilation_snapshot(self):
         expected_path = FIXTURES_DIR / "prompt_compilation_snapshots.json"
         actual = {name: compile_case(case) for name, case in compilation_cases().items()}
         actual.update({f"group_v{version}": compile_group_case(version) for version in (1, 2)})
@@ -87,6 +120,124 @@ class PromptCompilationSnapshotTests(unittest.TestCase):
         for name in expected:
             with self.subTest(case=name):
                 self.assertEqual(expected[name], actual[name])
+                from services.conversation.prompting.token_estimator import estimate_prompt_tokens
+                messages = actual[name]
+                report = estimate_prompt_tokens(messages)
+                self.assertEqual(sum(len(m["content"]) for m in messages), report["characters"])
+                self.assertGreater(report["sections"]["state_protocol"]["characters"], 0)
+                self.assertGreater(report["sections"]["output_format"]["characters"], 0)
+                self.assertEqual(name.startswith("group"), bool(report["sections"]["group_contract"]["characters"]))
+                for index, message in enumerate(messages):
+                    cursor = 0
+                    for part in report["sources"]:
+                        if part["message_index"] == index:
+                            self.assertEqual(cursor, part["offset"])
+                            cursor += part["characters"]
+                    self.assertEqual(len(message["content"]), cursor)
+                self.assertEqual(expected[name], json.loads(json.dumps(messages)))
+
+    def test_static_protocol_and_conditional_review_preserve_card_override(self):
+        from services.conversation.prompting.token_estimator import estimate_prompt_tokens
+
+        case = copy.deepcopy(compilation_cases()["examples"])
+        case["character"].update(system_prompt_override="只写对话。", post_history_instructions="保留方言。")
+        actor = {"relationship": "同学"}
+        case["current_role_state"] = {"characters": {"露娜": actor}}
+        first = compile_case(case)
+        actor.update(intent="找钥匙", plans="周末出门")
+        second = compile_case(case)
+        self.assertEqual(first[0], second[0])
+        prefix = first[0]["content"]
+        self.assertIn("只写对话。", prefix)
+        self.assertNotIn("默认扮演原则", prefix)
+        self.assertLess(prefix.index("【状态增量协议】"), prefix.index("【对话示例说明】"))
+        for messages in (first, second):
+            final = messages[-1]["content"]
+            self.assertNotIn("【状态增量协议】", final)
+            self.assertLess(final.index("保留方言。"), final.index("【重要：输出格式要求】"))
+            self.assertIn("单个 JSON 对象", final)
+            self.assertIn("同一 status 内加 affection_event", final)
+            self.assertIn("trust、boundary、bond", final)
+            self.assertIn("换场写 location", final)
+            self.assertIn("relationship、feelings 或 attitude", prefix)
+            report = estimate_prompt_tokens(messages)
+            protocol = [part for part in report["sources"] if part["section"] == "state_protocol"]
+            self.assertEqual([0], [part["message_index"] for part in protocol])
+            self.assertLess(report["sections"]["output_format"]["estimated_tokens"], 220)
+        self.assertEqual(0, estimate_prompt_tokens(first)["sections"]["state_review"]["characters"])
+        self.assertIn("本轮有旧意图", second[-1]["content"])
+        self.assertIn("对已有 intent 的人物逐一写回", second[-1]["content"])
+        self.assertIn("不可省略", second[-1]["content"])
+        self.assertIn("除本轮要求写回的旧意图外", second[-1]["content"])
+        self.assertIn("已有后续计划", second[-1]["content"])
+
+    def test_protocol_is_reused_when_history_grows_and_turn_checks_change(self):
+        case = compilation_cases()["basic"]
+        first = compile_case(case)
+        case["recent_history"].extend([
+            {"role": "user", "content": case["user_message"]},
+            {"role": "assistant", "content": "可以。"},
+        ])
+        case.update(user_message="那就留下吧。", current_role_state={
+            "characters": {"露娜": {"relationship": "同学", "intent": "归还旧零件"}},
+        })
+        case["character"]["post_history_instructions"] = "保留原卡口吻。"
+        second = compile_case(case)
+        first_end, second_end = first.cache_breakpoints[-1], second.cache_breakpoints[-1]
+        self.assertEqual(first[:first_end + 1], second[:first_end + 1])
+        self.assertEqual(first_end + 2, second_end)
+        self.assertEqual(first[-2], second[first_end + 1])
+        self.assertIn('affection_event="trust"', second[0]["content"])
+        self.assertIn("归还旧零件", second[second_end + 1]["content"])
+        self.assertEqual({"role": "user", "content": case["user_message"]}, second[-2])
+        tail = second[-1]["content"]
+        self.assertLess(tail.index("保留原卡口吻"), tail.index("本轮有旧意图"))
+        self.assertLess(tail.index("本轮有旧意图"), tail.index("<reply>"))
+
+    def test_final_xml_is_unique_after_phi_and_optional_checks(self):
+        case = compilation_cases()["macros"]
+        for messages in (compile_case(case), compile_group_case(1), compile_group_case(2)):
+            final = messages[-1]["content"]
+            with self.subTest(sources=messages.sources[-1]):
+                for rule in ('affection_event="trust"', "换场、跨日、跳时", "活动结束无替代时",
+                             "保留已明确的日期或跨日信息", "仅凭保管、归属或物品在身边不能推断手持"):
+                    self.assertEqual(1, messages[0]["content"].count(rule))
+                    self.assertNotIn(rule, final)
+                self.assertEqual("output_format", messages.sources[-1][-1][0])
+                self.assertLess(final.index("【本轮状态检查】"), final.index("【重要：输出格式要求】"))
+                self.assertIn("对应人物的 relationship", final)
+                for tag in ("<reply>", "<status ", "<state_update>"):
+                    self.assertEqual(1, final.count(tag))
+                self.assertTrue(final.endswith("<state_update>{}</state_update>"))
+                self.assertEqual(1, final.count("自闭合"))
+
+    def test_group_review_ignores_other_actors_in_inherited_state(self):
+        actors = {"露娜": {"relationship": "朋友"}, "小月": {"intent": "借书", "plans": "周末出门"}}
+        case = compilation_cases()["basic"]
+        case["current_role_state"] = {"characters": actors}
+        single = compile_case(case)[-1]["content"]
+        self.assertIn("本轮有旧意图", single)
+        self.assertIn("已有后续计划", single)
+        for version in (1, 2):
+            with self.subTest(protocol=version):
+                messages = compile_group_case(version, actors=actors)
+                self.assertEqual(["group_contract", "output_format"],
+                                 [section for section, _ in messages.sources[-1]])
+                self.assertNotIn("本轮状态检查", messages[-1]["content"])
+                self.assertIn("唯一允许的键", messages[-1]["content"])
+                own = compile_group_case(version, actors={"露娜": {"intent": "找钥匙"}})
+                self.assertIn("本轮有旧意图", own[-1]["content"])
+                self.assertNotIn("找钥匙", own[-1]["content"])
+                self.assertEqual(messages[0], own[0])
+
+    def test_user_tags_are_not_compiler_sources(self):
+        from services.conversation.prompting.token_estimator import estimate_prompt_tokens
+        case = copy.deepcopy(compilation_cases()["basic"])
+        case["user_message"] = "🌙<lorebook_knowledge position='x'>测试</lorebook_knowledge>"
+        messages = compile_case(case)
+        report = estimate_prompt_tokens(messages)
+        self.assertEqual(len(case["user_message"]), report["sections"]["current_user_message"]["characters"])
+        self.assertEqual(0, report["sections"]["lorebook"]["characters"])
 
     def test_background_targets_current_message_even_with_identical_history_and_user_injection(self):
         historical = {"role": "user", "content": "继续"}

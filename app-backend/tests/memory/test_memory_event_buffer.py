@@ -123,6 +123,46 @@ class MemoryEventBufferTests(MemoryEventBufferFixture, unittest.TestCase):
         self.assertEqual(0, self.db.query(MemoryEventBuffer).filter_by(status="open").count())
         self.assertTrue(fact_sources_current(self.db.query(MemoryChunk).one(), self.db))
 
+    def test_checkpoint_and_recall_share_text_without_losing_evidence_or_event_stage(self):
+        from services.memory.memory_facts import fact_payload
+        self.extract([self.card()])
+        extraction.summarize_and_store_memory(self.session_id, self.db, flush_events=True)
+        card = fact_payload(self.db.query(MemoryChunk).one())
+        card["knowledge_labels"] = ["转述"]
+        card["evidence_links"] = [(1, "correction", True)]
+
+        def compile_with(recalled):
+            with patch.object(context_assembler, "retrieve_joint_memories", return_value=[recalled]):
+                return asyncio.run(context_assembler.assemble_prompt_context(
+                    self.session_id, self.persona.character, self.persona, self.current_user, None, self.db))
+
+        messages = compile_with(card)
+        rendered = json.dumps(messages, ensure_ascii=False)
+        self.assertEqual(1, rendered.count(card["content"]))
+        for marker in ("进行中事件的阶段记录", "转述", "第1组·查证结果"):
+            self.assertIn(marker, rendered)
+        self.assertNotIn("checkpointed", card)
+        for change in ({"persona_id": -1}, {"event_id": -1}, {"source_start_message_id": None},
+                       {"temporal_status": "planned"}, {"temporal_note": "时间另有说明"}):
+            separate = compile_with({**card, **change})
+            self.assertIn("<ongoing_events>", str(separate))
+            self.assertEqual(2, str(separate).count(card["content"]))
+
+    def test_pending_dedup_requires_same_origin_and_never_serializes_source_ids(self):
+        from services.conversation.prompting.memory_context import select_memory_context
+        base = dict(content="下周见面", memory_type="fact", temporal_status="planned", temporal_note=None,
+                    source_start_message_id=10, source_message_id=12)
+        card = dict(base, persona_id=7)
+        waiting = [base, dict(base), dict(base, source_message_id=13), dict(base, buffer_id=5),
+                   dict(base, temporal_status="historical"), dict(base, source_start_message_id=None)]
+        recalled, _, pending = select_memory_context(7, [card], [], waiting)
+        self.assertTrue(recalled[0]["also_pending"])
+        self.assertNotIn("also_pending", card)
+        self.assertEqual(4, len(pending))
+        self.assertNotIn("source_message_id", str(pending))
+        self.assertNotIn("buffer_id", str(pending))
+        self.assertEqual(1, len(select_memory_context(7, [], [], [base, base])[2]))
+
     def test_manual_route_flushes_pending_event(self):
         from routers.sessions import trigger_memory_summary
         self.extract([self.card()])

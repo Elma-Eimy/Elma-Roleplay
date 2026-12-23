@@ -226,7 +226,7 @@ class MemoryHandoffTests(unittest.TestCase):
         db.get.return_value = SimpleNamespace(id=1, kind="single", persona=SimpleNamespace(id=3))
         character = SimpleNamespace(id=2)
         persona = SimpleNamespace(id=3)
-        user_msg = SimpleNamespace(id=10, content="她之前说了什么？")
+        user_msg = SimpleNamespace(id=10, content="她之前说了什么？", turn_status={"score": 12, "mood": "平静"})
         context = SimpleNamespace(summary="较早剧情的摘要", remaining=[{"role": "assistant", "content": "最近原文"}])
         with (
             patch.object(context_assembler, "_prepare_context", new_callable=AsyncMock, return_value=context) as prepare,
@@ -239,6 +239,7 @@ class MemoryHandoffTests(unittest.TestCase):
                     1, character, persona, user_msg, old_reply, db, compress_context=True,
                 ))
                 prepare.assert_awaited_with(db.get.return_value, 10, db, compress=True)
+                self.assertEqual(user_msg.turn_status, build.call_args.kwargs["turn_status"])
                 self.assertEqual(context.summary, build.call_args.kwargs["context_summary"])
                 self.assertEqual(context.remaining, build.call_args.kwargs["recent_history"])
                 self.assertIsNone(build.call_args.kwargs["parent_history"])

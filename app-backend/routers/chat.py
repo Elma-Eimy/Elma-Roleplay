@@ -45,6 +45,7 @@ async def _prepare_turn_and_messages(request: ChatRequest, db: Session):
             db=db,
             user_message=None if request.is_regenerate else request.user_message,
             is_regenerate=request.is_regenerate,
+            user_nickname=request.user_nickname,
         )
 
     from services.infrastructure.model_capabilities import resolve_selection
@@ -160,7 +161,7 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks, db: Sess
         return {
             "reply": reply_text,
             "emotion_tag": emotion_tag,
-            "affection_change": affection_change,
+            "affection_change": completed.candidates[-1]["affection_change"],
             "affection_score": completed.affection_score,
             "model_used": response_data.get("model_used"),
             "user_message_id": turn.user_message.id,
@@ -265,6 +266,7 @@ async def _run_stream_worker(
             old_reply_id=old_reply_id,
             db=task_db,
             role_state_patch=result.get("role_state_patch"),
+            user_nickname=turn.user_nickname,
         ))
         saved, cancelled = await _finish_stream_operation(save_task)
         assistant_id, affection_score, candidates = saved
@@ -277,7 +279,7 @@ async def _run_stream_worker(
 
         meta_payload = {
             "emotion_tag": emotion_tag,
-            "affection_change": affection_change,
+            "affection_change": candidates[-1]["affection_change"],
             "affection_score": affection_score,
             "model_used": model,
             "user_message_id": user_message_id,

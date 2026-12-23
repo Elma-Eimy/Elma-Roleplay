@@ -21,6 +21,15 @@ from services.conversation.session_access import SessionKindConflict
 
 
 class GroupGenerationTests(GroupGenerationFixture, unittest.TestCase):
+    def test_repeated_relation_does_not_score_again_for_group_member(self):
+        context = SimpleNamespace(speaker_name="林夏", state_json='{"characters":{"林夏":{"attitude":"信任"}}}')
+        for attitude, expected in (("信任", 0), ("愿意托付原件", 2)):
+            raw = ('<reply>收好</reply><status emotion="平静" affection_change="2" affection_event="trust"/>'
+                   '<state_update>{"characters":{"林夏":{"attitude":"' + attitude + '","holding":null}}}</state_update>')
+            _, _, delta, patch = generation._parse(raw, context)
+            self.assertEqual(expected, delta)
+            self.assertIsNone(json.loads(patch)["characters"]["林夏"]["holding"])
+
     def test_visible_user_stays_exactly_once_and_shared_setting_and_phi_are_separate(self):
         self.group()
         character = self.db.get(Character, 1)
@@ -32,7 +41,13 @@ class GroupGenerationTests(GroupGenerationFixture, unittest.TestCase):
         self.assertEqual(["SECRET {{char}} <raw>"], users)
         self.assertIn("PHI_SENTINEL actor1", messages[-1]["content"])
         self.assertIn("群聊输出约束", messages[-1]["content"])
+        from services.infrastructure.prompt_cache import apply_claude_cache_control
+        self.assertEqual((0,), messages.cache_breakpoints)
+        tagged, applied = apply_claude_cache_control("claude", messages)
+        self.assertTrue(applied)
+        self.assertEqual([0], [i for i, m in enumerate(tagged) if isinstance(m["content"], list)])
         combined = json.dumps(messages, ensure_ascii=False)
+        self.assertNotIn("cache_breakpoints", combined)
         self.assertIn("共同酒馆", combined)
         self.assertNotIn("B_PRIVATE_CARD", combined)
         self.assertNotIn("PRIVATE_REASONING", combined)

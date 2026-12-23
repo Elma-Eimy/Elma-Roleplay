@@ -8,7 +8,7 @@ from services.conversation.reply_parser import extract_stream_reply_prefix, extr
 class ReplyParserTests(unittest.TestCase):
     def test_diagnostics_do_not_log_content_and_stream_prefix_is_silent(self):
         for suffix, reason, label in [
-            ("", None, "missing"), ("", "length", "truncated"),
+            ("", None, "missing"), ("", "length", "truncated"), ("", "max_tokens", "truncated"),
             ("<state_update>{", None, "incomplete_tag"),
             ("<state_update>{</state_update>", None, "invalid_json"),
             ('<state_update>{"scene":null}</state_update>', None, "invalid_fields"),
@@ -18,7 +18,7 @@ class ReplyParserTests(unittest.TestCase):
             with self.assertLogs("services.conversation.reply_parser", level="INFO") as logs:
                 extract_stream_reply_prefix("私密对白")
                 data = extract_xml_block('私密对白<status affection_change="52"/>' + suffix, finish_reason=reason)
-            self.assertEqual(0 if suffix else 5, data["affection_change"])
+            self.assertEqual(0 if suffix or reason else 5, data["affection_change"])
             self.assertEqual(1, len(logs.output))
             self.assertIn("result=" + label, logs.output[0])
             self.assertNotIn("私密对白", logs.output[0])

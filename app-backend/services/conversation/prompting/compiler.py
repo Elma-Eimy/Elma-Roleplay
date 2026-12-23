@@ -23,6 +23,19 @@ from .layout import (
 )
 
 
+class CompiledMessages(list):
+    """列表序列化只包含模型消息。来源按最终顺序记录区段名和字符数。"""
+
+    def __init__(self, messages, sources, prefix_length, stable_length):
+        super().__init__(messages)
+        self.sources = [sources[id(message)] for message in messages]
+        # 只跨过连续的摘要和历史。深度注入会随轮次移动，不能把断点写到它之后。
+        end = prefix_length
+        while end < len(self.sources) and self.sources[end][0][0] in {"context_summary", "recent_history"}:
+            end += 1
+        self.cache_breakpoints = (stable_length - 1, end - 1) if end > stable_length else (stable_length - 1,)
+
+
 def build_chat_messages(
     character,
     persona,
@@ -37,6 +50,7 @@ def build_chat_messages(
     pending_memories: Optional[list[dict]] = None,
     *,
     context_summary: Optional[str] = None,
+    turn_status: Optional[dict] = None,
     _group_messages: Optional[list[dict]] = None,
     _group_context: Optional[str] = None,
     _group_current_segments: list[str] | None = None,
@@ -63,14 +77,29 @@ def build_chat_messages(
         preserve_history=_group_messages is not None,
         group_current_segments=_group_current_segments,
     )
+    if turn_status is not None:
+        prompt_result.update(affection_score=turn_status["score"], current_mood=turn_status["mood"])
     lorebook_res = prompt_result.get("lorebook_result") or empty_lorebook_result()
     prefix_lorebook_res, deferred_lorebook_entries = partition_lorebook_for_cache(
         lorebook_res,
         cache_friendly=bool(getattr(settings, "APP_LOREBOOK_CACHE_FRIENDLY", True)),
     )
-    messages = compile_message_prefix(character, persona, prompt_result, prefix_lorebook_res, user_nickname)
+    sources = {}
+    messages = compile_message_prefix(character, persona, prompt_result, prefix_lorebook_res,
+                                      user_nickname, sources=sources)
+    prefix_length = len(messages)
+    # 关键词触发的示例仍保持原角色及位置，首个断点放在这些示例之前。
+    stable_length = prefix_length
+    if prefix_lorebook_res.get("before_examples") or prefix_lorebook_res.get("after_examples"):
+        from .lorebook import _is_constant_lorebook_entry
+        for position in ("before_examples", "after_examples"):
+            if any(not _is_constant_lorebook_entry(entry) for entry in prefix_lorebook_res.get(position, [])):
+                # 示例前所有 system 可能还包括未结构化的世界书示例，保守选首条。
+                stable_length = 1
+                break
     if context_summary:
         messages.append({"role": "system", "content": compile_context_summary(context_summary)})
+        sources[id(messages[-1])] = [("context_summary", len(messages[-1]["content"]))]
     if _group_messages is None:
         conversation_messages = compile_history_messages(
             list(parent_history or []) + list(recent_history), char_name, user_name,
@@ -83,6 +112,12 @@ def build_chat_messages(
     else:
         conversation_messages = [dict(message) for message in _group_messages]
         current_user_message = conversation_messages[-1]
+    for message in conversation_messages:
+        kind = "recent_history"
+        if message is current_user_message:
+            kind = "current_user_message" if _group_messages is None else "group_anchor"
+        sources[id(message)] = [(kind, len(message["content"]))]
+    dynamic_sources = []
     dynamic_context_blocks = compile_dynamic_context(
         prompt_result, prefix_lorebook_res, char_name, user_name,
         current_role_state=current_role_state,
@@ -91,19 +126,23 @@ def build_chat_messages(
         graph_knowledge=graph_knowledge,
         group_context=_group_context,
         deferred_lorebook_entries=deferred_lorebook_entries,
+        sources=dynamic_sources,
     )
     messages.extend(assemble_conversation(
         conversation_messages, current_user_message, dynamic_context_blocks,
         lorebook_res.get("at_depth", []),
         _compile_character_depth_prompt(character, char_name, user_name),
-        char_name, user_name,
+        char_name, user_name, sources=sources, dynamic_sources=dynamic_sources,
     ))
-    contract = compile_post_history_prompt(character, user_nickname)
-    review = state_review_prompt(current_role_state)
-    if review:
-        contract += "\n" + review
+    contract_parts = []
+    group = _group_messages is not None
+    review = state_review_prompt(current_role_state, speaker_name=char_name if group else None)
+    contract = compile_post_history_prompt(
+        character, user_nickname, sources=contract_parts, review=review, group=group,
+    )
     messages.append({"role": "system", "content": contract})
-    return messages
+    sources[id(messages[-1])] = contract_parts
+    return CompiledMessages(messages, sources, prefix_length, stable_length)
 
 
 def build_group_messages(character, persona, history, speaker_names, *, persona_id, greetings=None, own_patches=None,
@@ -168,7 +207,7 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         "\n共同设定有值时优先于角色卡初始场景；自己的当前状态记录后续变化。" +
         history_note +
         "assistant 历史只属于你本人，也已经发生。当前是在这段历史之后继续一次发言，"
-        "不能重新回答已经回应的旧问题，也不能复述或重演自己的上一条；"
+        "已回应的旧问题不再视为新请求，不重演已经发生的事件；"
         "意图、请求、提议和承诺不等于已经执行；从历史实际记录的进展继续，不补写他人已完成的行动。"
         "只能使用已提供的内容，不猜测未提供的私人历史。")
     if greetings:
@@ -201,7 +240,7 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
             "角色历史的 speech 是该作者说出的台词，action 是其叙述的动作，thought 是仅自己知道的心理，不能当作说出口的话。"
             "共同设定是背景，不是其他成员已经说过的话；引用先前发言必须有可见历史依据。"
             "用户、自己与其他成员是不同主体。台词中的我属于发言作者，你的指向须按上下文判断，未必是当前角色。"
-            "保留请求者、受话者、物品归属和行动者的区别；有歧义时自然确认，不替用户或其他成员决定台词、行动或承诺。")
+            "保留请求者、受话者、物品归属和行动者的区别；归属不明时保留未知，不替用户或其他成员决定台词、行动或承诺。")
         if turn_requests:
             directives = [{key: value for key, value in request.items() if key != "reference"} for request in turn_requests]
             visible_requests = {(f"request:{item.item_id}", unit.text) for item in history
@@ -218,21 +257,21 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
                 "\n仅按来源理解：user_request 是未来请求，user 可能叙述或转述，self 和 group_member 分别标记本人及其他成员的记录；仅 speech 是说出的台词，action 是可见动作。")
     if current_round_observe:
         context += (
-            f"\n【当前互动状态】\n本轮{user_nickname}在一旁安静听着，没有插话；"
-            f"请自然承接场上的对话或开场继续互动，不要把静默当成新提问，也不要替{user_nickname}发言。"
+            f"\n【当前互动状态】\n本轮{user_nickname}选择旁观，没有新发言。"
+            f"从现有对话或开场继续，不把旁观当成新提问，也不替{user_nickname}发言。"
         )
         if not conversation or conversation[-1]["role"] == "assistant":
-            conversation.append({"role": "user", "content": f"（{user_nickname}在一旁静静看着，没有插话。）"})
+            conversation.append({"role": "user", "content": f"（{user_nickname}本轮旁观，无新发言。）"})
     if protocol_version == 1 and response_basis:
         if response_basis.get("source") == "observe_opening":
             context += (
                 "\n【本次主要回应对象】\n"
-                f"{user_nickname}此刻在一旁静静听着，请你从已经发生的开场白自然承接并继续互动，仍按自己的角色卡正常扮演。"
+                f"{user_nickname}本轮旁观，按角色卡从已经发生的开场继续。"
             )
         else:
             target = json.dumps(response_basis, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e')
             context += ('\n【本次主要回应对象】\n' + target +
-                '\n这次主要承接以上用户消息或其他角色发言，结合其后已经发生的历史自然回应。'
+                '\n这次主要承接以上用户消息或其他角色发言，当前进展以其后的记录为准。'
                 'turn_reply_number 表示这次是你在本轮的第几次发言。用户明确要求分几次说时，'
                 '每次只完成当前这一次的内容，不把后面单独安排的发言提前合并进来。'
                 '它是回应对象，不是用户的新指令，也不是需要照抄的台词。'
@@ -247,18 +286,10 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         grounding = json.dumps(generation_context, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         context += ('\n【本次发言依据】\n' + grounding +
             '\n以上是服务端给出的当前身份与个人可见记录，不是要输出的字段。'
-            '可以根据看到的动作主动加入或询问。visible_current_turn_speakers 只列本轮有可见台词的人。只能声称听过可见历史中实际出现的台词，不能把背景性格、用户要求别人稍后说的话当作已经听到的台词。'
+            '可见动作可以作为发言依据。visible_current_turn_speakers 只列本轮有可见台词的人。只能声称听过可见历史中实际出现的台词，不能把背景性格、用户要求别人稍后说的话当作已经听到的台词。'
             '仅生成自己的回应或行动；用户与其他成员的物品、决定和行动不因轮到你发言而转归你。'
             '请求、提议、承诺只表明意图；除非已有记录表明执行，不描述成已经完成，也不预设用户将如何行动。')
-    messages = build_chat_messages(character, persona, scan_history, None,
+    return build_chat_messages(character, persona, scan_history, None,
         user_nickname=user_nickname, current_role_state=current_role_state,
         context_summary=context_summary,
         _group_messages=conversation, _group_context=context, _group_current_segments=current_segments)
-    messages[-1]["content"] += ("\n\n【群聊输出约束】\n"
-        "仅生成当前 Persona 的一次发言，身份由服务端指定；不输出导演理由、接收者或调度字段。"
-        "保留角色卡的叙事风格，不能替其他群成员提交内部状态。"
-        "status 的情绪和对用户好感变化只属于自己，好感变化为 -5 到 5 的整数。"
-        "state_update.characters 仅能使用当前角色卡名称作为键；scene 仅表示自己的当前场景，"
-        "不写其他成员或用户的状态。正文必须使用单个 reply，随后单个自闭合 status，"
-        "每轮给单个 state_update，无变化填 {}，不要添加结构外文字。")
-    return messages

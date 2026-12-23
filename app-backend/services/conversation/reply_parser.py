@@ -56,8 +56,9 @@ def extract_xml_block(text: str, *, finish_reason=None, diagnose=True) -> dict:
             outcome = "invalid_json"
         except (ValueError, TypeError):
             outcome = "invalid_fields"
+    truncated = finish_reason in ("length", "max_tokens")
     if diagnose:
-        if finish_reason in ("length", "max_tokens"):
+        if truncated:
             outcome = "truncated"
         log = logger.info if outcome in ("updated", "unchanged") else logger.warning
         log("state_update result=%s", outcome)
@@ -85,7 +86,8 @@ def extract_xml_block(text: str, *, finish_reason=None, diagnose=True) -> dict:
 
     # 旧版仅有 status 的回复沿用原计分。三段协议要求事件和关系更新同时存在，
     # 避免模型只因为普通动作、情绪变化或无效增量就推动长期好感。
-    if affection_change and state_start:
+    # 长度截断可能恰好停在 status 之后，不能按完整的旧版回复结算。
+    if affection_change and (state_start or truncated):
         actors = (state_patch or {}).get("characters", {})
         if attributes.get("affection_event") not in {"trust", "boundary", "bond"} or not any(
             "relationship" in fields or "attitude" in fields or "feelings" in fields

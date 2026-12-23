@@ -39,6 +39,15 @@ class _PreviewDB:
 
 
 class PromptTokenEstimatorTests(unittest.TestCase):
+    def test_numeric_boundaries_and_chinese_prose(self):
+        def tokens(text):
+            return estimate_text_tokens(text)["estimated_tokens"]
+
+        self.assertEqual(200, tokens("1234567890" * 60))
+        self.assertGreater(tokens("2026年" * 12), tokens("2026" * 12 + "年" * 12))
+        self.assertGreater(tokens("春，夏。秋，冬。"), tokens("春夏秋冬"))
+        self.assertLess(tokens("我把手里的茶杯放在桌上" * 10), 80)
+
     def test_mixed_text_returns_honest_ordered_range(self):
         estimate = estimate_text_tokens("你好，world 123! 🌙")
         self.assertGreater(estimate["characters"], 0)
@@ -97,7 +106,7 @@ class PromptTokenEstimatorTests(unittest.TestCase):
             ),
         )
         self.assertFalse(report["is_exact"])
-        self.assertEqual("heuristic_v1", report["method"])
+        self.assertEqual("heuristic_v2", report["method"])
         self.assertGreater(
             report["sections"]["current_user_message"]["estimated_tokens"],
             0,

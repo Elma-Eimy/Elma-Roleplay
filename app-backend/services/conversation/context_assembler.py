@@ -20,7 +20,8 @@ from services.conversation.context_compression import _prepare_context
 from services.conversation.prompting.compiler import build_chat_messages
 from services.conversation.role_state_service import _resolve_state
 from services.memory.joint_retrieval import retrieve_joint_memories
-from services.memory.memory_event_buffer import load_event_snapshot, event_context
+from services.memory.memory_event_buffer import load_event_snapshot
+from services.conversation.prompting.memory_context import select_memory_context
 from services.memory.memory_extraction_jobs import pending_context
 from services.conversation.retrieval_query_service import build_contextual_retrieval_query
 from services.conversation.prompting.token_estimator import (
@@ -114,10 +115,27 @@ async def assemble_prompt_context(
     # 摘要覆盖之后的原文全部保留，包括压缩失败或未满一个批次的待处理消息。
     recent_history = context.remaining
 
-    # 5. 组装最终 messages Payload 格式 (大模型可以直接消费的结构)
+    from .turn_status import turn_status
+    # 旧库预览没有起点快照，需要读取本轮选中的候选。
+    snapshot = getattr(user_msg, "turn_status", None)
+    if not compress_context and not snapshot and old_reply is None and isinstance(user_msg, ChatMessage):
+        old_reply = db.query(ChatMessage).filter_by(
+            session_id=session_id, parent_id=user_msg.id, role=MessageRole.assistant, is_active=True,
+        ).first()
+    if old_reply is not None:
+        snapshot = turn_status(user_msg, persona, old_reply, db)
+
+    memories, ongoing, pending = select_memory_context(
+        persona.id, memories,
+        load_event_snapshot(persona.id, db, before_message_id=user_msg.id),
+        pending_context(persona.id, db, user_msg.id, include_origin=True),
+    )
+
+    # 组装最终 messages Payload 格式 (大模型可以直接消费的结构)
     messages = build_chat_messages(
         character=character,
         persona=persona,
+        turn_status=snapshot,
         recent_history=recent_history,
         user_message=user_msg.content,
         retrieved_memories=memories,
@@ -126,8 +144,8 @@ async def assemble_prompt_context(
         context_summary=context.summary,
         user_nickname=user_nickname,
         current_role_state=_resolve_state(session, db, before_id=user_msg.id + 1)[0]["state"],
-        ongoing_events=event_context(load_event_snapshot(persona.id, db, before_message_id=user_msg.id)),
-        pending_memories=pending_context(persona.id, db, user_msg.id),
+        ongoing_events=ongoing,
+        pending_memories=pending,
     )
 
     # Observation only: never rewrite or trim the model payload here.

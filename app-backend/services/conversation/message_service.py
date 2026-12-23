@@ -5,6 +5,7 @@ import json
 from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.sql import func
 
+from .turn_status import apply_candidate, turn_status
 from services.conversation.session_access import get_single_message
 from core.models import ChatMessage, MessageRole, OutboxJob, Session, SessionPersona
 
@@ -67,6 +68,13 @@ def delete_message(message_id: int, db: DBSession) -> dict:
     persona = message.session.persona
 
     if persona is not None:
+        user = message if message.role == MessageRole.user else None
+        if message.parent_id and message.role == MessageRole.assistant:
+            user = db.get(ChatMessage, message.parent_id)
+        latest = db.query(ChatMessage.id).filter_by(
+            session_id=session_id, role=MessageRole.user, is_active=True,
+        ).order_by(ChatMessage.id.desc()).first()
+        snapshot = user.turn_status if user and latest and user.id == latest.id else None
         if message.role == MessageRole.assistant:
             if message.is_active:
                 sibling = (
@@ -84,6 +92,9 @@ def delete_message(message_id: int, db: DBSession) -> dict:
                 if sibling is not None:
                     # 删除当前激活候选时，自动启用最近的替补版本。
                     sibling.is_active = True
+                if snapshot:
+                    apply_candidate(persona, snapshot, sibling)
+                elif sibling is not None:
                     old_change = message.affection_change or 0
                     new_change = sibling.affection_change or 0
                     persona.affection_score = max(
@@ -104,6 +115,8 @@ def delete_message(message_id: int, db: DBSession) -> dict:
                         session_id, message_id, db
                     )
 
+        elif message.role == MessageRole.user and snapshot:
+            apply_candidate(persona, snapshot, None)
         elif message.role == MessageRole.user:
             active_child = (
                 db.query(ChatMessage)
@@ -121,6 +134,13 @@ def delete_message(message_id: int, db: DBSession) -> dict:
                     persona.affection_score - active_child.affection_change,
                 )
             persona.current_mood = _find_previous_mood(session_id, message_id, db)
+
+        if message.is_active and latest and message.id < latest.id:
+            # 删除早期剧情后，后续回合的原起点不再有效。
+            db.query(ChatMessage).filter(
+                ChatMessage.session_id == session_id, ChatMessage.id > message.id,
+                ChatMessage.role == MessageRole.user,
+            ).update({ChatMessage.turn_status: None})
 
         # 指针恰好落在被删除消息上时，退回当前会话的上一条消息。
         if persona.last_summarized_msg_id == message_id:
@@ -219,12 +239,9 @@ def switch_candidate(message_id: int, db: DBSession) -> dict:
     message.is_active = True
 
     if persona is not None:
-        old_change = (old_active.affection_change or 0) if old_active else 0
-        new_change = message.affection_change or 0
-        persona.affection_score = max(
-            0, min(100, persona.affection_score - old_change + new_change)
-        )
-        persona.current_mood = message.emotion_tag or "平静"
+        user = db.get(ChatMessage, message.parent_id)
+        user.turn_status = turn_status(user, persona, old_active, db)
+        apply_candidate(persona, user.turn_status, message)
 
     session = message.session
     if session is not None:
@@ -274,6 +291,7 @@ def _find_previous_mood(
             ChatMessage.session_id == session_id,
             ChatMessage.role == MessageRole.assistant,
             ChatMessage.id < message_id,
+            ChatMessage.is_active.is_(True),
         )
         .order_by(ChatMessage.id.desc())
         .first()

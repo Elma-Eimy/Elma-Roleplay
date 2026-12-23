@@ -54,6 +54,64 @@ class ChatTurnServiceTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
+    def test_regeneration_uses_same_status_after_clamping_switch_and_abort(self):
+        import asyncio
+        from services.conversation import context_assembler as assembler
+        from services.conversation.message_service import switch_candidate, delete_message
+
+        db = self.db
+        persona = db.get(SessionPersona, self.persona_id)
+        persona.affection_score = 99
+        db.commit()
+        first = chat_turn_service.prepare_chat_turn(self.session_id, db, user_message="你好")
+        a = chat_turn_service.complete_chat_turn(first, "旧回复", "", "开心", 3, db)
+        self.assertEqual(100, persona.affection_score)
+
+        def regenerate():
+            turn = chat_turn_service.prepare_chat_turn(self.session_id, db, is_regenerate=True)
+            with patch.object(assembler, "retrieve_joint_memories", return_value=[]):
+                messages = asyncio.run(assembler.assemble_prompt_context(
+                    self.session_id, turn.character, persona, turn.user_message, turn.old_reply,
+                    db, compress_context=True))
+            status = next(m["content"] for m in messages if "<current_status>" in m["content"])
+            self.assertIn("总体好感度: 99", status)
+            self.assertIn("主导心情: 平静", status)
+            self.assertNotIn("旧回复", str(messages))
+            return turn
+
+        b = chat_turn_service.complete_chat_turn(regenerate(), "另一个", "", "惊讶", -2, db)
+        self.assertEqual(97, persona.affection_score)
+        switch_candidate(a.assistant_message_id, db)
+        chat_turn_service.abort_chat_turn(regenerate(), db)
+        self.assertEqual((100, "开心"), (persona.affection_score, persona.current_mood))
+        delete_message(a.assistant_message_id, db)
+        self.assertEqual((97, "惊讶"), (persona.affection_score, persona.current_mood))
+        delete_message(b.assistant_message_id, db)
+        self.assertEqual((99, "平静"), (persona.affection_score, persona.current_mood))
+
+    def test_legacy_regeneration_uses_previous_active_mood_and_backfills_on_success(self):
+        from services.conversation.turn_status import turn_status
+        db = self.db
+        for mood, active in [("高兴", True), ("失望", False)]:
+            db.add(ChatMessage(session_id=self.session_id, role=MessageRole.assistant,
+                               content="过去", emotion_tag=mood, is_active=active))
+        user = ChatMessage(session_id=self.session_id, role=MessageRole.user, content="你好")
+        db.add(user)
+        db.flush()
+        old = ChatMessage(session_id=self.session_id, parent_id=user.id, role=MessageRole.assistant,
+                          content="旧回复", emotion_tag="惊讶", affection_change=3)
+        db.add(old)
+        persona = db.get(SessionPersona, self.persona_id)
+        persona.affection_score, persona.current_mood = 53, "惊讶"
+        db.commit()
+        expected = {"score": 50, "mood": "高兴"}
+        self.assertEqual(expected, turn_status(user, persona, old, db))
+        self.assertIsNone(user.turn_status)
+        turn = chat_turn_service.prepare_chat_turn(self.session_id, db, is_regenerate=True)
+        chat_turn_service.complete_chat_turn(turn, "新回复", "", "平静", -1, db)
+        self.assertEqual(expected, user.turn_status)
+        self.assertEqual(49, persona.affection_score)
+
     def test_prepare_and_abort_remove_new_user_message(self):
         turn = chat_turn_service.prepare_chat_turn(
             session_id=self.session_id,
@@ -141,7 +199,7 @@ class ChatTurnServiceTests(unittest.TestCase):
             emotion_tag="开心",
             affection_change=3,
             db=self.db,
-            role_state_patch={"scene": "客厅"},
+            role_state_patch={"scene": "客厅", "characters": {turn.character.name: {"attitude": "愿意交托原件"}}},
         )
 
         reply = self.db.get(ChatMessage, completed.assistant_message_id)

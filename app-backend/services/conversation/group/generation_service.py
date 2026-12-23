@@ -20,12 +20,20 @@ from . import candidate_state as candidate_state
 from .execution_scope import GroupTargetScope
 from .context_service import build_member_context
 from .session_service import GroupSessionValidationError
-from services.conversation.role_state_schema import merge_state, encode_state
+from services.conversation.role_state_schema import merge_state, encode_state, has_relationship_change
 from services.conversation.session_access import group_session_operation, SessionKindConflict
 from services.infrastructure.llm_provider import get_llm_provider
 from .unit_protocol import UnitPlan
 
 logger = logging.getLogger(__name__)
+
+class _MemberMessages(list):
+    """仅恢复编译时的本地断点，序列化给模型时仍为原消息数组。"""
+
+    def __init__(self, messages, breakpoints):
+        super().__init__(messages)
+        self.cache_breakpoints = breakpoints
+
 
 class GroupGenerationError(RuntimeError):
     def __init__(self, code):
@@ -91,7 +99,10 @@ def _parse(raw, context):
         parsed["affection_change"] = 0
         patch = None
     if patch:
-        merge_state(json.loads(context.state_json), patch)
+        state = json.loads(context.state_json)
+        merge_state(state, patch)
+        if parsed['affection_change'] and not has_relationship_change(state, patch):
+            parsed['affection_change'] = 0
     return (parsed['reply'], parsed['emotion_tag'], max(-5, min(5, parsed['affection_change'])),
             encode_state(patch) if patch else None)
 
@@ -228,6 +239,8 @@ async def _generate_with_execution(session_id, candidate_id, speaker_persona_id,
             raise GroupSessionValidationError("旧群聊生成链路已移除，请重新生成共同群聊候选")
         prepared = True
         parameters = json.loads(context.generation_json)
+        if getattr(context, "cache_breakpoints", None) is not None:
+            parameters["messages"] = _MemberMessages(parameters["messages"], context.cache_breakpoints)
         if 'response_format' in parameters:
             raise GroupSessionValidationError("角色生成只支持单聊 XML，不能附加 JSON 格式参数")
         if stream_hub is not None and stream_channel is not None:

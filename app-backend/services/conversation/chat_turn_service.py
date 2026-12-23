@@ -41,6 +41,7 @@ class ChatTurn:
     user_message: ChatMessage
     old_reply: Optional[ChatMessage]
     is_regenerate: bool
+    user_nickname: str = "用户"
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ def prepare_chat_turn(
     db: DBSession,
     user_message: Optional[str] = None,
     is_regenerate: bool = False,
+    user_nickname: Optional[str] = None,
 ) -> ChatTurn:
     """校验会话并创建新用户消息，或定位待重新生成的现有回合。"""
     session = get_single_session(session_id, db)
@@ -97,7 +99,9 @@ def prepare_chat_turn(
     else:
         if not user_message:
             raise ChatTurnError(400, "User message cannot be empty")
+        from .turn_status import initial_status
         user_msg = ChatMessage(
+            turn_status=initial_status(persona),
             session_id=session_id,
             role=MessageRole.user,
             content=user_message,
@@ -118,6 +122,7 @@ def prepare_chat_turn(
         user_message=user_msg,
         old_reply=old_reply,
         is_regenerate=is_regenerate,
+        user_nickname=user_nickname or "用户",
     )
 
 
@@ -148,6 +153,7 @@ def complete_chat_turn(
         old_reply_id=turn.old_reply.id if turn.old_reply else None,
         db=db,
         role_state_patch=role_state_patch,
+        user_nickname=turn.user_nickname,
     )
     return CompletedChatTurn(
         assistant_message_id=assistant_id,

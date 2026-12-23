@@ -147,6 +147,7 @@ def _inject_lorebook_at_depth(
     char_name: str,
     user_name: str,
     character_depth_prompt: Optional[dict] = None,
+    *, sources=None,
 ) -> list[dict]:
     """
     按 SillyTavern 深度把世界书条目插入聊天消息。
@@ -188,19 +189,18 @@ def _inject_lorebook_at_depth(
             depth=depth,
         )
         if block:
-            injections_by_boundary.setdefault(boundary, []).append(
-                {"role": role, "content": block}
-            )
+            message = {"role": role, "content": block}
+            injections_by_boundary.setdefault(boundary, []).append(message)
+            if sources is not None:
+                sources[id(message)] = [("lorebook", len(block))]
 
     if character_depth_prompt:
         depth = character_depth_prompt["depth"]
         boundary = max(0, message_count - min(depth, message_count))
-        injections_by_boundary.setdefault(boundary, []).append(
-            {
-                "role": character_depth_prompt["role"],
-                "content": character_depth_prompt["content"],
-            }
-        )
+        message = {"role": character_depth_prompt["role"], "content": character_depth_prompt["content"]}
+        injections_by_boundary.setdefault(boundary, []).append(message)
+        if sources is not None:
+            sources[id(message)] = [("depth_prompt", len(message["content"]))]
 
     compiled = []
     for boundary in range(message_count + 1):

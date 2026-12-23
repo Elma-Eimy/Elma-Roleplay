@@ -4,11 +4,21 @@ import copy
 import json
 
 CLEARABLE_FIELDS = {"activity", "holding", "intent", "plans"}
-ACTOR_FIELDS = CLEARABLE_FIELDS | {"posture", "clothing", "location",
-                "relationship", "feelings", "attitude"}
+RELATIONSHIP_FIELDS = {"relationship", "feelings", "attitude"}
+ACTOR_FIELDS = CLEARABLE_FIELDS | RELATIONSHIP_FIELDS | {"posture", "clothing", "location"}
 MAX_ACTORS = 8
 # 新卡从量表中点起步，原卡的关系事实独立于计分。
 INITIAL_AFFECTION = 50
+
+
+def has_relationship_change(state, patch):
+    """按回合起点核对关系字段，重复写回同一值不能再次计分。"""
+    actors = state.get("characters", {})
+    return any(
+        fields[key] != actors.get(name, {}).get(key)
+        for name, fields in patch.get("characters", {}).items()
+        for key in RELATIONSHIP_FIELDS.intersection(fields)
+    )
 
 
 def validate_patch(value, manual=False):

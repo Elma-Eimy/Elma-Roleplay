@@ -138,6 +138,10 @@ class LorebookCacheFriendlyTests(unittest.TestCase):
         with patch.object(settings, "APP_LOREBOOK_CACHE_FRIENDLY", True):
             actual = build_chat_messages(character, None, [], "暗号")
         self.assertEqual(baseline, actual)
+        quiet = build_chat_messages(character, None, [], "普通对话")
+        self.assertEqual(quiet[0], actual[0])
+        self.assertEqual(0, actual.cache_breakpoints[0])
+        self.assertIn("【对话示例结束】", actual[actual.cache_breakpoints[-1]]["content"])
         replies = [msg["content"] for msg in actual if msg["role"] == "assistant"]
         self.assertEqual(3, len(replies))
         for text, reply in zip(["前例", "风雪刚停。", "后例"], replies):
