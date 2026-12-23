@@ -4,8 +4,13 @@
     <view class="glow glow-primary"></view>
     <view class="glow glow-secondary"></view>
     <view class="glow glow-warm"></view>
+    <SeasonScene />
   </view>
 </template>
+
+<script setup lang="ts">
+import SeasonScene from "./SeasonScene.vue";
+</script>
 
 <style scoped>
 .app-soft-glow {

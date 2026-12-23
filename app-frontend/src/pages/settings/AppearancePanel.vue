@@ -75,6 +75,35 @@
       </view>
     </view>
 
+    <view class="section-group">
+      <view class="section-header">
+        <view class="section-title-wrap">
+          <text class="section-title">四季风物</text>
+        </view>
+        <text class="section-hint-text">{{ seasonHint }}</text>
+      </view>
+      <view class="season-options">
+        <button v-for="item in SEASONS" :key="item.value" class="season-option"
+          :class="{ selected: prefs.season === item.value }" :aria-pressed="prefs.season === item.value"
+          @tap="updatePref('season', item.value)">
+          <image class="season-art" :src="`/static/seasons/${item.value}.svg`" mode="aspectFit" />
+          <text>{{ item.label }}</text>
+        </button>
+      </view>
+      <view class="season-controls">
+        <button class="season-choice" :class="{ selected: prefs.season === 'auto' }"
+          :aria-pressed="prefs.season === 'auto'" @tap="updatePref('season', 'auto')">随月份</button>
+        <button class="season-choice" :class="{ selected: prefs.season === 'off' }"
+          :aria-pressed="prefs.season === 'off'" @tap="updatePref('season', 'off')">关闭背景</button>
+        <button class="season-choice motion-choice" :class="{ selected: prefs.seasonMotion && activeScene }"
+          :disabled="!activeScene" :aria-pressed="!!activeScene && prefs.seasonMotion"
+          @tap="chatSettingsStore.updateReadingPrefs({ seasonMotion: !prefs.seasonMotion })">
+          {{ activeScene?.effect || '飘动' }}{{ activeScene && prefs.seasonMotion ? ' · 开' : ' · 关' }}
+        </button>
+      </view>
+      <text class="season-note">立绘模式保留原图。系统开启「减少动态效果」时只显示静态背景。</text>
+    </view>
+
     <!-- 3. 排版细节分组卡 -->
     <view class="section-group">
       <view class="section-header">
@@ -117,6 +146,7 @@
 import { computed } from "vue";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import {
+  SEASONS,
   FONT_FAMILY_OPTIONS,
   FONT_SCALE_OPTIONS,
   LINE_SPACING_OPTIONS,
@@ -126,6 +156,11 @@ import {
 
 const chatSettingsStore = useChatSettingsStore();
 const prefs = computed(() => chatSettingsStore.readingPrefs);
+
+const activeScene = computed(() => SEASONS.find(item => item.value === chatSettingsStore.activeSeason));
+const seasonHint = computed(() => activeScene.value
+  ? (prefs.value.season === "auto" ? "本月 · " : "") + activeScene.value.label
+  : "已关闭");
 
 const themeSwatches: ReadonlyArray<{
   value: ChatReadingPrefs["colorTheme"];
@@ -412,4 +447,31 @@ function updatePref(key: keyof ChatReadingPrefs, value: string) {
   outline: 4rpx solid rgba(66, 122, 106, 0.28);
   outline-offset: 2rpx;
 }
+
+.season-options, .season-controls { display: flex; gap: 12rpx; }
+.season-controls { margin-top: 16rpx; align-items: center; }
+.season-option, .season-choice {
+  margin: 0;
+  padding: 0 0 12rpx;
+  min-width: 0;
+  color: var(--app-color-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.5;
+  background: var(--app-color-surface-soft);
+  border: 1px solid var(--app-color-border);
+  border-radius: 20rpx;
+}
+.season-option { flex: 1; font-family: var(--app-font-serif); font-weight: 600; }
+.season-art { width: 100%; height: 82rpx; display: block; }
+.season-choice { padding: 14rpx 20rpx; border-radius: 99rpx; }
+.season-option::after, .season-choice::after { border: 0; }
+.season-controls .motion-choice { margin-left: auto; }
+.season-choice[disabled] { opacity: .55; }
+.season-options .selected, .season-controls .selected {
+  color: var(--app-color-primary-strong);
+  background: var(--app-color-primary-soft);
+  border-color: var(--app-color-primary);
+}
+.season-note { display: block; margin-top: 16rpx; color: var(--app-color-text-secondary); font-size: 22rpx; line-height: 1.6; }
+
 </style>

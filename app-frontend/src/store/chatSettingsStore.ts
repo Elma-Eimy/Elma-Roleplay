@@ -15,6 +15,7 @@ import {
 import {
   DEFAULT_READING_PREFS,
   normalizeReadingPrefs,
+  resolveSeason,
   type ChatReadingPrefs,
 } from "@/utils/chatDisplay";
 import { applyThemeChrome } from "@/utils/themeChrome";
@@ -198,7 +199,12 @@ export const useChatSettingsStore = defineStore("chatSettings", () => {
       return { ...DEFAULT_READING_PREFS };
     }
   };
-  const syncThemeChrome = () => applyThemeChrome(readingPrefs.value.colorTheme);
+  const month = ref(new Date().getMonth() + 1);
+  const activeSeason = computed(() => resolveSeason(readingPrefs.value.season, month.value));
+  const syncThemeChrome = () => {
+    month.value = new Date().getMonth() + 1;
+    return applyThemeChrome(readingPrefs.value.colorTheme);
+  };
   const readingPrefs = ref<ChatReadingPrefs>(readReadingPrefs());
   syncThemeChrome();
   watch(
@@ -260,6 +266,7 @@ export const useChatSettingsStore = defineStore("chatSettings", () => {
     frequency_penalty,
     repetition_penalty,
     readingPrefs,
+    activeSeason,
     updateReadingPrefs,
     resetReadingPrefs,
     syncThemeChrome,

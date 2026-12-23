@@ -71,7 +71,27 @@ export type ChatLineSpacing = "compact" | "comfortable";
 export type ChatBubbleStyle = "bubble" | "novel";
 export type ChatColorTheme = "system" | "light" | "warm" | "dark";
 
+export const SEASONS = [
+  { value: "spring", label: "春樱", effect: "落樱" },
+  { value: "summer", label: "夏萤", effect: "流萤" },
+  { value: "autumn", label: "秋枫", effect: "落叶" },
+  { value: "winter", label: "冬雪", effect: "飞雪" },
+] as const;
+export type Season = typeof SEASONS[number]["value"];
+export type SeasonMode = Season | "auto" | "off";
+
+export function resolveSeason(mode: SeasonMode, month: number): Season | null {
+  if (mode === "off") return null;
+  if (mode !== "auto") return mode;
+  if (month >= 3 && month <= 5) return "spring";
+  if (month >= 6 && month <= 8) return "summer";
+  if (month >= 9 && month <= 11) return "autumn";
+  return "winter";
+}
+
 export interface ChatReadingPrefs {
+  season: SeasonMode;
+  seasonMotion: boolean;
   fontScale: ChatFontScale;
   fontFamily: ChatFontFamily;
   lineSpacing: ChatLineSpacing;
@@ -80,6 +100,8 @@ export interface ChatReadingPrefs {
 }
 
 export const DEFAULT_READING_PREFS: ChatReadingPrefs = {
+  season: "auto",
+  seasonMotion: true,
   fontScale: "md",
   fontFamily: "sans",
   lineSpacing: "comfortable",
@@ -133,7 +155,11 @@ export function normalizeReadingPrefs(raw: unknown): ChatReadingPrefs {
   const colorTheme = COLOR_THEME_OPTIONS.some((item) => item.value === record.colorTheme)
     ? (record.colorTheme as ChatColorTheme)
     : DEFAULT_READING_PREFS.colorTheme;
-  return { fontScale, fontFamily, lineSpacing, bubbleStyle, colorTheme };
+  const season = record.season === "off" || SEASONS.some(item => item.value === record.season)
+    ? record.season as SeasonMode : DEFAULT_READING_PREFS.season;
+  const seasonMotion = typeof record.seasonMotion === "boolean"
+    ? record.seasonMotion : DEFAULT_READING_PREFS.seasonMotion;
+  return { fontScale, fontFamily, lineSpacing, bubbleStyle, colorTheme, season, seasonMotion };
 }
 
 /** 沉浸模式下根据滚动增量决定头部显隐；顶部附近始终显示。 */

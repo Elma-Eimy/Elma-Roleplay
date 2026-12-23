@@ -123,12 +123,21 @@ test("discarding a failed message only removes local unsent user messages", t =>
   assert.equal(store.discardFailedMessage("user-1"), null);
 });
 
+test("season selection follows local calendar boundaries, supports fixed scenes and opt-out", () => {
+  assert.deepEqual(Array.from({ length: 12 }, (_, index) => display.resolveSeason("auto", index + 1)),
+    ["winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "autumn", "winter"]);
+  assert.equal(display.resolveSeason("spring", 12), "spring");
+  assert.equal(display.resolveSeason("off", 6), null);
+  assert.equal(display.normalizeReadingPrefs({ season: "unexpected", seasonMotion: "false" }).season, "auto");
+  assert.equal(display.normalizeReadingPrefs({ season: "off" }).season, "off");
+});
+
 test("reading preferences normalize invalid values and persist across story resets", () => {
   const plain = value => JSON.parse(JSON.stringify(value));
   assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" })),
-    { fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
+    { ...display.DEFAULT_READING_PREFS, fontScale: "lg", fontFamily: "serif", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "dark" });
   assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" })),
-    { fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" });
+    { ...display.DEFAULT_READING_PREFS, fontScale: "md", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "warm" });
   assert.deepEqual(plain(display.normalizeReadingPrefs({ fontScale: "huge", fontFamily: "mono", lineSpacing: null, bubbleStyle: 123, colorTheme: "neon" })),
     plain(display.DEFAULT_READING_PREFS));
 
@@ -142,10 +151,13 @@ test("reading preferences normalize invalid values and persist across story rese
     globals: { uni: { getStorageSync: key => storage.get(key), setStorageSync: (key, val) => storage.set(key, val) } },
   });
   const settings = load("store/chatSettingsStore.ts").useChatSettingsStore();
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "xl", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
+  assert.deepEqual(plain(settings.readingPrefs), { ...display.DEFAULT_READING_PREFS, fontScale: "xl", fontFamily: "serif", lineSpacing: "comfortable", bubbleStyle: "novel", colorTheme: "dark" });
   settings.updateReadingPrefs({ lineSpacing: "compact", fontScale: "bad", fontFamily: "invalid", colorTheme: "warm" });
-  assert.deepEqual(plain(settings.readingPrefs), { fontScale: "md", fontFamily: "sans", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "warm" });
+  assert.deepEqual(plain(settings.readingPrefs), { ...display.DEFAULT_READING_PREFS, fontScale: "md", fontFamily: "sans", lineSpacing: "compact", bubbleStyle: "novel", colorTheme: "warm" });
+  settings.updateReadingPrefs({ season: "summer", seasonMotion: false });
   settings.$reset();
+  assert.equal(settings.activeSeason, "summer");
+  assert.equal(settings.readingPrefs.seasonMotion, false);
   assert.equal(settings.readingPrefs.bubbleStyle, "novel", "device reading prefs survive session reset");
   assert.equal(settings.readingPrefs.colorTheme, "warm", "warm theme survives session reset");
   assert.deepEqual(JSON.parse(storage.get("chat_reading_prefs_v1")), plain(settings.readingPrefs));

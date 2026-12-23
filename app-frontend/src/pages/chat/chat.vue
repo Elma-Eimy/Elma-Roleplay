@@ -18,6 +18,7 @@
       },
     ]"
   >
+    <SeasonScene v-if="!isImmersive" quiet />
     <ChatSceneBackground :src="characterBackgroundUrl" :immersive="isImmersive && !isSplitStage" :wide="isWideScreen" @unavailable="onPortraitUnavailable" />
 
     <!-- App 端流式传输通信桥梁 (仅 APP-PLUS 环境下有效) -->
@@ -241,6 +242,7 @@ import {
   updateSessionTitle, 
   getCompiledPrompt
 } from "@/api/sessions";
+import SeasonScene from "@/components/common/SeasonScene.vue";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
 import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
 import ChatHeader from "@/components/chat/ChatHeader.vue";

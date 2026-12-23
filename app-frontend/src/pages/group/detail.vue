@@ -4,6 +4,7 @@
     :class="[`font-${chatSettingsStore.readingPrefs.fontScale}`, `family-${chatSettingsStore.readingPrefs.fontFamily || 'sans'}`, `spacing-${chatSettingsStore.readingPrefs.lineSpacing}`,
       `style-${chatSettingsStore.readingPrefs.bubbleStyle}`, `theme-${chatSettingsStore.readingPrefs.colorTheme}`, `app-theme-${chatSettingsStore.readingPrefs.colorTheme}`,
       { 'is-immersive': isImmersive && !isSplitStage, 'is-split-stage': isSplitStage, 'is-android': isAndroid, 'is-portrait-only': isImmersive && isPortraitOnly }]">
+    <SeasonScene v-if="!isImmersive" quiet />
     <ChatSceneBackground :src="backgroundUrl" :immersive="isImmersive && !isSplitStage" :wide="isWideScreen" @unavailable="onBackgroundUnavailable" />
     <!-- #ifdef APP-PLUS -->
     <ChatStreamBridge :request="appStreamRequest" @message="onAppStreamMessage" />
@@ -263,6 +264,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { onLoad, onShow, onHide, onUnload, onResize } from "@dcloudio/uni-app";
+import SeasonScene from "@/components/common/SeasonScene.vue";
 import ChatSceneBackground from "@/components/chat/ChatSceneBackground.vue";
 import ChatPortraitStage from "@/components/chat/ChatPortraitStage.vue";
 import ChatStreamBridge from "@/components/chat/ChatStreamBridge.vue";
