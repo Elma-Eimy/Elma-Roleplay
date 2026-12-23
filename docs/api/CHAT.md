@@ -8,7 +8,9 @@ Both `/chat` and `/chat/stream` accept independent model settings, including reg
 
 ## POST `/chat`
 
-`model` 可选，省略时使用全局默认；`thinking_mode` 可取 `inherit`、`enabled`、`disabled`，`reasoning_effort` 省略时沿用全局强度。`use_reasoning` 为旧客户端保留，会选择原有思考或非思考模型槽位。`is_regenerate: true` 重新生成当前轮回复，`user_nickname` 注入 Prompt，采样参数均可单独覆盖。
+`model` 可选，省略时使用全局默认；`thinking_mode` 可取 `inherit`、`enabled`、`disabled`，`reasoning_effort` 省略时沿用全局强度。`use_reasoning` 为旧客户端保留，会选择原有思考或非思考模型槽位。`is_regenerate: true` 重新生成当前轮回复。新回合的各候选共用用户发言时的好感与心情，失败或取消保留原候选。旧回合缺少快照时，由当前分数与激活回复的变化量反推好感，心情取前一条有效回复，封顶或触底前的分数可能无法精确还原。`user_nickname` 注入 Prompt，采样参数均可单独覆盖。
+
+普通回复和 SSE 最终元数据中的 `affection_change` 与本次保存的候选一致。三段式回复的关系证据未通过校验时返回 0，心情及其他有效状态仍可更新。计分条件和旧版兼容规则见[当前角色状态](../features/ROLE_STATE.md)。
 
 * **Request (JSON)**:
 <!-- request-example: POST /chat; POST /chat/stream -->

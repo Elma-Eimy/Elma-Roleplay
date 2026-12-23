@@ -31,7 +31,7 @@ src/main.ts + App.vue + pages.json
 
 `pages/dashboard/index.vue` 维护时间窗口和筛选条件，通过 `api/dashboard.ts` 请求服务端聚合结果。`components/dashboard/` 展示趋势、分布、调用明细和模型单价。`utils/dashboardLedger.ts` 计算图表布局、时间游标和费用，价格按服务器保存在本机。计算规则见[用量总览](../features/USAGE_DASHBOARD.md)。
 
-`PromptPreviewModal.vue` 由单聊和群聊成员预览共用。`utils/promptPreview.ts` 按内容组织预览区段。预览使用当前组装结果，与总览读取的历史用量分开。
+`PromptPreviewModal.vue` 由单聊和群聊成员预览共用。`utils/promptPreview.ts` 按编译器返回的来源定位消息片段，偏移按 Unicode 码点解释。预览使用当前组装结果，与总览读取的历史用量分开。
 
 ## 聊天界面与群聊成员
 

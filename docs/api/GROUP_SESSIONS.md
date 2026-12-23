@@ -8,7 +8,7 @@
 
 旧候选的正文、权限和快照不变。旧裁决或带退役生成/审查策略的候选通过 HTTP 续接时返回 409，提示旧执行链路已移除、需要重新生成，不把旧私密内容改为公开。新共同群聊候选按检查点续接，不重放已保存回复。
 
-`GET /group-sessions/{session_id}/members/{persona_id}/compile_prompt` 返回当前所选候选之后该成员的 `messages`、`token_estimate`、`candidate_id` 和 `revision`。复用实际生成的上下文装配入口，不调用聊天模型、不推进候选。这是当前组装预览，不是历史请求存档。尚无轮次、无个人上下文或成员不属于本群时返回 422，候选并发变化时返回 409。仅供操作者查看，不向其他角色提供。
+`GET /group-sessions/{session_id}/members/{persona_id}/compile_prompt` 返回当前所选候选之后该成员的 `messages`、`token_estimate`、`candidate_id` 和 `revision`。复用实际生成的上下文装配入口，不调用聊天模型、不推进候选。这是当前组装预览，不是历史请求存档。尚无轮次、无个人上下文或成员不属于本群时返回 422，候选并发变化时返回 409。仅供操作者查看，不向其他角色提供。区段统计和来源位置见[单聊 Prompt 预览](SESSIONS.md#get-sessionssession_idcompile_prompt)。
 
 [API 总表](../../API_TABLE.md) · [文档导航](../README.md)
 

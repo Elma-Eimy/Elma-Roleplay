@@ -39,7 +39,7 @@ npm run type-check
 - `role-state.test.cjs`：单聊与群聊角色状态读取、手动校正与版本冲突保护。
 - `memory-processing.test.cjs` & `memory-consolidation.test.cjs`：后台提纯只读轮询、重复提交保护、存量整理预览/逐组编辑/应用撤销及切换隔离。
 - `chat-display.test.cjs`、`chat-drafts.test.cjs`、`chat-composer.test.cjs`、`chat-keyboard.test.cjs`：滚动置底阈值、长会话渲染窗口、暖羊皮等阅读主题偏好、未发草稿本机持久化、输入禁用态、Markdown 与原生键盘高度计算。
-- `story-keepsakes.test.cjs`、`prompt-preview.test.cjs`、`lorebook-display.test.cjs`、`settings-draft.test.cjs`：本机回忆册收藏与角色配色隔离、Prompt 分段预览、世界书展示与五分区设置页草稿差量。
+- `story-keepsakes.test.cjs`、`prompt-preview.test.cjs`、`lorebook-display.test.cjs`、`settings-draft.test.cjs`：本机回忆册收藏与角色配色隔离、Prompt 分段预览与来源定位、世界书展示与五分区设置页草稿差量。
 - `confirm-dialog.test.cjs` 和 `theme-chrome.test.cjs` 检查确认弹窗的取消与重置、角色配色作用范围，以及不同平台的主题同步与回退。
 - `entry-case.test.cjs`：校验入口文件与导入路径的精确大小写一致。
 

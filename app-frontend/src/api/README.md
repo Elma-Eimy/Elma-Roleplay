@@ -13,7 +13,7 @@
 | `sessions.ts` | 单聊创建、列表、分支、详情、标题、删除与认知更新 | `../types/sessions.ts` | `mock/sessions.ts` |
 | `messages.ts` | 历史分页、消息编辑/删除与候选切换 | `../types/messages.ts` | `mock/messages.ts` |
 | `memories.ts` | 记忆提纯、列表筛选、单卡详情、关系图谱、角色概览、增删改与整理预览/审阅/应用/撤销 | `../types/memories.ts` | `mock/memories.ts`；模型整理与审阅明确不支持 |
-| `prompts.ts` | 单聊提示词预览与分段估算 | `../types/prompts.ts` | `mock/prompts.ts` |
+| `prompts.ts` | 单聊提示词预览、分段估算与来源 | `../types/prompts.ts` | `mock/prompts.ts` |
 | `roleStates.ts` | 单聊当前角色状态读取与携带版本的增量校正 | `../types/roleState.ts` | 明确提示暂不支持，不伪造成功 |
 | `groupSessions.ts` | 共同设定、暂离、邀请、退场及归队、成员提示词预览、整轮操作、取消、请求与只读 SSE 流订阅、候选查询、立绘/状态校正、成员记忆与重命名/节奏设置 | `../types/groupSessions.ts` | `mock/groupSessions.ts`；支持原卡起步、标题、节奏、共同设定和动态成员管理，拒绝快照导入、生成、流订阅、恢复、候选操作、成员提示词预览、成员记忆和状态/立绘写入 |
 | `lorebooks.ts` | 独立世界书导入、增删改查与角色绑定 | 模块内导出 | 内置 `config.ts` MockDB 分支 |

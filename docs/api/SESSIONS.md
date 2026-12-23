@@ -606,6 +606,11 @@ Source-message foreign-key references may become `null` after deletion. An inter
 Errors: `404` for missing story/local record; `422` for invalid request; `409` for changed sources, conflicting state or apply/undo during generation; `502` for failed/invalid model suggestions. Model input is partitioned by memory type, with IDs restricted to each call; non-event cards only support duplicate removal. Sequential type calls share the 12-group preview budget, reserve one slot for each later type with at least two cards, and persist together atomically. Preview accepts a bare model group array after normalization and retries JSON/outer-structure/group-count/source-memory-type errors at most once per type with the same sources; all source and content checks remain required. Truncated output is reported separately. `[MEMORY CONSOLIDATION]` backend logs contain structural diagnostics without card/model text. Full payload/lifecycle rules: [Memory API](../../docs/api/MEMORY_API.md#可预览的存量记忆整理). New vectors synchronize asynchronously; recall may temporarily omit results until Outbox upsert completes.
 
 ## GET `/sessions/{session_id}/compile_prompt`
+
+按当前数据重新编译最近一轮，不保存历史请求。单聊使用该轮起点的好感和心情，昵称由调用方提供。记忆、世界书等内容可能与生成时不同。
+
+编译器提供来源时，`token_estimate.sources` 按编译顺序列出片段。每项包含从零开始的消息序号 `message_index`、区段键 `section`、从零开始的消息内偏移 `offset`，以及 `characters`、`estimated_tokens`、`lower_bound`、`upper_bound`。偏移与长度按 Unicode 码点计算，可从对应消息截取原文。分隔换行计入相邻片段，消息协议开销仅汇总进 `other`。仅有开场的旧式预览不提供来源。以下统计示例节选部分字段。
+
 * **Query Parameters**:
   - `user_nickname`: Nickname of the user (defaults to "用户")
 * **Response (200 OK)**:
@@ -626,7 +631,7 @@ Errors: `404` for missing story/local record; `422` for invalid request; `409` f
       "estimated_tokens": 12800,
       "lower_bound": 9760,
       "upper_bound": 16720,
-      "method": "heuristic_v1",
+      "method": "heuristic_v2",
       "is_exact": false,
       "sections": {
         "character": {
@@ -654,7 +659,7 @@ Errors: `404` for missing story/local record; `422` for invalid request; `409` f
 
   | Section | Content |
   | :--- | :--- |
-  | `character` | Character definition, output requirements, supplemental rules, and other prompt instructions. |
+  | `character` | 角色主指令、描述与性格。 |
   | `examples` | Compiled `mes_example` dialogue examples (`【对话示例说明】`, few-shot turns, fallback text, and `【对话示例结束】`). |
   | `context_summary` | Compressed summary of earlier dialogue (`<context_summary>`). |
   | `recent_history` | Recent and inherited history injected before the current user message. |
@@ -665,6 +670,12 @@ Errors: `404` for missing story/local record; `422` for invalid request; `409` f
   | `long_term_memory` | Long-term memory cards recalled for this turn. |
   | `graph` | Knowledge-graph relationships recalled for this turn. |
   | `current_user_message` | The latest user message and its fixed heading. |
+  | `depth_prompt` | 角色卡深度提示。 |
+  | `ongoing_events`、`pending_memories` | 进行中事件、待整理记忆。 |
+  | `role_state`、`memory_guidance` | 当前角色状态、回忆规则。 |
+  | `phi`、`output_format` | 角色卡后置指令、应用输出格式与好感规则。 |
+  | `state_protocol`、`state_review` | 状态增量协议、本轮状态检查。 |
+  | `group_context`、`group_anchor`、`group_contract` | 群聊背景、末条可见消息、群聊输出约束。 |
   | `other` | Dynamic context framing, section separators, and estimated chat-protocol overhead. |
 
   `sections` always contains every section above, including zero-valued sections.
@@ -673,7 +684,8 @@ Errors: `404` for missing story/local record; `422` for invalid request; `409` f
   visible message content; estimated protocol overhead in `other` has no corresponding
   character count.
 
-  This is an observational heuristic (`method: "heuristic_v1"`): it never truncates or
+  The `heuristic_v2` estimate accounts for Chinese text runs, punctuation and groups
+  of up to three consecutive digits. It never truncates or
   rewrites the compiled prompt. It does not use a model-provider tokenizer and is not
   suitable for billing calculations, so `is_exact` is always `false`. The actual token
   count varies with the target model, language mix, special characters, and provider

@@ -49,7 +49,7 @@ Windows 未激活虚拟环境时，将命令中的 `python` 替换为 `.\venv\Sc
 ### 1. 配置、启动、API 与架构边界
 - **配置与启动迁移**：`core/test_config_boundaries.py` 与 `api/test_application.py` 在独立进程和隔离副本中验证 Schema/Settings 模块导入不读运行文件、兼容入口不隐式写盘、取得运行权后先保存再迁移、保存失败释放运行权；`core/test_migration_logging.py` 验证重复迁移不破坏宿主 Uvicorn 日志与整理诊断日志。
 - **路由边界与文档校验**：`api/test_session_access_architecture.py` 自动扫描全部路由及 `services/` 中带 `db` 和标准资源参数的公开函数，验证单聊与群聊隔离（共享算法需声明 `@session_kind_agnostic`，群聊专用需声明 `@group_session_operation`）；`api/test_api_documentation.py` 校验 `API_TABLE.md` 与 `scripts/api_documentation.py` 清单的领域文档路由覆盖及 JSON 请求样本（`python -m tests --group api --pattern test_api_documentation.py`）。
-- **用量总览**：`api/test_dashboard_api.py` 核对鉴权、聚合与参数校验，`infrastructure/test_token_usage.py` 和 `test_llm_usage_migration.py` 核对用量解析、记录和迁移。
+- **用量总览**：`api/test_dashboard_api.py` 核对鉴权、聚合与日期校验，`infrastructure/test_token_usage.py` 和 `test_llm_usage_migration.py` 核对用量解析、记录和迁移。
 - **静态资源与缩略图**：`api/test_avatar_thumbnails.py` 与 `api/test_static_asset_auth_contract.py` 覆盖按需 WebP 缩略图、缓存头及静态资产免鉴权/音频受保护契约。
 
 ### 2. 单聊、Prompt 编译与上下文
