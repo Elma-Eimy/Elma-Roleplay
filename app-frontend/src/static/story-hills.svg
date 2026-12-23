@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 460" preserveAspectRatio="none">
+  <path fill="#fff9df" opacity=".24" d="M0 186Q64 173 92 186T187 176T291 146T421 175T544 154T640 128V460H0Z"/>
+  <path fill="#fff9df" opacity=".19" d="M0 174Q73 126 112 142T229 194T367 193T462 166T564 152T640 184V460H0Z"/>
+  <path fill="#112f36" opacity=".3" d="M0 138Q50 152 105 194T218 224Q262 209 335 227T477 198Q535 164 580 161L640 124V460H0Z"/>
+  <path fill="#152831" opacity=".43" d="M0 218Q78 185 143 235T296 264Q343 248 410 263T536 238T640 209V460H0Z"/>
+  <path fill="#fdf0d8" opacity=".36" d="M0 282H640L490 311L580 318L422 337L325 371L0 383Z"/>
+  <path fill="#fffae8" opacity=".65" d="M420 289l118 1-135 2zm-17 10 85 1-154 2zm52 9 67 1-108 1zm-89 8 72 1-117 2z"/>
+  <path fill="#0c222b" opacity=".62" d="M0 238Q75 230 156 268T322 314L213 322L389 345Q454 327 490 319T640 256V460H0Z"/>
+  <path fill="#091d22" opacity=".6" d="M0 307Q38 312 113 348T273 394T455 376T640 318V460H0Z"/>
+  <g fill="none" stroke="#203b40" stroke-width="2.6" stroke-linecap="round" opacity=".74">
+    <path d="M362 82q10 0 16 6 4-9 14-11M408 98q8-1 11 4 3-6 10-8M329 99q7 0 10 4 2-5 8-7"/>
+  </g>
+</svg>

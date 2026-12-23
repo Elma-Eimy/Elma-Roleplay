@@ -1,7 +1,9 @@
+import { storyReadingText } from "./chatBubbleContent";
 import type { GroupSessionDetail } from "../types/groupSessions";
 import type { SessionSummary } from "../types/sessions";
 
 export interface HomeSingleSession extends SessionSummary {
+  characterId?: number;
   characterName: string;
   characterAvatar: string;
   lastMessage: string;
@@ -41,6 +43,10 @@ function normalizeText(value: string | null | undefined): string {
   return value ? value.replace(/\s+/g, " ").trim() : "";
 }
 
+function messageExcerpt(value: string | null | undefined): string {
+  return normalizeText(storyReadingText(value ?? ""));
+}
+
 function timestampMs(value: string | null | undefined): number {
   if (!value) return 0;
   const ms = new Date(value).getTime();
@@ -55,7 +61,7 @@ export function decorateSingleStory(session: HomeSingleSession, draft?: string):
     id: session.id,
     title: session.title?.trim() || `${characterName}的故事`,
     subtitle: characterName,
-    preview: normalizeText(session.lastMessage) || "故事还没有写下第一句话…",
+    preview: messageExcerpt(session.lastMessage) || "故事还没有写下第一句话…",
     draft: normalizeText(draft),
     lastMessageTime: session.lastMessageTime || session.updated_at || session.created_at,
     avatars: [{ name: characterName, avatarPath: session.characterAvatar || "" }],
@@ -64,7 +70,7 @@ export function decorateSingleStory(session: HomeSingleSession, draft?: string):
 }
 
 export function resolveGroupPreview(group: GroupSessionDetail): string {
-  const lastContent = normalizeText(group.last_message?.content);
+  const lastContent = messageExcerpt(group.last_message?.content);
   if (lastContent) {
     const speaker = group.last_message?.speaker_name
       || (group.last_message?.role === "user" ? (group.user_nickname?.trim() || "我") : "");
@@ -114,4 +120,20 @@ export function mergeHomeStories(
     if (diff !== 0) return diff;
     return b.id - a.id;
   });
+}
+
+// 首页只改变展示分区，不重排会话或复制草稿内容。
+export function layoutHomeStories(stories: HomeStoryItem[]) {
+  const [featured, ...recent] = stories;
+  const portraits = featured?.kind === "group"
+    ? (featured.groupSession.members ?? []).map(member => member.character?.avatar_path)
+    : [featured?.avatars[0]?.avatarPath];
+  const sections: HomeStoryItem[][] = [];
+  if (recent.length) sections.push(recent.slice(0, 3));
+  if (recent.length > 3) sections.push(recent.slice(3));
+  return {
+    featured: featured ?? null,
+    portraits: portraits.filter((path): path is string => !!path?.trim()).slice(0, 3),
+    sections,
+  };
 }

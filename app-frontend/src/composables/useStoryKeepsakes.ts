@@ -1,4 +1,4 @@
-import { computed, ref, watch, onScopeDispose } from "vue";
+import { computed, ref, shallowRef, watch, onScopeDispose } from "vue";
 import type { Ref } from "vue";
 import type { ChatMessage } from "@/store/chatStore";
 import { getBaseUrl } from "@/api/config";
@@ -47,6 +47,23 @@ export function buildStoryPaletteStyle(id: StoryPaletteId): Record<string, strin
     "--story-soft": palette.soft,
     "--story-mist": palette.mist,
   };
+}
+
+// 首页和画册只读取当前页用到的角色。返回页面或切换服务器时重新取色。
+export function useCoverPalettes() {
+  const cache = shallowRef(new Map<number, StoryPaletteId | null>());
+  const refreshPalettes = () => { cache.value = new Map(); };
+  onScopeDispose(onServerChange(refreshPalettes));
+  const paletteFor = (id?: number) => {
+    if (!id) return undefined;
+    if (!cache.value.has(id)) cache.value.set(id, readSavedCharacterPaletteId(id));
+    return cache.value.get(id) ?? undefined;
+  };
+  const coverStyle = (id?: number) => {
+    const palette = paletteFor(id);
+    return palette ? buildStoryPaletteStyle(palette) : undefined;
+  };
+  return { paletteFor, coverStyle, refreshPalettes };
 }
 
 export function useCharacterPalette(

@@ -183,6 +183,42 @@ test("group pages integrate creation into home menu and flatten group stories in
   assert.match(detail, /state.command\('send'\)/);
 });
 
+test("home excerpts hide formatting without changing drafts, raw messages or arithmetic", () => {
+  const { decorateSingleStory, resolveGroupPreview } = createLoader()("utils/homeStories.ts");
+  const content = '<thought>思考</thought><reply>*转身。* **你好**</reply> <status emotion="平静"/>';
+  const item = decorateSingleStory({ id: 1, lastMessage: content }, "*草稿*");
+  assert.equal(item.preview, "转身。 你好");
+  assert.equal(item.draft, "*草稿*");
+  assert.equal(item.singleSession.lastMessage, content);
+  assert.equal(resolveGroupPreview({ last_message: { content, speaker_name: "甲" } }), "甲: 转身。 你好");
+  for (const expression of ["2 * 3 * 4", "2*3*4"]) {
+    assert.equal(decorateSingleStory({ id: 1, lastMessage: expression }).preview, expression);
+  }
+});
+
+test("home layout preserves draft order across sections and uses up to three available group portraits", () => {
+  const { layoutHomeStories, mergeHomeStories } = createLoader()("utils/homeStories.ts");
+  assert.deepEqual(plain(layoutHomeStories([])), { featured: null, portraits: [], sections: [] });
+  const group = {
+    session_id: 12, title: "夜航", updated_at: "2026-12-20",
+    members: [null, "a.png", "", "b.png", "c.png", "d.png"].map((avatar_path, id) => ({
+      character: { name: String(id), avatar_path },
+    })),
+  };
+  const singles = [1, 2, 3, 4, 5].map(id => ({ id, characterName: "夜", characterAvatar: "solo.png" }));
+  const stories = mergeHomeStories(singles, [group], { "single:2": "明天" });
+  const layout = layoutHomeStories(stories);
+  assert.equal(layout.featured.key, "group-12");
+  assert.deepEqual(plain(layout.portraits), ["a.png", "b.png", "c.png"]);
+  assert.deepEqual(plain(layout.sections.map(section => section.map(item => item.id))), [[5, 4, 3], [2, 1]]);
+  assert.equal(layout.sections[1][0].draft, "明天");
+  assert.equal(layoutHomeStories(stories.slice(0, 4)).sections.length, 1);
+  const single = layoutHomeStories(stories.slice(-1));
+  assert.equal(single.sections.length, 0);
+  assert.deepEqual(plain(single.portraits), ["solo.png"]);
+  assert.deepEqual(plain(layoutHomeStories(mergeHomeStories([{ id: 1 }], [])).portraits), []);
+});
+
 test("homeStories merges single and group sessions by latest activity and resolves previews", () => {
   const load = createLoader();
   const { mergeHomeStories, resolveGroupPreview } = load("utils/homeStories.ts");

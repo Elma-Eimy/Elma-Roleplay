@@ -32,7 +32,8 @@
         <view class="portrait-panel">
           <!-- 模糊氛围背景 -->
           <AvatarImage
-            class="portrait-blur-bg" 
+            v-if="character.avatar_path"
+            class="portrait-blur-bg"
             :src="getAvatarUrl(character.avatar_path || '', 'card')"
             :lazy-load="false"
             :show-skeleton="false"
@@ -41,12 +42,19 @@
             <!-- 前景高清立绘卡 -->
             <view class="portrait-card-wrapper">
               <AvatarImage
-                class="portrait-img" 
+                v-if="character.avatar_path"
+                class="portrait-img"
                 :src="getAvatarUrl(character.avatar_path || '', 'original')"
                 :placeholder-src="character.avatar_path ? getAvatarUrl(character.avatar_path, 'card') : ''"
                 focal="portrait"
                 :lazy-load="false"
                 @tap="previewPortrait"
+              />
+              <StoryLandscape
+                v-else
+                variant="portrait"
+                :name="character.name || ''"
+                :palette="hasCustomPalette ? paletteId : undefined"
               />
             </view>
             <view class="change-portrait-btn" @tap="changePortrait">
@@ -483,6 +491,7 @@ import MemoryManagerModal from "@/components/chat/MemoryManagerModal.vue";
 
 // 引入重命名分支子组件
 import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
+import StoryLandscape from "@/components/common/StoryLandscape.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import AppActionSheet, { type ActionSheetItem } from "@/components/common/AppActionSheet.vue";
 import AppConfirmModal from "@/components/common/AppConfirmModal.vue";

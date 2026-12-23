@@ -3,8 +3,8 @@
     <AppSoftGlow />
     <AppPageHeader
       title="角色画册"
-      eyebrow="CHARACTERS"
-      subtitle="收藏每一位故事主角"
+      library
+      :count="galleryCount"
     >
       <template #action>
         <view
@@ -38,13 +38,6 @@
 
     <scroll-view scroll-y class="character-scroll" :lower-threshold="360" @scrolltolower="loadNextPage">
       <view class="gallery-content">
-        <view v-if="personaStore.characterList.length > 0" class="gallery-toolbar">
-          <view class="gallery-toolbar-left">
-            <text class="gallery-toolbar-label">你收藏的故事主角</text>
-            <text class="gallery-toolbar-count">{{ filteredCharacters.length }}</text>
-          </view>
-        </view>
-
         <view v-if="personaStore.characterList.length > 0" class="gallery-search-box">
           <input
             v-model="searchQuery"
@@ -105,6 +98,7 @@
             v-for="char in filteredCharacters"
             :key="char.id"
             class="character-card"
+            :style="coverStyle(char.id)"
             role="button"
             :aria-label="`查看${char.name || '未命名角色'}的档案`"
             tabindex="0"
@@ -115,21 +109,19 @@
             @contextmenu.prevent="onCharacterLongPress(char)"
           >
             <AvatarImage
+              v-if="char.avatar_path"
               class="character-art"
               :src="getAvatarUrl(char.avatar_path || '', 'card')"
               focal="portrait"
             />
+            <StoryLandscape v-else variant="portrait" :name="char.name || ''" :palette="paletteFor(char.id)" />
             <view class="card-content-gradient"></view>
-
-            <view class="card-label">
-              <view class="card-label-dot"></view>
-              <text class="card-label-text">{{ char.creator ? `by ${char.creator}` : "角色档案" }}</text>
-            </view>
+            <view v-if="paletteFor(char.id)" class="story-ribbon" aria-hidden="true"></view>
 
             <view class="card-copy">
               <text class="character-name">{{ char.name || "未命名角色" }}</text>
-              <text class="character-description">
-                {{ plainCardText(char.description).slice(0, 120) || "这位角色还没有留下介绍。" }}
+              <text v-if="char.creator || char.description" class="character-description">
+                {{ plainCardText(char.description || "").slice(0, 120) || char.creator }}
               </text>
             </view>
           </view>
@@ -217,6 +209,8 @@ import { onShow, onHide } from "@dcloudio/uni-app";
 import { usePersonaStore, CHARACTER_PAGE_SIZE } from "@/store/personaStore";
 import { useChatSettingsStore } from "@/store/chatSettingsStore";
 import TabBar from "@/components/common/TabBar.vue";
+import { useCoverPalettes } from "@/composables/useStoryKeepsakes";
+import StoryLandscape from "@/components/common/StoryLandscape.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
@@ -228,6 +222,7 @@ import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { getAvatarUrl } from "@/api/characters";
 import type { CharacterSummary } from "@/api/characters";
 
+const { paletteFor, coverStyle, refreshPalettes } = useCoverPalettes();
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
 const searchQuery = ref("");
@@ -312,6 +307,13 @@ const filteredCharacters = computed(() => {
   });
 });
 
+const galleryCount = computed(() => {
+  if (!personaStore.characterList.length) return "";
+  const count = filteredCharacters.value.length;
+  if (searchQuery.value.trim() || activeCreatorFilter.value !== "__all__") return `匹配 ${count} 位`;
+  return personaStore.characterListHasMore ? `已加载 ${count} 位` : `${count} 位`;
+});
+
 const isInitialLoading = computed(
   () =>
     personaStore.isLoadingCharacters &&
@@ -323,6 +325,7 @@ const loadNextPage = async () => {
 };
 
 onShow(() => {
+  refreshPalettes();
   // #ifndef H5
   uni.hideTabBar({ animation: false });
   // #endif
@@ -424,7 +427,8 @@ const onCharacterActionSelect = async (key: string) => {
   position: relative;
   width: 72rpx;
   height: 72rpx;
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
+  background: var(--app-color-surface, #fff);
+  box-shadow: inset 0 0 0 1px var(--app-color-border), var(--app-shadow-soft);
   transition: transform var(--app-motion-normal, 240ms) cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -440,7 +444,7 @@ const onCharacterActionSelect = async (key: string) => {
 
 .plus-btn.is-active {
   transform: rotate(45deg);
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.22));
+  background-image: linear-gradient(var(--app-color-primary-soft), var(--app-color-primary-soft));
 }
 
 .plus-icon {
@@ -509,67 +513,10 @@ const onCharacterActionSelect = async (key: string) => {
   margin: 0 20rpx;
 }
 
-.gallery-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 20rpx;
-  margin-bottom: 18rpx;
-}
-
-.gallery-toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  min-width: 0;
-}
-
-.gallery-toolbar-label {
-  font-size: 24rpx;
-  font-weight: 600;
-  color: var(--app-color-text-secondary, #64716b);
-}
-
-.gallery-toolbar-count {
-  min-width: 36rpx;
-  height: 36rpx;
-  padding: 0 12rpx;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999rpx;
-  background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  color: var(--app-color-primary-strong, #4f8e7c);
-  font-size: 20rpx;
-  font-weight: 700;
-}
-
-.gallery-import-pill {
-  min-height: 64rpx;
-  padding: 10rpx 22rpx;
-  display: flex;
-  align-items: center;
-  border-radius: 999rpx;
-  background-color: rgba(112, 174, 155, 0.14);
-  border: 1px solid rgba(112, 174, 155, 0.24);
-  transition: background-color var(--app-motion-fast, 160ms) ease, transform var(--app-motion-fast, 160ms) ease;
-}
-
-.gallery-import-pill:active {
-  background-color: rgba(112, 174, 155, 0.24);
-  transform: scale(0.97);
-}
-
 .plus-btn:focus-visible,
 .gallery-search-clear:focus-visible {
   outline: 3rpx solid var(--app-focus-ring, rgba(66, 122, 106, 0.3));
   outline-offset: 3rpx;
-}
-
-.gallery-import-pill-text {
-  font-size: 23rpx;
-  font-weight: 600;
-  color: var(--app-color-primary-strong, #4f8e7c);
 }
 
 .gallery-search-box {
@@ -627,14 +574,13 @@ const onCharacterActionSelect = async (key: string) => {
 
 .gallery-search-input {
   width: 100%;
-  height: 76rpx;
+  height: 84rpx;
   padding: 0 68rpx 0 26rpx;
   border: 1px solid var(--app-color-border, rgba(38, 51, 46, 0.08));
   border-radius: 22rpx;
   background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.86));
   color: var(--app-color-text-primary, #26332e);
   font-size: 25rpx;
-  box-shadow: var(--app-shadow-soft, 0 6rpx 18rpx rgba(45, 72, 62, 0.04));
   box-sizing: border-box;
 }
 
@@ -667,10 +613,10 @@ const onCharacterActionSelect = async (key: string) => {
 .character-card {
   position: relative;
   display: flex;
-  height: 438rpx;
+  height: 464rpx;
   overflow: hidden;
   border: 1px solid var(--app-color-border-strong, rgba(38, 51, 46, 0.14));
-  border-radius: 34rpx;
+  border-radius: 30rpx;
   background-color: var(--app-color-surface-muted, #eff4f1);
   box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, 0.08));
   transform: translateZ(0);
@@ -703,8 +649,8 @@ const onCharacterActionSelect = async (key: string) => {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(15, 27, 24, 0.04) 36%,
-    rgba(15, 27, 24, 0.46) 68%,
+    transparent 40%,
+    rgba(12, 23, 23, 0.56) 70%,
     rgba(15, 27, 24, 0.90) 100%
   );
   pointer-events: none;
@@ -722,47 +668,13 @@ const onCharacterActionSelect = async (key: string) => {
   flex-direction: column;
 }
 
-.card-label {
-  position: absolute;
-  top: 18rpx;
-  right: 18rpx;
-  z-index: 2;
-  display: inline-flex;
-  max-width: calc(100% - 36rpx);
-  height: 38rpx;
-  padding: 0 14rpx;
-  align-items: center;
-  gap: 8rpx;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: var(--app-radius-pill, 999rpx);
-  background-color: rgba(15, 27, 24, 0.56);
-  color: #edf5f1;
-  font-size: 19rpx;
-  font-weight: 600;
-  backdrop-filter: blur(10px);
-}
-
-.card-label-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-label-dot {
-  width: 8rpx;
-  height: 8rpx;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background-color: var(--app-color-primary, #70ae9b);
-}
-
 .character-name {
   overflow: hidden;
   color: #ffffff;
   font-family: var(--app-font-serif, Georgia, serif);
-  font-size: 32rpx;
+  font-size: 38rpx;
   font-weight: 700;
-  letter-spacing: 0.2rpx;
+  letter-spacing: 1.5rpx;
   text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -770,14 +682,13 @@ const onCharacterActionSelect = async (key: string) => {
 
 .character-description {
   display: -webkit-box;
-  min-height: 62rpx;
   margin-top: 6rpx;
   overflow: hidden;
-  color: rgba(231, 239, 233, 0.84);
+  color: #f2f4ef;
   font-size: 22rpx;
   line-height: 1.42;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
 }
 
 /* ===== 空状态 ===== */
@@ -808,8 +719,8 @@ const onCharacterActionSelect = async (key: string) => {
 
 /* ===== 加载与分页 ===== */
 .skeleton-card {
-  height: 438rpx;
-  border-radius: 34rpx;
+  height: 464rpx;
+  border-radius: 30rpx;
   background: linear-gradient(
     105deg,
     var(--app-color-skeleton-base, rgba(255, 255, 255, 0.56)) 12%,
@@ -909,5 +820,19 @@ const onCharacterActionSelect = async (key: string) => {
   .pagination-spinner {
     animation: none;
   }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .gallery-content { padding-top: 6px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); }
+  .plus-btn { width: 40px; height: 40px; }
+  .plus-icon { width: 20px; height: 20px; }
+  .dropdown-menu { top: 100%; }
+  .gallery-search-box, .creator-filter-scroll { margin-bottom: 10px; }
+  .gallery-search-input { height: 40px; font-size: 14px; border-radius: 14px; }
+  .character-grid, .gallery-skeleton { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 12px; }
+  .character-card, .skeleton-card { height: 170px; border-radius: 16px; }
+  .card-copy { padding: 12px; }
+  .character-name { font-size: 18px; }
+  .character-description { font-size: 12px; margin-top: 2px; }
 }
 </style>

@@ -195,6 +195,31 @@ test("reader searches only supplied snapshots, preserves order and skips the cur
   assert.equal(reader.entries.value.length, 0);
 });
 
+test("cover palettes are cached per page and reloaded after a palette or connection change", t => {
+  let endpoint = "one", invalidate, reads = 0;
+  const storage = new Map([["character_palette_v1:one:7", '"amber"']]);
+  const load = createLoader({
+    mocks: {
+      "@/api/config": { getBaseUrl: () => endpoint },
+      "@/utils/connectionEvents": { onServerChange(fn) { invalidate = fn; return () => { invalidate = null; }; } },
+    },
+    globals: { uni: { getStorageSync(key) { reads++; return storage.get(key); } } },
+  });
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const covers = scope.run(() => load("composables/useStoryKeepsakes.ts").useCoverPalettes());
+  assert.equal(covers.paletteFor(7), "amber");
+  assert.equal(covers.coverStyle(7)["--story-accent"], "#90652e");
+  assert.equal(reads, 1);
+  storage.set("character_palette_v1:one:7", '"rose"');
+  covers.refreshPalettes();
+  assert.equal(covers.paletteFor(7), "rose");
+  endpoint = "two";
+  invalidate();
+  assert.equal(covers.paletteFor(7), undefined);
+  assert.equal(covers.coverStyle(undefined), undefined);
+});
+
 test("keepsake reading preserves paragraphs and arithmetic while hiding message markup", () => {
   const { storyReadingText } = createLoader()("utils/chatBubbleContent.ts");
   const text = "<thought>思考\n内容</thought><reply>*他转身。*\n\n“**早安**，2*3*4。”</reply>";

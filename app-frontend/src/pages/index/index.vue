@@ -4,8 +4,7 @@
 
     <AppPageHeader
       title="故事"
-      eyebrow="STORIES"
-      subtitle="继续一段未完的相遇"
+      library
     >
       <template #action>
         <view
@@ -13,6 +12,9 @@
           :class="{ 'is-active': isMenuOpen }"
           role="button"
           aria-label="新建"
+          tabindex="0"
+          @keydown.enter.prevent="toggleMenu"
+          @keydown.space.prevent="toggleMenu"
           @tap="toggleMenu"
         >
           <image class="plus-icon" src="/static/icons/header_plus.svg" mode="aspectFit" />
@@ -40,7 +42,7 @@
     </AppPageHeader>
 
     <scroll-view scroll-y class="home-scroll">
-      <view class="home-content" :class="{ 'has-recent-stories': recentStories.length > 0 }">
+      <view class="home-content" :class="{ 'has-recent-stories': storySections.length > 0 }">
         <view v-if="isHomeLoading && !hasHomeContent" class="home-skeleton">
           <view class="skeleton-feature"></view>
           <view class="skeleton-heading"></view>
@@ -51,15 +53,9 @@
 
         <template v-else-if="hasHomeContent">
           <view v-if="featuredStory" class="featured-section">
-            <view class="section-kicker-row">
-              <text class="section-kicker">继续故事</text>
-              <text class="featured-time">
-                {{ formatDate(featuredStory.lastMessageTime) }}
-              </text>
-            </view>
-
             <view
               class="featured-card"
+              :style="coverStyle(featuredCharacterId)"
               role="button"
               :aria-label="`继续故事${featuredStory.title}`"
               tabindex="0"
@@ -69,41 +65,29 @@
               @longpress="onStoryLongPress(featuredStory)"
               @contextmenu.prevent="onStoryLongPress(featuredStory)"
             >
-              <AvatarImage
-                v-if="featuredBackgroundAvatar"
-                class="featured-art"
-                :src="getAvatarUrl(featuredBackgroundAvatar, 'card')"
-                focal="portrait"
-                :lazy-load="false"
-              />
-              <view class="featured-image-wash"></view>
-              <view class="featured-cover-label">{{ featuredStory.kind === 'group' ? '群聊 · 待续' : '未完 · 待续' }}</view>
-
+              <view v-if="featuredPortraits.length" class="featured-art">
+                <AvatarImage
+                  v-for="(portrait, index) in featuredPortraits"
+                  :key="index"
+                  class="featured-portrait"
+                  :src="getAvatarUrl(portrait, 'card')"
+                  focal="portrait"
+                  :lazy-load="false"
+                />
+              </view>
+              <StoryLandscape v-else variant="cover" :name="featuredStory.subtitle" :palette="paletteFor(featuredCharacterId)" />
+              <view class="featured-image-wash" :class="{ 'has-art': featuredPortraits.length }"></view>
               <view class="featured-copy">
                 <view class="featured-character-row">
-                  <view v-if="featuredStory.kind === 'group'" class="featured-group-avatars">
-                    <view
-                      v-for="(avatar, idx) in featuredStory.avatars.slice(0, 3)"
-                      :key="idx"
-                      class="featured-group-avatar-item"
-                    >
-                      <AvatarImage
-                        v-if="avatar.avatarPath"
-                        class="featured-group-avatar-img"
-                        :src="getAvatarUrl(avatar.avatarPath, 'sm')"
-                        :lazy-load="false"
-                      />
-                      <text v-else class="featured-group-avatar-initial">{{ avatar.name.slice(0, 1) }}</text>
-                    </view>
-                  </view>
-                  <view v-else class="featured-status-dot"></view>
+                  <text v-if="featuredStory.kind === 'group'" class="featured-kind">群聊</text>
                   <text class="featured-character">{{ featuredStory.subtitle }}</text>
+                  <text v-if="featuredTime" class="featured-time">·　{{ featuredTime }}</text>
                 </view>
                 <text class="featured-title">{{ featuredStory.title }}</text>
                 <text class="featured-preview"><text v-if="featuredStory.draft" class="draft-badge">[草稿]</text>{{ featuredStory.draft || featuredStory.preview }}</text>
 
-                <view class="continue-button" @tap.stop="goToStory(featuredStory)">
-                  <text class="continue-label">继续这段故事</text>
+                <view class="continue-button">
+                  <text class="continue-label">继续</text>
                   <text class="continue-arrow">→</text>
                 </view>
               </view>
@@ -124,10 +108,7 @@
 
           <view v-if="quickCharacters.length > 0" class="characters-section">
             <view class="section-heading">
-              <view class="section-heading-copy">
-                <text class="section-title">我的角色</text>
-                <text class="section-caption">每一次相遇，都有新的可能</text>
-              </view>
+              <text class="section-title">我的角色</text>
               <view class="section-link" @tap="goToCharacterLibrary">
                 <text>查看全部</text>
                 <text class="section-link-arrow">›</text>
@@ -140,7 +121,7 @@
                   v-for="character in quickCharacters"
                   :key="character.id"
                   class="character-shortcut"
-                  :class="{ 'has-portrait': !!character.avatar_path }"
+                  :style="coverStyle(character.id)"
                   role="button"
                   :aria-label="`查看${character.name || '未命名角色'}的档案`"
                   tabindex="0"
@@ -155,12 +136,12 @@
                       :src="getAvatarUrl(character.avatar_path, 'card')"
                       focal="portrait"
                     />
-                    <text v-else class="character-initial">{{ (character.name || '角色').slice(0, 1) }}</text>
+                    <StoryLandscape v-else variant="small" :name="character.name || ''" :palette="paletteFor(character.id)" />
                     <view class="portrait-shade"></view>
+                    <view v-if="paletteFor(character.id)" class="story-ribbon" aria-hidden="true"></view>
                   </view>
                   <view class="character-card-copy">
                     <text class="character-name">{{ character.name || "未命名角色" }}</text>
-                    <text class="character-card-link">{{ character.creator ? `作者 · ${character.creator}` : '人物档案 ↗' }}</text>
                   </view>
                 </view>
 
@@ -183,17 +164,11 @@
             </scroll-view>
           </view>
 
-          <view v-if="recentStories.length > 0" class="recent-section">
-            <view class="section-heading recent-heading">
-              <view class="section-heading-copy">
-                <text class="section-title">最近故事</text>
-                <text class="section-caption">翻开其他未完的篇章</text>
-              </view>
-            </view>
-
-            <view class="recent-story-list">
+          <view v-if="storySections.length" class="recent-column">
+            <view v-for="(section, index) in storySections" :key="index" class="recent-section" :class="{ 'is-older': index > 0 }">
+              <text class="section-title">{{ index ? '更早的故事' : '最近故事' }}</text>
               <view
-                v-for="story in recentStories"
+                v-for="story in section"
                 :key="story.key"
                 class="story-row"
                 role="button"
@@ -206,11 +181,14 @@
                 @contextmenu.prevent="onStoryLongPress(story)"
               >
                 <AvatarImage
-                  v-if="story.kind === 'single'"
+                  v-if="story.kind === 'single' && story.avatars[0]?.avatarPath"
                   class="story-avatar"
-                  :src="getAvatarUrl(story.avatars[0]?.avatarPath || '', 'sm')"
+                  :src="getAvatarUrl(story.avatars[0].avatarPath, 'sm')"
                   focal="portrait"
                 />
+                <view v-else-if="story.kind === 'single'" class="story-avatar">
+                  <StoryLandscape variant="tile" :name="story.subtitle" :palette="paletteFor(story.singleSession.characterId)" />
+                </view>
                 <view
                   v-else
                   class="story-group-avatar"
@@ -235,24 +213,19 @@
                   <view class="story-meta-row">
                     <view class="story-meta-lead">
                       <text v-if="story.kind === 'group'" class="story-group-badge">群聊</text>
-                      <text class="story-character">{{ story.subtitle }}</text>
+                      <text class="story-title">{{ story.title }}</text>
                     </view>
                     <text class="story-time">
                       {{ formatDate(story.lastMessageTime) }}
                     </text>
                   </view>
-                  <text class="story-title">{{ story.title }}</text>
-                  <text class="story-preview"><text v-if="story.draft" class="draft-badge">[草稿]</text>{{ story.draft || story.preview }}</text>
+                  <view class="story-summary">
+                    <text class="story-character">{{ story.subtitle }}</text>
+                    <text class="story-preview"><text v-if="story.draft" class="draft-badge">[草稿]</text>{{ story.draft || story.preview }}</text>
+                  </view>
                 </view>
-
-                <text class="story-chevron">›</text>
               </view>
             </view>
-          </view>
-
-          <view v-else-if="featuredStory" class="recent-prompt">
-            <text class="recent-prompt-title">这里只有一条故事线</text>
-            <text class="recent-prompt-copy">从角色画册选择另一位角色，或从右上角发起群聊，开启不同的相遇。</text>
           </view>
         </template>
 
@@ -324,9 +297,11 @@ import { deleteGroupSession, getGroupSessions, updateGroupSessionTitle } from "@
 import { getBaseUrl } from "@/api/config";
 import type { RecentSessionSummary } from "@/api/sessions";
 import type { GroupSessionDetail } from "@/types/groupSessions";
-import { mergeHomeStories, type HomeSingleSession, type HomeStoryItem } from "@/utils/homeStories";
+import { layoutHomeStories, mergeHomeStories, type HomeSingleSession, type HomeStoryItem } from "@/utils/homeStories";
 import { readAllChatDrafts, clearChatDraft } from "@/utils/chatDrafts";
 import TabBar from "@/components/common/TabBar.vue";
+import { useCoverPalettes } from "@/composables/useStoryKeepsakes";
+import StoryLandscape from "@/components/common/StoryLandscape.vue";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 import AppEmptyState from "@/components/common/AppEmptyState.vue";
 import AppPageHeader from "@/components/common/AppPageHeader.vue";
@@ -338,6 +313,7 @@ import RenameSessionModal from "@/components/common/RenameSessionModal.vue";
 import { useConfirmDialog } from "@/composables/useConfirmDialog";
 import { getAvatarUrl } from "@/api/characters";
 
+const { paletteFor, coverStyle, refreshPalettes } = useCoverPalettes();
 const personaStore = usePersonaStore();
 const chatSettingsStore = useChatSettingsStore();
 const isMenuOpen = ref(false);
@@ -370,11 +346,14 @@ const RECENT_SESSION_LIMIT = 50;
 const QUICK_CHARACTER_LIMIT = 10;
 
 const stories = computed(() => mergeHomeStories(singleSessions.value, groupSessions.value, storyDrafts.value));
-const featuredStory = computed(() => stories.value[0] || null);
-const featuredBackgroundAvatar = computed(
-  () => featuredStory.value?.avatars.find(item => !!item.avatarPath)?.avatarPath || ""
+const layout = computed(() => layoutHomeStories(stories.value));
+const featuredStory = computed(() => layout.value.featured);
+const featuredCharacterId = computed(() =>
+  featuredStory.value?.kind === "single" ? featuredStory.value.singleSession.characterId : undefined
 );
-const recentStories = computed(() => stories.value.slice(1));
+const featuredTime = computed(() => formatDate(featuredStory.value?.lastMessageTime || ""));
+const featuredPortraits = computed(() => layout.value.portraits);
+const storySections = computed(() => layout.value.sections);
 const quickCharacters = computed(() =>
   personaStore.characterList.slice(0, QUICK_CHARACTER_LIMIT)
 );
@@ -413,6 +392,7 @@ const fetchSingleSessions = async (): Promise<HomeSingleSession[]> => {
       const sessions = Array.isArray(res?.sessions) ? res.sessions : [];
       const decorated = sessions.map((s) => ({
         ...s,
+        characterId: char.id,
         characterName: char.name,
         characterAvatar: char.avatar_path,
         lastMessage: s.last_message?.content
@@ -474,6 +454,7 @@ const decorateRecentSession = (session: RecentSessionSummary): HomeSingleSession
   const lastMessage = session.last_message;
   return {
     ...session,
+    characterId: session.character.id,
     characterName: session.character.name,
     characterAvatar: session.character.avatar_path,
     lastMessage: lastMessage?.content
@@ -490,6 +471,7 @@ const isUnsupportedRecentSessionsEndpoint = (error: unknown) => {
 };
 
 onShow(() => {
+  refreshPalettes();
   // #ifndef H5
   uni.hideTabBar({ animation: false });
   // #endif
