@@ -46,10 +46,13 @@
         </view>
       </view>
       <AvatarImage
-        v-else-if="avatarUrl"
+        v-else-if="avatarUrl && avatarUrl !== DEFAULT_AVATAR_URL"
         class="header-avatar"
         :src="avatarUrl"
       />
+      <view v-else-if="characterName" class="header-avatar header-initial" aria-hidden="true">
+        {{ initial }}
+      </view>
       <view class="header-titles">
         <text class="character-name">{{ characterName || "未选角色" }}</text>
         <view class="status-indicator">
@@ -121,7 +124,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { DEFAULT_AVATAR_URL } from "@/api/characters";
 import AvatarImage from "@/components/common/AvatarImage.vue";
 
 const props = defineProps<{
@@ -137,6 +141,7 @@ const props = defineProps<{
   keepsakeCount?: number;
 }>();
 
+const initial = computed(() => Array.from(props.characterName?.trim() || "")[0] || "角");
 const isHeartPulsing = ref(false);
 let heartPulseTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -453,5 +458,25 @@ const emit = defineEmits<{
   .header-heart-icon.is-pulsing {
     animation: none !important;
   }
+}
+
+.header-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--app-color-primary-soft);
+  color: var(--app-color-primary-strong);
+  font-family: var(--app-font-serif, serif);
+  font-size: 28rpx;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .custom-header { height: calc(env(safe-area-inset-top, 0px) + 54px); padding-inline: 12px; }
+  .header-btn { width: 38px; height: 38px; }
+  .back-icon, .info-icon, .camera-icon { width: 22px; height: 22px; }
+  .header-avatar { width: 34px; height: 34px; font-size: 18px; }
+  .character-name { font-size: 15px; }
+  .status-indicator { min-height: 18px; }
+  .status-text, .status-affection { font-size: 12px; }
 }
 </style>

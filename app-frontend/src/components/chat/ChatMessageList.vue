@@ -26,7 +26,9 @@
         v-if="timeDividers[renderSlice.startIndex + offset]"
         class="time-divider"
       >
+        <view class="divider-leaf" aria-hidden="true"></view>
         <text class="time-divider-text">{{ timeDividers[renderSlice.startIndex + offset] }}</text>
+        <view class="divider-leaf" aria-hidden="true"></view>
       </view>
       <ChatBubble
         :id="message.clientId"
@@ -61,6 +63,7 @@ import {
   RENDER_WINDOW_STEP,
   computeRenderWindow,
   computeTimeDividers,
+  formatMessageTimestamp,
   findLatestAssistantIndex,
   shouldAnimateMessageEntry,
   type ScrollMetrics,
@@ -101,7 +104,12 @@ const emit = defineEmits<{
 }>();
 
 const latestAssistantIndex = computed(() => findLatestAssistantIndex(props.messages));
-const timeDividers = computed(() => computeTimeDividers(props.messages));
+const timeDividers = computed(() => {
+  const labels = computeTimeDividers(props.messages);
+  // 首条已加载消息只标时间，不将分页边界标成固定章节序号。
+  if (props.messages.length) labels[0] = formatMessageTimestamp(props.messages[0].created_at) || null;
+  return labels;
+});
 
 // 长会话仅挂载最近 N 条消息；向上触顶时优先展开本地已加载的旧消息，再向后端请求更早分页。
 const renderWindowSize = ref(INITIAL_RENDER_WINDOW);
@@ -177,17 +185,28 @@ const messagesAt = (index: number) => props.messages[index];
 .time-divider::before,
 .time-divider::after {
   content: "";
-  width: 48rpx;
+  width: 104rpx;
   height: 1px;
-  background-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
+  background: linear-gradient(90deg, transparent, var(--story-mist, var(--app-color-primary)));
 }
 
+.time-divider::after { transform: rotate(180deg); }
+.divider-leaf {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 70% 0;
+  background: var(--story-accent, var(--app-color-primary-strong));
+  opacity: .72;
+}
+.divider-leaf:last-child { transform: scaleX(-1); }
 .time-divider-text {
-  padding: 4rpx 18rpx;
+  padding: 5rpx 14rpx;
   border-radius: var(--app-radius-pill, 999rpx);
-  background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.56));
-  color: var(--app-color-text-muted, #89958f);
-  font-size: 20rpx;
-  font-weight: 550;
+  background-color: var(--app-color-surface-soft);
+  color: var(--story-readable, var(--app-color-text-secondary));
+  font-family: var(--app-font-serif, serif);
+  font-size: 23rpx;
+  letter-spacing: 2rpx;
+  white-space: nowrap;
 }
 </style>

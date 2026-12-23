@@ -35,9 +35,9 @@
 .avatar {
   width: 72rpx;
   height: 72rpx;
-  border-radius: 28rpx;
+  border-radius: 50%;
   background-color: var(--app-color-primary-soft, rgba(112, 174, 155, 0.14));
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--app-color-border);
   box-shadow: 0 8rpx 22rpx rgba(45, 72, 62, 0.1);
   flex-shrink: 0;
 }
@@ -133,6 +133,9 @@
   margin: 12rpx 0;
   line-height: var(--chat-line-height, 1.72);
 }
+
+.markdown-content :deep(.md-p:first-child) { margin-top: 0; }
+.markdown-content :deep(.md-p:last-child) { margin-bottom: 0; }
 
 .markdown-content :deep(.md-strong) {
   font-weight: 680;

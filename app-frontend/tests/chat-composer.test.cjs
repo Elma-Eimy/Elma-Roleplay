@@ -48,6 +48,30 @@ test("composer blocks both send gestures while disabled or generating and honors
   }
 });
 
+test("composer places a compact accessible model button inside single-chat input", () => {
+  const events = [];
+  const tree = render({
+    modelValue: "", disabled: false, sendDisabled: false, isGenerating: false, maxlength: 20000,
+    showModelSettings: true, useReasoning: true, modelSummary: "Demo · 推理",
+    isAndroid: false, isFocused: false, wrapperStyle: {}, keyboardHeight: 0, placeholderText: "",
+    $slots: {}, emit: event => events.push(event), handleInput() {},
+  }, []);
+  const inputArea = find(tree, "input-area");
+  const button = find(inputArea, "reasoning-toggle-btn-inline");
+  assert.equal(find(tree, "reasoning-toggle-row"), null);
+  assert.ok(button);
+  assert.match(String(inputArea.props.class), /has-inline-model/);
+  assert.match(String(button.props.class), /is-reasoning/);
+  assert.equal(button.props["aria-label"], "模型与生成设置：Demo · 推理");
+  assert.equal(find(button, "reasoning-label"), null);
+  assert.equal(find(button, "reasoning-icon").props.src, "/static/icons/chat_sparkle_active.svg");
+  button.props.onTap();
+  for (const key of ["Enter", " "]) {
+    for (const handler of button.props.onKeydown) handler({ key, preventDefault() {} });
+  }
+  assert.deepEqual(events, ["open-model-settings", "open-model-settings", "open-model-settings"]);
+});
+
 test("composer renders toolbar slots alongside model settings row", () => {
   const tree = render({
     modelValue: "", disabled: false, sendDisabled: false, isGenerating: false, maxlength: 20000,
@@ -65,6 +89,7 @@ test("composer renders toolbar slots alongside model settings row", () => {
   assert.ok(leading && find(leading, "reasoning-toggle-btn"));
   assert.ok(leading && find(leading, "mock-extra"));
   assert.ok(trailing && find(trailing, "mock-right"));
+  assert.equal(find(tree, "reasoning-toggle-btn-inline"), null);
 });
 
 test("shared chat markdown retains dialogue and state formatting while escaping raw HTML", () => {

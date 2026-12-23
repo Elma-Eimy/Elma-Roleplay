@@ -4,14 +4,14 @@
     :class="{ 'is-android': isAndroid }"
     :style="wrapperStyle"
   >
-    <view v-if="showModelSettings || ($slots && ($slots['toolbar-extra'] || $slots['toolbar-right']))" class="reasoning-toggle-row">
+    <view v-if="$slots && ($slots['toolbar-extra'] || $slots['toolbar-right'])" class="reasoning-toggle-row">
       <view class="composer-toolbar-leading">
         <view
           v-if="showModelSettings"
           class="reasoning-toggle-btn"
           :class="{ 'is-reasoning': useReasoning }"
           role="button"
-          aria-label="模型与生成设置"
+          :aria-label="`模型与生成设置：${modelSummary}`"
           tabindex="0"
           @tap="emit('open-model-settings')"
           @keydown.enter.prevent="emit('open-model-settings')"
@@ -38,7 +38,36 @@
       </view>
     </view>
 
-    <view class="input-area" :class="{ 'is-focused': isFocused, 'is-generating': isGenerating }">
+    <view
+      class="input-area"
+      :class="{
+        'is-focused': isFocused,
+        'is-generating': isGenerating,
+        'has-inline-model': showModelSettings && !($slots && ($slots['toolbar-extra'] || $slots['toolbar-right'])),
+      }"
+    >
+      <view
+        v-if="showModelSettings && !($slots && ($slots['toolbar-extra'] || $slots['toolbar-right']))"
+        class="reasoning-toggle-btn reasoning-toggle-btn-inline"
+        :class="{ 'is-reasoning': useReasoning }"
+        role="button"
+        :aria-label="`模型与生成设置：${modelSummary}`"
+        tabindex="0"
+        @tap="emit('open-model-settings')"
+        @keydown.enter.prevent="emit('open-model-settings')"
+        @keydown.space.prevent="emit('open-model-settings')"
+      >
+        <image
+          class="reasoning-icon"
+          :src="
+            useReasoning
+              ? '/static/icons/chat_sparkle_active.svg'
+              : '/static/icons/chat_sparkle.svg'
+          "
+          mode="aspectFit"
+        />
+        <text class="reasoning-caret" aria-hidden="true">▾</text>
+      </view>
       <textarea
         class="chat-input"
         :value="modelValue"
@@ -170,17 +199,16 @@ const handleInput = (event: Event) => {
     calc(env(safe-area-inset-bottom, 16rpx) + 18rpx);
   background: linear-gradient(
     180deg,
-    rgba(247, 249, 247, 0) 0%,
-    rgba(247, 249, 247, 0.88) 20%,
-    rgba(247, 249, 247, 0.98) 100%
+    transparent 0%,
+    var(--app-color-background, #f8faf7) 100%
   );
 }
 
 .input-area-wrapper.is-android {
   background: linear-gradient(
     180deg,
-    rgba(247, 249, 247, 0) 0%,
-    #f7f9f7 24%
+    transparent 0%,
+    var(--app-color-background, #f8faf7) 24%
   );
 }
 
@@ -236,6 +264,7 @@ const handleInput = (event: Event) => {
 }
 
 .reasoning-icon {
+  filter: var(--app-icon-filter, none);
   width: 24rpx;
   height: 24rpx;
   flex-shrink: 0;
@@ -264,16 +293,48 @@ const handleInput = (event: Event) => {
   color: var(--app-color-primary-strong, #4f8e7c);
 }
 
+.reasoning-toggle-btn-inline {
+  position: relative;
+  flex: 0 0 68rpx;
+  width: 68rpx;
+  height: 68rpx;
+  min-height: 68rpx;
+  justify-content: center;
+  align-self: flex-end;
+  gap: 3rpx;
+  margin-right: 14rpx;
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.reasoning-toggle-btn-inline::after {
+  content: "";
+  position: absolute;
+  inset: -10rpx;
+}
+
+.reasoning-toggle-btn-inline .reasoning-icon {
+  width: 28rpx;
+  height: 28rpx;
+}
+
+.reasoning-toggle-btn-inline .reasoning-caret {
+  font-size: 16rpx;
+}
+
+.input-area.has-inline-model {
+  padding-left: 7rpx;
+}
+
 .input-area {
   display: flex;
   align-items: flex-end;
   padding: 7rpx 7rpx 7rpx 26rpx;
   border: 1px solid var(--app-color-border, rgba(255, 255, 255, 0.78));
-  border-radius: 34rpx;
+  border-radius: 42rpx;
   background-color: var(--app-color-surface-translucent, rgba(255, 255, 255, 0.92));
-  box-shadow:
-    0 16rpx 42rpx rgba(45, 72, 62, 0.13),
-    inset 0 0 0 1px var(--app-color-border, rgba(38, 51, 46, 0.08));
+  box-shadow: var(--app-shadow-soft, 0 12rpx 36rpx rgba(45, 72, 62, .08));
   transition:
     background-color var(--app-motion-normal, 0.25s),
     border-color var(--app-motion-normal, 0.25s),
@@ -290,6 +351,7 @@ const handleInput = (event: Event) => {
 
 .chat-input {
   flex: 1;
+  min-width: 0;
   min-height: 48rpx;
   max-height: 200rpx;
   padding: 14rpx 0;
@@ -401,5 +463,13 @@ const handleInput = (event: Event) => {
 
 .keyboard-spacer {
   transition: height 0.1s ease-out;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .input-area-wrapper { padding: 4px 16px calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  .input-area { padding: 4px 4px 4px 16px; border-radius: 24px; }
+  .input-area.has-inline-model { padding-left: 4px; }
+  .reasoning-toggle-btn-inline, .send-btn { width: 38px; height: 38px; min-height: 38px; flex-basis: 38px; }
+  .chat-input { font-size: 16px; padding: 7px 0; min-height: 24px; max-height: 82px; }
 }
 </style>

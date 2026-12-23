@@ -50,6 +50,7 @@
   --app-color-primary-soft: rgba(157,207,179,.16);
   --app-color-border: rgba(255,255,255,.14);
   --chat-dialogue-color: #ffffff;
+  --app-icon-filter: brightness(0) invert(1);
   --chat-narration-color: #c5d4cd;
   --chat-status-card-bg: rgba(210, 235, 222, 0.08);
   --chat-status-header-bg: rgba(255, 255, 255, 0.06);
@@ -80,7 +81,7 @@
   box-shadow: 0 4px 18px rgba(0,0,0,.08);
 }
 .is-immersive:not(.is-android) :deep(.ai-bubble) {
-  background: rgba(16, 26, 23, 0.56);
+  background: rgba(16, 26, 23, 0.68);
   border-color: rgba(255, 255, 255, 0.16);
   backdrop-filter: blur(12px) saturate(1.16);
   -webkit-backdrop-filter: blur(12px) saturate(1.16);
@@ -92,15 +93,17 @@
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
+.is-immersive :deep(.time-divider-text) { color: #f7faf7; background: rgba(15, 26, 23, .68); }
+.is-immersive :deep(.divider-leaf) { background: var(--story-mist, #e1ede4); }
 .is-immersive :deep(.name-tag) { color: #fff; text-shadow: 0 1px 5px rgba(0,0,0,.7); }
 .is-immersive :deep(.chat-bubble-wrapper.has-speaker-accent .name-tag) { color: var(--speaker-accent-dark, #fff); }
 .is-immersive :deep(.chat-bubble-wrapper.has-speaker-accent .name-dot) { background-color: var(--speaker-accent-dark, #fff); }
 .is-immersive :deep(.meta-tag),
 .is-immersive :deep(.action-bar-btn) { background: rgba(18,30,26,.65); border-color: rgba(255,255,255,.12); color: #d9e4df; }
 .is-immersive :deep(.chat-action-bar.is-subtle .action-bar-btn) {
-  background: rgba(18, 30, 26, 0.28);
+  background: rgba(18, 30, 26, 0.68);
   border-color: transparent;
-  color: rgba(217, 228, 223, 0.72);
+  color: #e5f0ea;
 }
 .is-immersive :deep(.candidate-pager) { background: rgba(18,30,26,.65); border-radius: 999px; }
 .is-immersive :deep(.thought-container),
@@ -118,6 +121,9 @@
 .is-immersive :deep(.uni-textarea-placeholder) { color: #c0cfc8; }
 .is-immersive :deep(.reasoning-toggle-btn),
 .is-immersive :deep(.reasoning-toggle-btn.is-reasoning) { min-height: 40rpx; background: rgba(19,31,27,.72); border-color: rgba(255,255,255,.12); }
+.is-immersive :deep(.reasoning-toggle-btn-inline.is-reasoning) {
+  background: rgba(157, 207, 179, .28);
+}
 .is-immersive :deep(.reasoning-label) { font-size: 19rpx; }
 .is-immersive :deep(.empty-chat-title),
 .is-immersive :deep(.empty-chat-text) { color: #fff; text-shadow: 0 1px 5px rgba(0,0,0,.8); }
@@ -166,7 +172,13 @@
   -webkit-backdrop-filter: none;
 }
 .page-container.style-novel :deep(.md-p) {
-  margin: 16rpx 0;
+  margin: 20rpx 0;
+}
+.page-container.style-novel :deep(.markdown-content .md-p:first-child) { margin-top: 0; }
+.page-container.style-novel :deep(.markdown-content .md-p:last-child) { margin-bottom: 0; }
+.page-container.style-novel :deep(.md-dialogue) {
+  letter-spacing: .6rpx;
+  font-size: 1.05em;
 }
 .page-container.style-novel :deep(.saved-round + .saved-round) {
   margin-top: 14rpx;
@@ -184,7 +196,7 @@
   padding: 16rpx 22rpx;
   border-left: 4rpx solid rgba(157, 207, 179, 0.58);
   border-radius: 0 18rpx 18rpx 0;
-  background: rgba(15, 25, 22, 0.5);
+  background: rgba(15, 25, 22, 0.68);
 }
 .page-container.style-novel.is-immersive :deep(.chat-bubble-wrapper.has-speaker-accent .ai-bubble) {
   border-left-color: var(--speaker-accent-dark, rgba(157, 207, 179, 0.72));
@@ -232,43 +244,14 @@
 
 /* 暖羊皮护眼书页阅读色调 */
 .page-container.theme-warm:not(.is-immersive) {
-  --app-color-background: #f5efe4;
-  --app-color-surface: #fbf7ef;
-  --app-color-surface-soft: rgba(251, 247, 239, 0.84);
-  --app-color-surface-translucent: rgba(251, 247, 239, 0.92);
-  --app-color-surface-muted: #ece4d5;
-  --app-color-surface-elevated: #f7f1e6;
-  --app-color-text-primary: #332a22;
-  --app-color-text-secondary: #6f6255;
-  --app-color-text-muted: #8a7b6c;
-  --app-color-primary: #96724c;
-  --app-color-primary-strong: #6d4e2e;
-  --app-color-primary-soft: rgba(150, 114, 76, 0.14);
-  --app-color-border: rgba(51, 42, 34, 0.09);
-  --app-color-border-strong: rgba(51, 42, 34, 0.16);
-  --app-color-bubble-ai: rgba(252, 248, 240, 0.86);
-  --app-color-bubble-ai-border: rgba(122, 98, 72, 0.12);
-  --app-color-bubble-user: rgba(235, 224, 206, 0.92);
-  --app-color-bubble-user-border: rgba(150, 114, 76, 0.22);
-  --app-color-thought-bg: rgba(242, 234, 220, 0.78);
-  --app-color-thought-expanded-bg: rgba(238, 228, 211, 0.88);
-  --app-icon-filter: sepia(0.28) brightness(0.88);
   --chat-dialogue-color: #241b14;
-  --chat-narration-color: #7c6c5c;
+  --chat-narration-color: #775c46;
   --chat-status-card-bg: rgba(235, 224, 206, 0.62);
   --chat-status-header-bg: rgba(251, 247, 239, 0.55);
   --chat-status-border: rgba(150, 114, 76, 0.22);
-  background-color: #f5efe4;
-}
-.page-container.theme-warm:not(.is-immersive) :deep(.custom-header.is-android) {
-  background-color: #f7f1e6;
-}
-.page-container.theme-warm:not(.is-immersive) :deep(.input-area-wrapper),
-.page-container.theme-warm:not(.is-immersive) :deep(.input-area-wrapper.is-android) {
-  background: linear-gradient(180deg, rgba(245, 239, 228, 0) 0%, rgba(245, 239, 228, 0.92) 24%, #f5efe4 100%);
 }
 .page-container.theme-warm:not(.is-immersive):not(.has-character-palette) :deep(.send-btn.is-active) {
-  background-color: #6d4e2e;
+  background-color: var(--app-color-primary-strong);
   box-shadow: 0 8rpx 20rpx rgba(109, 78, 46, 0.24);
 }
 .page-container.theme-warm:not(.is-immersive):not(.has-character-palette) :deep(.input-area.is-focused) {
@@ -285,32 +268,11 @@
 
 /* 夜间深色阅读色调（支持手动深色与跟随系统 prefers-color-scheme）。 */
 .page-container.theme-dark:not(.is-immersive) {
-  --app-color-background: #141c19;
-  --app-color-surface: #1c2723;
-  --app-color-surface-soft: rgba(28, 39, 35, 0.84);
-  --app-color-surface-translucent: rgba(28, 39, 35, 0.92);
-  --app-color-text-primary: #e7efe9;
-  --app-color-text-secondary: #a8b8b0;
-  --app-color-text-muted: #788881;
-  --app-color-primary: #70ae9b;
-  --app-color-primary-strong: #9ad1bf;
-  --app-color-primary-soft: rgba(112, 174, 155, 0.18);
-  --app-color-border: rgba(255, 255, 255, 0.09);
-  --app-color-border-strong: rgba(255, 255, 255, 0.16);
-  --app-color-bubble-ai: rgba(28, 39, 35, 0.9);
-  --app-color-bubble-ai-border: rgba(255, 255, 255, 0.08);
-  --app-color-bubble-user: rgba(45, 79, 67, 0.88);
-  --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
-  --app-color-thought-bg: rgba(22, 31, 28, 0.85);
-  --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
-  --app-color-surface-elevated: #19231f;
-  --app-icon-filter: brightness(0) invert(0.88);
   --chat-dialogue-color: #f3f7f4;
-  --chat-narration-color: #93a69d;
+  --chat-narration-color: #abc0ba;
   --chat-status-card-bg: rgba(34, 48, 43, 0.85);
   --chat-status-header-bg: rgba(41, 58, 52, 0.72);
   --chat-status-border: rgba(154, 209, 191, 0.2);
-  background-color: #141c19;
 }
 .page-container.theme-dark:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .name-tag) {
   color: var(--speaker-accent-dark, var(--app-color-primary-strong));
@@ -327,13 +289,6 @@
 .page-container.style-novel.theme-dark:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .ai-bubble) {
   border-left-color: var(--speaker-accent-dark, var(--story-mist));
 }
-.page-container.theme-dark:not(.is-immersive) :deep(.custom-header.is-android) {
-  background-color: #19231f;
-}
-.page-container.theme-dark:not(.is-immersive) :deep(.input-area-wrapper),
-.page-container.theme-dark:not(.is-immersive) :deep(.input-area-wrapper.is-android) {
-  background: linear-gradient(180deg, rgba(20, 28, 25, 0) 0%, rgba(20, 28, 25, 0.92) 24%, #141c19 100%);
-}
 .page-container.theme-dark:not(.is-immersive) :deep(.back-icon),
 .page-container.theme-dark:not(.is-immersive) :deep(.info-icon),
 .page-container.theme-dark:not(.is-immersive) :deep(.camera-icon),
@@ -345,33 +300,12 @@
 
 @media (prefers-color-scheme: dark) {
   .page-container.theme-system:not(.is-immersive) {
-    --app-color-background: #141c19;
-    --app-color-surface: #1c2723;
-    --app-color-surface-soft: rgba(28, 39, 35, 0.84);
-    --app-color-surface-translucent: rgba(28, 39, 35, 0.92);
-    --app-color-text-primary: #e7efe9;
-    --app-color-text-secondary: #a8b8b0;
-    --app-color-text-muted: #788881;
-    --app-color-primary: #70ae9b;
-    --app-color-primary-strong: #9ad1bf;
-    --app-color-primary-soft: rgba(112, 174, 155, 0.18);
-    --app-color-border: rgba(255, 255, 255, 0.09);
-    --app-color-border-strong: rgba(255, 255, 255, 0.16);
-    --app-color-bubble-ai: rgba(28, 39, 35, 0.9);
-    --app-color-bubble-ai-border: rgba(255, 255, 255, 0.08);
-    --app-color-bubble-user: rgba(45, 79, 67, 0.88);
-    --app-color-bubble-user-border: rgba(154, 209, 191, 0.22);
-    --app-color-thought-bg: rgba(22, 31, 28, 0.85);
-    --app-color-thought-expanded-bg: rgba(28, 42, 37, 0.92);
-    --app-color-surface-elevated: #19231f;
-    --app-icon-filter: brightness(0) invert(0.88);
     --chat-dialogue-color: #f3f7f4;
-    --chat-narration-color: #93a69d;
+    --chat-narration-color: #abc0ba;
     --chat-status-card-bg: rgba(34, 48, 43, 0.85);
     --chat-status-header-bg: rgba(41, 58, 52, 0.72);
     --chat-status-border: rgba(154, 209, 191, 0.2);
-    background-color: #141c19;
-  }
+    }
   .page-container.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .name-tag) {
     color: var(--speaker-accent-dark, var(--app-color-primary-strong));
   }
@@ -386,13 +320,6 @@
   }
   .page-container.style-novel.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper.has-speaker-accent .ai-bubble) {
     border-left-color: var(--speaker-accent-dark, var(--story-mist));
-  }
-  .page-container.theme-system:not(.is-immersive) :deep(.custom-header.is-android) {
-    background-color: #19231f;
-  }
-  .page-container.theme-system:not(.is-immersive) :deep(.input-area-wrapper),
-  .page-container.theme-system:not(.is-immersive) :deep(.input-area-wrapper.is-android) {
-    background: linear-gradient(180deg, rgba(20, 28, 25, 0) 0%, rgba(20, 28, 25, 0.92) 24%, #141c19 100%);
   }
   .page-container.theme-system:not(.is-immersive) :deep(.back-icon),
   .page-container.theme-system:not(.is-immersive) :deep(.info-icon),
@@ -430,4 +357,15 @@
   .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.input-area-wrapper),
   .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.chat-bubble-wrapper) { --app-color-primary-soft: rgba(255, 255, 255, .08); }
   .page-container.has-character-palette.theme-system:not(.is-immersive) :deep(.user-bubble) { background: #293731; border-color: var(--story-mist); }
+}
+
+/* 夜间和立绘模式的默认发送按钮是浅色，选用深色箭头。 */
+.page-container.is-immersive:not(.has-character-palette) :deep(.send-btn.is-active .send-icon),
+.page-container.theme-dark:not(.has-character-palette) :deep(.send-btn.is-active .send-icon) {
+  filter: brightness(0);
+}
+@media (prefers-color-scheme: dark) {
+  .page-container.theme-system:not(.has-character-palette) :deep(.send-btn.is-active .send-icon) {
+    filter: brightness(0);
+  }
 }

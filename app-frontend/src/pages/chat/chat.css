@@ -1,1 +1,22 @@
 @import "../../components/chat/chatTheme.css";
+
+/* 单聊的说话人已标在页头，小说模式把整行留给正文。 */
+.page-container.style-novel :deep(.avatar-spacer),
+.page-container.style-novel :deep(.chat-bubble-wrapper .avatar),
+.page-container.style-novel :deep(.chat-bubble-wrapper .name-row) {
+  display: none;
+}
+.page-container.style-novel:not(.is-immersive) :deep(.ai-bubble) {
+  padding: 10rpx 4rpx;
+  border-left: 0;
+}
+.page-container.style-novel :deep(.chat-bubble-wrapper) {
+  padding: 20rpx var(--app-page-gutter, 36rpx);
+}
+.page-container.style-novel :deep(.user-bubble) {
+  border-radius: 30rpx 30rpx 6rpx 30rpx;
+  box-shadow: none;
+}
+.page-container.style-novel :deep(.markdown-content) {
+  line-height: var(--chat-line-height, 1.8);
+}

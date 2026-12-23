@@ -99,6 +99,7 @@
       <ChatActionBar
         v-if="!readOnly && !isUser && isLatestAssistant && message.status === 'done'"
         :items="latestActionItems"
+        subtle
         @select="onActionBarSelect"
       />
 

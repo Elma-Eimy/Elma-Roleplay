@@ -176,12 +176,12 @@ const emit = defineEmits<{
 }
 
 .chat-action-bar.is-subtle {
-  opacity: 0.56;
+  opacity: 1;
   transition: opacity var(--app-motion-fast, 160ms) ease;
 }
 
 .chat-action-bar.is-subtle .action-bar-btn {
-  min-height: 44rpx;
+  min-height: 56rpx;
   padding: 0 12rpx;
   border-color: transparent;
   background-color: transparent;
@@ -191,7 +191,7 @@ const emit = defineEmits<{
 .chat-action-bar.is-subtle .action-bar-icon {
   width: 20rpx;
   height: 20rpx;
-  opacity: 0.65;
+  opacity: 0.85;
 }
 
 .chat-action-bar.is-subtle .action-bar-label {
@@ -200,10 +200,6 @@ const emit = defineEmits<{
 }
 
 @media (hover: hover) {
-  .chat-action-bar.is-subtle:hover {
-    opacity: 0.96;
-  }
-
   .chat-action-bar.is-subtle .action-bar-btn:hover {
     background-color: var(--app-color-surface-soft, rgba(255, 255, 255, 0.64));
     border-color: var(--app-color-border, rgba(38, 51, 46, 0.08));
