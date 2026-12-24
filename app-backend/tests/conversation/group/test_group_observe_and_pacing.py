@@ -141,6 +141,32 @@ class GroupObserveAndPacingTests(unittest.TestCase):
         with group_runtime(self.engine) as owner:
             asyncio.run(scenario(owner))
 
+    def test_balanced_resume_ignores_new_default_but_next_round_uses_it(self):
+        sid, ids = self.group()
+        client = self._client()
+
+        async def scenario(owner):
+            receipt = await self.submit(sid, owner, fixtures.Model(ids, fail="role_generation"))
+            await self.drain(owner)
+            candidate = self.candidate(receipt)
+            self.assertEqual("failed", candidate.status)
+            self.assertEqual(200, client.put(f"/group-sessions/{sid}/pacing", json={"pacing": "lively"}).status_code)
+            resumed = fixtures.Model(ids)
+            await self.submit(sid, owner, resumed, kind="resume", target_candidate_id=candidate.id,
+                              target_candidate_revision=candidate.revision)
+            await self.drain(owner)
+            following = fixtures.Model(ids)
+            await self.submit(sid, owner, following)
+            await self.drain(owner)
+            for model, expected in ((resumed, "balanced"), (following, "lively")):
+                decisions = [json.loads(params["messages"][1]["content"]) for stage, params in model.calls
+                             if stage == "next_action"]
+                self.assertTrue(decisions)
+                self.assertEqual({expected}, {d.get("pacing", "balanced") for d in decisions})
+
+        with group_runtime(self.engine) as owner:
+            asyncio.run(scenario(owner))
+
     def test_observe_round_rejected_without_history_or_opening_and_rejects_text(self):
         sid, ids = self.group()
         self.db.query(GroupPersonaOrigin).filter(GroupPersonaOrigin.persona_id.in_(ids)).update(

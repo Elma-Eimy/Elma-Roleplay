@@ -133,7 +133,14 @@ def _next_action_contract(context):
     speaker = next(iter(context.eligible_ids), context.member_ids[0])
     example_value = {"action": "speak", "speaker_persona_id": speaker, "reason_code": "direct_response"}
     if context.response_sources is not None:
-        example_value["basis"] = next(iter((context.response_sources or {}).get(str(speaker), {})), "")
+        sources = context.response_sources.get(str(speaker), {})
+        basis = next(reversed(sources), "")
+        example_value["basis"] = basis
+        source = sources.get(basis, {})
+        # 旧协议的 user_request 仅来自本轮尚未处理的请求，没有 turn 字段。
+        current_user = source.get("source") == "user" and source.get("turn") == "current"
+        if not current_user and source.get("source") != "user_request":
+            example_value["reason_code"] = "follow_up"
     example = json.dumps(example_value)
     return common + (f'本轮已经保存 {max(0, context.current_item_count - 1)} 条角色发言；这些发言已发生，不能重新演一次。'
         f'需要成员回应时只返回 {example}；reason_code 只允许 direct_response 或 follow_up。'
@@ -184,7 +191,9 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
         contract += (
             '\n本轮用户选择旁观不插话（current_round_mode=observe），希望看成员围绕最近对话或开场自然继续互动。'
             '本轮尚无角色发言且存在可用依据时，不要因为用户未发言而直接返回 end，应先安排合适成员自然接话（使用 follow_up），'
-            '等这段互动自然告一段落后再返回 end 等待用户。'
+            '旁观没有本轮用户原话，后续接话也只用 follow_up。'
+            '一段交流已有结果或约好稍后再做时即可结束，不必把每个细节都展开成新话题。'
+            '仍有明确待答的问题时可继续，告一段落后返回 end 等待用户。'
         )
     pacing = payload.get("pacing")
     if pacing == "concise":
@@ -451,8 +460,11 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
         if greetings:
             payload["greetings"] = greetings
         if reply_target:
-            snapshot_policy = json.loads(candidate.call_snapshot_json or "{}") if candidate is not None else {}
-            pacing = snapshot_policy.get("pacing") or group.group_pacing or "balanced"
+            # 自然节奏在快照中省略 pacing，续接不能回退到后来修改的群默认值。
+            if candidate is not None and candidate.call_snapshot_json:
+                pacing = json.loads(candidate.call_snapshot_json).get("pacing", "balanced")
+            else:
+                pacing = group.group_pacing or "balanced"
             if pacing != "balanced":
                 payload["pacing"] = pacing
             if round_ is not None and getattr(round_, "user_mode", "message") == "observe":

@@ -35,6 +35,28 @@ class DirectorPromptTests(unittest.TestCase):
             self.assertNotIn(field, system)
         self.assertEqual('next_action', json.loads(messages[1]['content'])['stage'])
 
+    def test_director_example_matches_latest_visible_basis(self):
+        for source, turn, reason in (
+            ('user', 'current', 'direct_response'),
+            ('user_request', None, 'direct_response'),
+            ('user', 'previous', 'follow_up'),
+            ('observe_opening', 'current', 'follow_up'),
+            ('group_member', 'current', 'follow_up'),
+        ):
+            with self.subTest(source=source, turn=turn):
+                latest = {'source': source, 'turn': turn} if turn else {'source': source}
+                sources = {'7': {'item:1': {'source': 'user', 'turn': 'previous'}, 'item:2': latest}}
+                payload = dict(history=[{'reference': 'item:1'}, {'reference': 'item:2'}],
+                               eligible_persona_ids=[7], response_sources=sources)
+                if source == 'observe_opening':
+                    payload['current_round_mode'] = 'observe'
+                context = director.DirectorContext(json.dumps(payload), (7, 9), (7,), response_sources=sources)
+                system = director.build_director_messages(context)[0]['content']
+                example = dict(action='speak', speaker_persona_id=7, reason_code=reason, basis='item:2')
+                self.assertIn(json.dumps(example), system)
+                if source == 'observe_opening':
+                    self.assertIn('后续接话也只用 follow_up', system)
+
     def test_removed_stages_are_rejected_before_building_a_request(self):
         for stage in ('user_visibility', 'utterance_visibility', 'role_experience_review'):
             with self.subTest(stage=stage), self.assertRaisesRegex(director.GroupDirectorError, 'invalid_stage'):
