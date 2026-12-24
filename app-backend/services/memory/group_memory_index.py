@@ -96,9 +96,35 @@ def _semantic_query_text(passages: tuple[str, ...], max_chars: int = 2400) -> st
     return "\n".join(part for part in parts if part)[:max_chars]
 
 
+def _relationship_topics(insights, passages, terms):
+    """只关注当前提到的对象或判断，避免一次旧争议长期占据召回位置。"""
+    topics = set()
+    for item in insights:
+        if item['kind'] not in ('user', 'member'):
+            continue
+        mentioned = item.get('name') and any(item['name'] in p for p in passages)
+        for view in (item, item.get('earlier')):
+            if view and (mentioned or len(terms & _terms(view['content'])) >= 2):
+                topics.add((view['round_index'], item.get('persona_id')))
+    return topics
+
+
+def _relationship_revision(row, persona_id, topics):
+    origin = row.get('revision_origin')
+    if not origin or row['partially_retired']:
+        return None
+    turn, old_speaker, mode = origin
+    speaker = row['source_speaker']
+    # 仅匹配本人和该对象之间的更正，或对象对自己先前说法的更正。
+    target = old_speaker if speaker == persona_id else speaker
+    if (turn, target) in topics and old_speaker in (target, persona_id):
+        return dict(round_index=turn, mode=mode)
+    return None
+
+
 @group_session_operation
 def unified_memories(persona_id, round_index, ceiling, passages, db, distances, *, include_ids=False, facts=False,
-                     limit=3, correction_capture_id=None):
+                     limit=3, correction_capture_id=None, insights=()):
     if type(limit) is not int or not 1 <= limit <= 12:
         raise ValueError('记忆候选数量需要在 1–12 之间')
     if correction_capture_id is not None and not (
@@ -114,6 +140,8 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
     terms = set().union(*(_terms(p) for p in passages))
     best = {}
     best_quote = None
+    best_revision = None
+    topics = _relationship_topics(insights, passages, terms) if facts and not include_ids else set()
     params = {"pid": persona_id, "ceiling": ceiling, "turn": round_index}
     scope = "d.id<=:ceiling"
     if correction_capture_id is not None:
@@ -140,7 +168,8 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
         tokens = _terms(content)
         overlap = len(terms & tokens)
         distance = (distances or {}).get(row["id"]) if row["indexed"] and not row.get('partially_retired') else None
-        if not overlap and distance is None:
+        revision = _relationship_revision(row, persona_id, topics) if topics else None
+        if not overlap and distance is None and not revision:
             continue
         similarity = overlap / math.sqrt(max(1, len(terms) * len(tokens)))
         # 词面命中与高置信语义命中都可独立入选，两者一致时优先。
@@ -150,30 +179,55 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
         if facts:
             key += (row.get('claim_kind') or 'legacy', row['source_speaker'], bool(row['source_known']),
                     tuple(fragment['disputed'] for fragment in row['fact_fragments']))
-        if key not in best or rank > best[key][0]:
-            # 仅附上本人提纯时已验证的用户引文。整卡引文可能包含已撤回或手动改写的片段。
+        higher_rank = key not in best or rank > best[key][0]
+        if higher_rank or revision:
+            # 整卡引文可能包含已撤回或手动改写的片段。成员引文只用于可追溯的声明修订。
             quote = row["source_quote"]
-            show_quote = (facts and not include_ids and row["source_known"] and row["source_speaker"] is None
-                          and row["claim_kind"] in ("narration", "statement", "plan")
-                          and not row["is_manual"] and not row["partially_retired"]
-                          and isinstance(quote, str) and 0 < len(quote) <= 200)
-            best[key] = (rank, dict(content=content, memory_type=row["memory_type"], temporal_status=row["temporal_status"],
+            quotable = (facts and not include_ids and row["source_known"]
+                        and not row["is_manual"] and not row["partially_retired"]
+                        and isinstance(quote, str) and 0 < len(quote) <= 200)
+            show_quote = (quotable and row["source_speaker"] is None
+                          and row["claim_kind"] in ("narration", "statement", "plan"))
+            member_quote = (quotable and revision and row["source_speaker"] is not None
+                            and row["claim_kind"] == "statement")
+            item = dict(content=content, memory_type=row["memory_type"], temporal_status=row["temporal_status"],
                 temporal_note=row["temporal_note"], source="group" if row["round_index"] else "inherited",
                 **({"user_quote": quote} if show_quote else {}),
+                **({"member_quote": quote} if member_quote else {}),
+                **({"revision_of": revision} if revision else {}),
                 round_index=row["round_index"], **({'claim_kind': row.get('claim_kind') or 'legacy',
                     'fact_fragments': row['fact_fragments'], 'source_speaker': row['source_speaker'],
                     'source_known': bool(row['source_known']),
                     **({'source_content': row['source_content'], 'parts_frozen': row['parts_frozen']} if include_ids else {})} if facts else {}),
-                **({"id": row["id"]} if include_ids else {})))
+                **({"id": row["id"]} if include_ids else {}))
+            if higher_rank:
+                best[key] = (rank, item)
             # 多人复述可能占满三个位置。仅在原引文本身也命中话题时保留一份直接来源。
             if show_quote and (best_quote is None or rank > best_quote[0]) and len(terms & _terms(quote)) >= 2:
-                best_quote = best[key]
+                best_quote = (rank, key, item)
+            if revision:
+                priority = (row["round_index"], score, row["id"])
+                if best_revision is None or priority > best_revision[0]:
+                    best_revision = (priority, key, item)
             if len(best) > limit:
                 del best[min(best, key=lambda k: best[k][0])]
-    selected = [item for _, item in sorted(best.values(), key=lambda hit: hit[0], reverse=True)]
-    if best_quote and not any('user_quote' in item for item in selected):
-        selected[-1] = best_quote[1]
-    return selected
+    # 优先项也按相同的事实键去重。后来复述只替换对应位置，不消耗另一个召回名额。
+    selected = {key: best[key][1] for key in sorted(best, key=lambda k: best[k][0], reverse=True)}
+    if best_quote and not any('user_quote' in item for item in selected.values()):
+        _, key, item = best_quote
+        if key not in selected and len(selected) == limit:
+            selected.popitem()
+        selected[key] = item
+    if best_revision:
+        _, key, item = best_revision
+        if key not in selected and len(selected) == limit:
+            direct = next((k for k, card in selected.items() if 'user_quote' in card), None)
+            replace = next((k for k in reversed(selected) if k != direct or 'user_quote' in item), None)
+            if replace is not None:
+                del selected[replace]
+        if key in selected or len(selected) < limit:
+            selected[key] = item
+    return list(selected.values())
 
 
 def sync_group_card(card_id, session_factory):

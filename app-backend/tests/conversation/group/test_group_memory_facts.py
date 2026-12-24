@@ -4,12 +4,13 @@ from datetime import datetime
 import json
 import unittest
 from sqlalchemy import func
-from core.models import GroupMemoryCapture, GroupRound, GroupRoundCandidate, GroupRecallCard
+from core.models import GroupMemberInsight, GroupMemoryCapture, GroupRound, GroupRoundCandidate, GroupRecallCard
 from services.conversation.group import session_service as groups,history_service as history
 from services.conversation.group.unit_protocol import ContentUnit,UnitPlan
 from services.memory.group_memory_assertions import classified_records, prepare_assertions
 from services.memory.group_memory_capture import _evidence, enqueue_confirmed_group,process_one_capture,_validated_cards
 from services.memory.group_memory_index import unified_memories
+from services.memory.group_member_insights import member_insights
 from tests.support.group import session_service as fixtures
 
 
@@ -30,8 +31,9 @@ class GroupMemoryFactsTests(unittest.TestCase):
         self.db.commit()
         if reply:
             speaker=speaker or self.a
-            response=UnitPlan((ContentUnit('speech',reply),),((self.a,),))
-            saved=history._append(self.sid,candidate.id,speaker,reply,(self.a,),target['revision'],self.db,
+            visible = (self.a,) if speaker == self.a else (self.a, speaker)
+            response=UnitPlan((ContentUnit('speech',reply),),(visible,))
+            saved=history._append(self.sid,candidate.id,speaker,reply,visible,target['revision'],self.db,
                                  unit_plan=response,model='fixture')
             target['revision']=saved['revision']
         history._finish(self.sid,candidate.id,target['revision'],False,self.db,finish_reason='wait_user',model='fixture')
@@ -43,6 +45,175 @@ class GroupMemoryFactsTests(unittest.TestCase):
 
     def classify(self,sources,correction=None):
         return {'units':[{'ref':r['ref'],'segments':[{'start':0,'end':len(r['text']),'kind':'statement'}]} for r in sources]}
+
+    def test_late_capture_filters_reaffirmation_without_freezing_a_changed_view(self):
+        trust, doubt = '我相信你的判断。', '我不再相信你的判断。'
+        for reply in (trust, trust, doubt):
+            self.prepare('我确认过灯号。', reply=reply)
+        seen = []
+
+        def extract(evidence):
+            seen.append(evidence['perspective']['previous_insights'])
+            user, owner = evidence['records']
+            self.assertEqual(['user'], user['allowed_targets'])
+            self.assertEqual(['self'], owner['allowed_targets'])
+            row = dict(target='user', content=owner['text'], ref=user['ref'], quote=user['text'],
+                       reaction=dict(ref=owner['ref'], quote=owner['text']))
+            return dict(cards=[], insights=[row], partitions=[], unmatched_corrections=[])
+
+        with self.sessions() as db:
+            self.assertTrue(process_one_capture(db, extract=extract, classify=self.classify))
+        # 第四轮冻结时只能看到首轮信任。落库时第三轮存疑已写入，重新信任是有效改观。
+        last = self.prepare('我确认过灯号。', reply=trust)
+        candidate = self.db.get(GroupRoundCandidate, last['candidate_id'])
+        candidate.insight_watermark = self.db.query(GroupMemberInsight).one().id
+        self.db.commit()
+        with self.sessions() as db:
+            for _ in range(3):
+                self.assertTrue(process_one_capture(db, extract=extract, classify=self.classify))
+        self.db.expire_all()
+        self.assertEqual([[], [], [], [dict(kind='user', content=trust)]], seen)
+        rows = self.db.query(GroupMemberInsight).order_by(GroupMemberInsight.id).all()
+        self.assertEqual([trust, doubt, trust], [r.content for r in rows])
+        self.assertEqual(1, self.db.query(GroupMemoryCapture).filter_by(error_code='insights_filtered').count())
+        # 第四轮仍只能读到第一次信任。新候选同时保留当前判断和紧邻的一次旧判断。
+        def views(target, **kwargs):
+            return member_insights(self.a, self.db.get(GroupRound, target['round_id']),
+                                   self.db.get(GroupRoundCandidate, target['candidate_id']), self.db, **kwargs)
+        self.assertEqual([dict(kind='user', content=trust, round_index=1)], views(last, with_history=True))
+        latest = self.prepare('现在的看法呢？')
+        self.db.get(GroupRoundCandidate, latest['candidate_id']).insight_watermark = rows[-1].id
+        self.db.commit()
+        self.assertEqual([dict(kind='user', content=trust)], views(latest))
+        self.assertEqual([dict(kind='user', content=trust, round_index=4,
+                               earlier=dict(round_index=3, content=doubt))], views(latest, with_history=True))
+
+    def test_clarification_reaches_role_without_inventing_a_change_of_mind(self):
+        from services.conversation.group.context_service import build_member_context
+        self.prepare('你来帮忙试印。', reply='我愿意照你说的数机声。')
+        old = '我准备按你的安排数机声。'
+        clarification = '分工是点纸张，耳朵只听卡顿。'
+
+        def extract(evidence):
+            user, *owner = evidence['records']
+            if owner:
+                reaction = dict(ref=owner[0]['ref'], quote=owner[0]['text'])
+                card = dict(**reaction, content=old, memory_type='fact', temporal_status='current',
+                            claim_kind='statement')
+                insight = dict(target='user', ref=user['ref'], quote=user['text'], reaction=reaction,
+                               content='我信任你的试印安排，愿意数机声。')
+                return dict(cards=[card], insights=[insight], partitions=[], unmatched_corrections=[])
+            prior = next(c for c in evidence['prior_facts'] if c['content']==old)
+            card = dict(ref=user['ref'], quote=user['text'], content=clarification, memory_type='fact',
+                        temporal_status='current', claim_kind='statement',
+                        replaces_part=dict(card_id=prior['id'], quote=old, mode='dispute'))
+            return dict(cards=[card], insights=[], partitions=[], unmatched_corrections=[])
+
+        def capture():
+            with self.sessions() as db:
+                self.assertTrue(process_one_capture(db, extract=extract, classify=self.classify))
+            self.db.expire_all()
+            return self.db.query(func.max(GroupRecallCard.id)).scalar()
+
+        before = capture()
+        self.prepare('我说的不是数机声。' + clarification)
+        after = capture()
+        target = self.prepare('数机声的事怎么说？')
+        def prompt(ceiling, *, read_insights=True):
+            candidate = self.db.get(GroupRoundCandidate, target['candidate_id'])
+            candidate.call_snapshot_json = json.dumps(dict(inherited_recall=True, fact_recall=True,
+                                                          group_card_limit=ceiling))
+            candidate.insight_watermark = self.db.query(GroupMemberInsight).one().id if read_insights else 0
+            revision = candidate.revision
+            self.db.commit()
+            context = build_member_context(self.sid, self.a, target['candidate_id'], revision, self.db,
+                                           history_limit=1, preview=True)
+            return '\n'.join(m['content'] for m in json.loads(context.messages_json))
+
+        self.assertNotIn('revision_of', prompt(before))
+        self.assertNotIn('revision_of', prompt(after, read_insights=False))
+        sent = prompt(after)
+        memories = json.JSONDecoder().raw_decode(sent.split('【本人相关记忆】')[1].strip())[0]
+        update, = [m for m in memories if 'revision_of' in m]
+        self.assertEqual(clarification, update['content'])
+        self.assertEqual(dict(round_index=1, mode='dispute'), update['revision_of'])
+        self.assertIn('我信任你的试印安排', sent)
+        self.assertIn('不代表你已改观', sent)
+        self.assertLessEqual(len(memories), 3)
+        self.assertEqual(1, self.db.query(GroupMemberInsight).count())
+
+    def test_linked_member_clarification_respects_subject_topic_and_card_budget(self):
+        original = '我试印时数机声。'
+        correction = '纸上的毛边得用手摸。'
+        rule = '试印数机声的排班由我登记。'
+        self.prepare(rule, reply=original + '我会数机声。试印要提前。')
+
+        def extract(evidence):
+            if evidence['persona_id'] != self.a:
+                return dict(cards=[], insights=[], partitions=[], unmatched_corrections=[])
+            user, member = evidence['records']
+            def card(record, quote):
+                return dict(content=quote, quote=quote, ref=record['ref'], memory_type='fact',
+                            temporal_status='current', claim_kind='statement')
+            if member['speaker_id'] == self.a:
+                cards = [card(user, rule)] + [card(member, t) for t in (original, '我会数机声。', '试印要提前。')]
+            else:
+                prior = next(c for c in evidence['prior_facts'] if c['content'] == original)
+                cards = [dict(card(member, correction), replaces_part=dict(
+                    card_id=prior['id'], quote=original, mode='dispute'))]
+            return dict(cards=cards, insights=[], partitions=[], unmatched_corrections=[])
+
+        with self.sessions() as db:
+            process_one_capture(db, classify=self.classify, extract=extract)
+        self.prepare('试印数机声？', speaker=self.b, reply=correction)
+        with self.sessions() as db:
+            for _ in range(2):
+                process_one_capture(db, classify=self.classify, extract=extract)
+        cards = self.db.query(GroupRecallCard).filter(GroupRecallCard.capture_id.isnot(None)).order_by(GroupRecallCard.id).all()
+        self.assertEqual(5, len(cards))
+        for c in cards:
+            c.indexed = True
+        self.db.commit()
+        distances = {c.id: 0.01 for c in cards[1:4]}
+        insight = dict(kind='member', persona_id=self.b, name='乙', round_index=2, content='我对新安排存疑。',
+                       earlier=dict(round_index=1, content='我愿意数机声。'))
+
+        def recall(view, topic='试印数机声'):
+            return unified_memories(self.a, 3, cards[-1].id, [topic], self.db, distances,
+                                     facts=True, insights=[view])
+
+        hits = recall(insight)
+        self.assertEqual(3, len(hits))
+        self.assertEqual([rule], [c['user_quote'] for c in hits if 'user_quote' in c])
+        self.assertEqual([correction], [c['member_quote'] for c in hits if 'member_quote' in c])
+        self.assertNotIn('member_quote', str(recall(insight, '杯子什么颜色')))
+        self.assertNotIn('member_quote', str(recall(dict(insight, persona_id=999))))
+        self.assertNotIn('member_quote', str(recall(dict(insight, earlier=None))))
+        cards[-1].manual_content = '手工更新试印记录。'
+        self.db.commit()
+        self.assertNotIn('member_quote', str(recall(insight)))
+
+    def test_silent_observer_keeps_attributed_card_without_an_invented_reaction(self):
+        self.prepare('我照纸回你：不开。')
+        calls = []
+
+        def extract(evidence):
+            calls.append(evidence)
+            source, = evidence['records']
+            citation = dict(ref=source['ref'], quote=source['text'])
+            card = dict(**citation, content='用户说不开。', memory_type='fact', claim_kind='statement',
+                        temporal_status='current')
+            invented = dict(**citation, target='user', content='我认可用户的判断。')
+            return dict(cards=[card], insights=[invented], partitions=[], unmatched_corrections=[])
+
+        with self.sessions() as db:
+            self.assertTrue(process_one_capture(db, extract=extract, classify=self.classify))
+        self.db.expire_all()
+        job = self.db.query(GroupMemoryCapture).one()
+        self.assertEqual('insights_filtered', job.error_code)
+        self.assertEqual(1, len(calls))
+        self.assertEqual('用户说不开。', json.loads(job.cards_json)[0]['content'])
+        self.assertEqual(0, self.db.query(GroupMemberInsight).count())
 
     def test_mixed_denial_enters_memory_without_role_echo_and_request_authority_does_not_grant_knowledge(self):
         denied='我没给你看过纸条。'
@@ -125,6 +296,25 @@ class GroupMemoryFactsTests(unittest.TestCase):
             with self.subTest(units=units),self.assertRaises(ValueError):
                 classified_records(sources,{'units':units},1)
 
+    def test_long_role_speech_preserves_tail_without_relaxing_user_limit(self):
+        parts = [{'text': f'检过第{i}张。', 'kind': 'statement'} for i in range(16)]
+        parts += [{'text': '要不要签字？', 'kind': 'request'}, {'text': '刚才说错了。', 'kind': 'correction'}]
+        source = dict(ref='4:0', speaker_id=2, kind='speech', text=''.join(p['text'] for p in parts))
+
+        def classify(original, segments):
+            return classified_records([original], {'units': [{'ref': '4:0', 'segments': segments}]}, 1)
+
+        records = classify(source, parts)
+        self.assertEqual(2, len(records))
+        self.assertTrue(records[-1]['correction'])
+        self.assertEqual('刚才说错了。', records[-1]['text'])
+        with self.assertRaisesRegex(ValueError, '4:0.*缺少末尾'):
+            classify(source, parts[:16])
+        with self.assertRaisesRegex(ValueError, '16 段'):
+            classify(dict(source, speaker_id=None), parts)
+        with self.assertRaisesRegex(ValueError, '32 段'):
+            classify(source, parts * 2)
+
     def test_statement_cannot_become_observed_fact_and_other_person_cannot_retract_it(self):
         record=dict(ref='1:0',text='我没见过。',speaker_id=2,speaker='乙',kind='speech',allowed_targets=['self'])
         evidence={'schema_version':2,'records':[record],'prior_facts':[dict(id=4,source_content='我见过。',parts_frozen=True,
@@ -136,6 +326,27 @@ class GroupMemoryFactsTests(unittest.TestCase):
         card.update(claim_kind='statement',replaces_part={'card_id':4,'start':0,'end':5,'mode':'retract'})
         with self.assertRaisesRegex(ValueError,'原说话人'):
             _validated_cards(value,evidence)
+
+    def test_retraction_cannot_reintroduce_the_withdrawn_fragment_as_new_content(self):
+        old = '江苇已经发了两份。'
+        record = dict(ref='10:0:1', text='是我听岔了。', speaker_id=None, speaker='用户',
+                      kind='speech', correction=True)
+        prefix = '纸上有两个圆孔。'
+        part = dict(start=len(prefix), end=len(prefix + old))
+        evidence = dict(schema_version=2, records=[record], prior_facts=[
+            dict(id=21, source_content=prefix + old, parts_frozen=True, fact_fragments=[part],
+                 source_known=True, source_speaker=None, claim_kind='statement')])
+        card = dict(content=old, memory_type='fact', temporal_status='unknown', ref=record['ref'],
+                    quote=record['text'], claim_kind='statement')
+        value = dict(cards=[card], insights=[], unmatched_corrections=[], partitions=[])
+        for selection in (dict(quote=old), part):
+            with self.subTest(selection=selection):
+                card.update(content=' ' + old, replaces_part=dict(card_id=21, mode='retract', **selection))
+                with self.assertRaisesRegex(ValueError, '10:0:1.*撤回.*旧片段'):
+                    _validated_cards(value, evidence)
+                card['content'] = '用户撤回先前的说法，承认自己听岔了。'
+                result = _validated_cards(value, evidence)
+                self.assertEqual(result[0]['replaces_part'], dict(card_id=21, mode='retract', **part))
 
     def test_explicit_correction_requires_relation_or_diagnostic(self):
         record=dict(ref='1:0',text='我刚才说错了。',speaker_id=1,speaker='甲',kind='speech',
@@ -324,6 +535,57 @@ class GroupMemoryFactsTests(unittest.TestCase):
         result=validate_revision({'card_id':4,'start':0,'end':4,'mode':'correct'},
             {'claim_kind':'statement'},{'speaker_id':2},{'prior_facts':[prior]}, {})
         self.assertEqual('dispute',result['mode'])
+
+    def test_repeated_clarification_uses_one_recall_slot_and_keeps_its_origin(self):
+        old, corrected, condition = '试印数机声。', '试印数纸。', '试印要等到天亮。'
+
+        def extract(evidence):
+            record, = evidence['records']
+            card = dict(content=record['text'], quote=record['text'], ref=record['ref'],
+                        memory_type='fact', temporal_status='current', claim_kind='statement')
+            prior = next((c for c in evidence['prior_facts'] if c['content'] == old), None)
+            if record['text'] == corrected and prior:
+                card['replaces_part'] = dict(card_id=prior['id'], quote=old, mode='retract')
+            return dict(cards=[card], insights=[], partitions=[], unmatched_corrections=[])
+
+        for message in (old, corrected, corrected, condition):
+            self.prepare(message)
+            with self.sessions() as db:
+                self.assertTrue(process_one_capture(db, extract=extract, classify=self.classify))
+        ceiling = self.db.query(func.max(GroupRecallCard.id)).scalar()
+        hits = unified_memories(self.a, 5, ceiling, [corrected], self.db, {}, facts=True,
+                                insights=[dict(kind='user', content=old, round_index=1)])
+        self.assertCountEqual([corrected, condition], [hit['content'] for hit in hits])
+        linked, = [hit for hit in hits if 'revision_of' in hit]
+        self.assertEqual(2, linked['round_index'])
+        self.assertEqual(corrected, linked['user_quote'])
+
+    def test_five_required_corrections_can_be_captured_without_an_extra_optional_card(self):
+        parts = []
+        for number in range(5):
+            parts.extend([dict(text=f'第{number + 1}件的记录有误。', kind='correction'),
+                          dict(text='请核对。', kind='request')])
+        self.prepare(''.join(p['text'] for p in parts))
+
+        def classify(sources, correction=None):
+            return dict(units=[dict(ref=sources[0]['ref'], segments=parts)])
+
+        def extract(evidence, correction=None):
+            cards = [dict(content=r['text'], memory_type='fact', temporal_status='current',
+                          ref=r['ref'], quote=r['text'], claim_kind='statement') for r in evidence['records']]
+            return dict(cards=cards, insights=[], partitions=[],
+                        unmatched_corrections=[dict(ref=c['ref'], reason='no_target') for c in cards])
+
+        with self.sessions() as db:
+            self.assertTrue(process_one_capture(db, classify=classify, extract=extract))
+        job = self.db.query(GroupMemoryCapture).one()
+        self.assertEqual('correction_unmatched', job.error_code)
+        self.assertEqual(5, self.db.query(GroupRecallCard).filter_by(capture_id=job.id).count())
+        evidence = prepare_assertions(_evidence(job, self.db, raw=True), classify)
+        value = extract(evidence)
+        value['cards'].append(dict(value['cards'][0], content='附加记录'))
+        with self.assertRaisesRegex(ValueError, '6 张.*最多 5 张'):
+            _validated_cards(value, evidence)
 
     def test_independent_review_recovers_correction_inside_whole_request_and_preserves_it_without_target(self):
         request='先去拿灯，还有，'

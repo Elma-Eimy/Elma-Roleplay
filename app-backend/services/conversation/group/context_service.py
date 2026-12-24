@@ -112,7 +112,7 @@ def _member_state(persona, group, round_, candidate, before_sequence, db):
         current_scenario_override=group.shared_setting or initial["current_scenario_override"])
 
 
-def _member_memories(persona_id, round_, candidate, rows, requests, basis, db, distances):
+def _member_memories(persona_id, round_, candidate, rows, requests, basis, db, distances, *, insights=()):
     # 持久候选沿用接受时的策略；内部 v2 原型没有调用快照。
     if candidate.protocol_version != 2:
         return []
@@ -134,7 +134,7 @@ def _member_memories(persona_id, round_, candidate, rows, requests, basis, db, d
     passages = [p for p in passages if isinstance(p, str) and p.strip()]
     if "group_card_limit" in policy:
         return unified_memories(persona_id, round_.round_index, policy["group_card_limit"], passages, db, distances,
-                                facts=policy.get('fact_recall', False))
+                                facts=policy.get('fact_recall', False), insights=insights)
     return recall_inherited_memories(persona_id, passages, db)
 
 
@@ -210,7 +210,9 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
             .filter_by(session_id=session_id)
             .all()
         }
-        memories = _member_memories(persona.id, round_, candidate, rows, requests, basis, db, distances)
+        insights = member_insights(persona.id, round_, candidate, db, with_history=True)
+        memories = _member_memories(persona.id, round_, candidate, rows, requests, basis, db, distances,
+                                    insights=insights)
         if isinstance(memories, SemanticQuery):
             return memories
         from .session_service import public_greetings
@@ -220,7 +222,7 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
             shared_setting=group.shared_setting, greetings=greetings, current_role_state=state,
             protocol_version=1 if policy.get('shared_chat') else candidate.protocol_version,
             current_round_id=round_.id, turn_requests=requests, response_basis=basis, inherited_memories=memories,
-            insights=member_insights(persona.id, round_, candidate, db), context_summary=context_summary)
+            insights=insights, context_summary=context_summary)
         # 所有 ORM 读取与参数准备在事务内完成，外部调用仅使用序列化快照。
         kwargs = (_prepare_generation_kwargs(persona.character, messages, model=model) if generation_parameters_json is None
                   else {**json.loads(generation_parameters_json), "messages": messages})

@@ -219,6 +219,10 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         personal = json.dumps(insights, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         context += ("\n【本人在群聊中形成的认识】\n" + personal +
                     "\n这些是你自己的主观看法。cognition 是个人认识，user 指对用户的印象，member 指对所列成员的印象。")
+        if any("round_index" in item for item in insights):
+            context += ("关系印象的 round_index 是当时形成判断的轮次，earlier 是对同一对象的上一次判断。"
+                        "按具体事情和时间区分两次看法，后来的分歧不自动推翻其他方面的认识。"
+                        "印象里对事实、约定的理解可能有误，需结合后来可见的澄清。")
     if inherited_memories:
         memory_data = json.dumps(inherited_memories, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         if any("source" in card for card in inherited_memories):
@@ -232,9 +236,18 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
                             'disputed=true 表示该说法受到异议，不应当作确定事实。'
                             '正文仅包含当前有效片段；被撤回的说法不再作为当前事实提供，历史上说过的话仍可保留。')
             if any(card.get('user_quote') for card in inherited_memories):
-                context += ('\nuser_quote 是当时可见的用户原话，只作历史引文。核对约定时以原话及其明确更正为准。'
+                context += ('\nuser_quote 是当时可见的用户原话，只作历史引文。引文中用户自称的“我”指用户，不能把用户做过的事记成你做的。'
+                            '按 round_index 核对同一件事的先后，以原话及其明确更正为准。'
+                            '当初基于误会的提议或承诺，不能证明事情发生过。用户现在回忆或求证旧事时，'
+                            '问题里的前提也可能记错，须与已知澄清核对。区分求证与用户明确给出的新事实。'
                             '分别核对原本要求什么、后来实际做了什么、成员怎样理解。'
                             '保留变更的提出者和生效时间。成员转述、质疑或另提的要求不自动成为原约定的必要条件。')
+            if any('revision_of' in card for card in inherited_memories):
+                context += ('\nrevision_of 标明这条记忆涉及哪一轮的旧记录。dispute 表示有人提出异议，'
+                            'retract 表示原说话人撤回，correct 表示更正。只核对同一件事，听到澄清不代表你已改观。')
+            if any('member_quote' in card for card in inherited_memories):
+                context += ('member_quote 是该条 source_name 所指成员的原话。核对这名成员的本意时，以其原话和后续澄清为据，'
+                            '区分说话人、转述者和实际经手人，未明确的分工保留未定。')
         else:
             context += ("\n【本人入群前的相关记忆】\n" + memory_data +
                         "\n这些是你本人在入群时保留的记忆资料。区分过去、现状和计划，其他成员是否知情须看群聊中的实际交流。")

@@ -8,12 +8,56 @@ from unittest.mock import patch
 from core.models import GroupMemoryCapture, GroupRound, GroupRoundCandidate
 from services.conversation.group import history_service as history, session_service as groups
 from services.conversation.group.unit_protocol import ContentUnit, UnitPlan
+from services.memory.group_memory_assertions import prepare_assertions
 from services.memory.group_memory_capture import _evidence, _capture_results, _extract, enqueue_confirmed_group
 from tests.support.group import session_service as fixtures
 
 
 class GroupMemoryEvidenceTests(unittest.TestCase):
     setUp = fixtures.GroupSessionFixture.setUp
+
+    def test_overflow_retry_identifies_required_corrections_without_dropping_cards(self):
+        evidence = dict(schema_version=2, records=[
+            dict(ref='10:0:1', speaker_id=None, correction=True, text='我听岔了。'),
+            dict(ref='10:0:2', speaker_id=None, text='送去的是图样。'),
+            dict(ref='11:0:4', speaker_id=4, correction=True, text='没人领饭。'),
+        ], prior_facts=[])
+        value = dict(cards=[{'ref': ref} for ref in ('1', '2', '3', '10:0:1', '11:0:4')],
+                     insights=[], partitions=[], unmatched_corrections=[])
+        with self.assertRaisesRegex(ValueError, '5 张.*最多 4 张.*至少删去 1 张') as failure:
+            _capture_results(value, evidence)
+        with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
+            generate = provider.return_value.generate
+            choice = generate.return_value.choices[0]
+            choice.finish_reason = "stop"
+            choice.message.content = '{}'
+            _extract(evidence, correction=(value, str(failure.exception)))
+            messages = generate.call_args.kwargs['messages']
+            self.assertEqual(len(json.loads(messages[-2]['content'])['cards']), 5)
+            feedback = messages[-1]['content']
+            self.assertIn('10:0:1', feedback)
+            self.assertIn('11:0:4', feedback)
+            self.assertNotIn('10:0:2', feedback)
+            self.assertNotIn('没人领饭', feedback)
+
+    def test_invalid_cards_shape_is_not_reported_as_overflow(self):
+        with self.assertRaisesRegex(ValueError, '记忆卡格式无效'):
+            _capture_results(dict(cards='abcde', insights=[]), {})
+        with self.assertRaisesRegex(ValueError, '6 张.*至少删去 2 张'):
+            _capture_results(dict(cards=[{}] * 6, insights=[]), {})
+
+    def test_extraction_prompt_reserves_one_slot_per_mandatory_correction(self):
+        with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
+            generate = provider.return_value.generate
+            choice = generate.return_value.choices[0]
+            choice.finish_reason = "stop"
+            choice.message.content = '{}'
+            for count, limit in ((2, 4), (4, 4), (5, 5)):
+                records = [dict(ref=f'{n}:0', speaker_id=None, correction=True) for n in range(count)]
+                _extract(dict(schema_version=2, records=records, prior_facts=[]))
+                system = generate.call_args.kwargs['messages'][0]['content']
+                self.assertIn(f'cards 最多{limit}张', system)
+                self.assertEqual(count == limit, '不另加其他卡' in system)
 
     def test_correction_hints_only_list_known_statements_from_the_same_speaker(self):
         evidence = dict(schema_version=2, records=[
@@ -35,6 +79,12 @@ class GroupMemoryEvidenceTests(unittest.TestCase):
             self.assertIn(json.dumps({'9:0:0': [1], '10:0:0': [2]}), system)
             self.assertNotIn('我撤回前言', system)
             self.assertIn('即使本人编号列表为空，也应从 prior_facts 匹配对方的原话，用 mode=dispute', system)
+            evidence['prior_facts'] = []
+            _extract(evidence)
+            system = generate.call_args.kwargs['messages'][0]['content']
+            self.assertIn('禁止填写 replaces_part', system)
+            self.assertIn(json.dumps([dict(ref=r['ref'], reason='no_target') for r in evidence['records']]), system)
+            self.assertNotIn('用 mode=dispute', system.split('本次 prior_facts 为空')[-1])
 
     def test_extraction_keeps_retired_text_local_even_on_retry(self):
         old = '原位置在北仓。'
@@ -68,8 +118,43 @@ class GroupMemoryEvidenceTests(unittest.TestCase):
                 self.assertEqual([], _extract(evidence)["insights"])
                 system, source = generate.call_args.kwargs["messages"]
                 self.assertIn("不能仅凭他人做了什么", system["content"])
+                if version == 2:
+                    self.assertIn('reaction={"ref"', system["content"])
+                    self.assertIn('perspective.previous_insights', system["content"])
+                    self.assertIn('sequence 更大', system["content"])
+                    self.assertIn('不推断已接受澄清', system["content"])
                 self.assertNotIn("应另给该成员的印象", system["content"])
                 self.assertEqual(evidence, json.loads(source["content"]))
+
+    def test_relationship_prompt_separates_earlier_speakers_from_owner_after_reordering(self):
+        def classify(sources):
+            return {"units": [{"ref": r["ref"], "segments": [{"text": r["text"], "kind": "statement"}]}
+                              for r in reversed(sources)]}
+
+        def prompt(pid):
+            records = [dict(ref=f"{i}:0", sequence=i, speaker_id=i, kind="speech", text=text)
+                       for i, text in enumerate(("我先核票。", "你办事我放心。", "我再查一遍。"), 1)]
+            evidence = prepare_assertions(dict(persona_id=pid, records=records, user_sources=[]), classify)
+            with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
+                generate = provider.return_value.generate
+                choice = generate.return_value.choices[0]
+                choice.finish_reason = "stop"
+                choice.message.content = '{}'
+                _extract(evidence)
+                system, source = generate.call_args.kwargs["messages"]
+                self.assertNotIn("我先核票", system["content"])
+                return system["content"], json.loads(source["content"])
+
+        system, source = prompt(2)
+        self.assertEqual({"1": ["1:0:0"]}, source["relationship_refs"])
+        self.assertEqual([[], ["self"], [1]], [r["allowed_targets"] for r in source["records"]])
+        self.assertIn('{"target": 1, "ref": ["1:0:0"]}', system)
+        self.assertIn('本人记录 ["2:0:0"]', system)
+        self.assertIn("仅允许 self", prompt(1)[0])
+        silent, source = prompt(4)
+        self.assertIn("insights 必须为空数组", silent)
+        self.assertEqual({}, source["relationship_refs"])
+        self.assertEqual(3, len(source["records"]))
 
     def test_fact_survives_without_role_repetition_and_relationship_refs_exclude_other_sources(self):
         group = asyncio.run(groups.create_group_session(self.cards, self.db))

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from application.group_runtime import group_runtime
 from core.models import GroupMemberInsight, GroupMemoryCapture, GroupRoundCandidate
+from services.memory.group_member_insights import validated_insights
 from services.memory.group_memory_capture import process_one_capture
 from services.conversation.group import session_service as groups
 from tests.support.group import background as fixtures
@@ -139,7 +140,6 @@ class GroupCaptureTests(GroupCaptureFixture, unittest.TestCase):
         self.assertEqual("cognition", insight.kind)
 
     def test_relationship_requires_direct_evidence_from_its_target(self):
-        from services.memory.group_member_insights import validated_insights
         evidence = {"persona_id": 7, "records": [
             {"ref": "1:0", "kind": "speech", "speaker_id": None, "text": "我会留下"},
             {"ref": "2:0", "kind": "action", "speaker_id": 9, "text": "推开了门"}]}
@@ -154,3 +154,67 @@ class GroupCaptureTests(GroupCaptureFixture, unittest.TestCase):
         evidence["records"][0]["kind"] = "fact"
         with self.assertRaises(ValueError):
             validated_insights([impression("user", 0)], evidence)
+
+
+class StructuredInsightTests(unittest.TestCase):
+    def setUp(self):
+        self.other = dict(ref="8:0:0", speaker_id=9, kind="speech", sequence=1, text="我照纸回你：不开。")
+        self.owner = dict(ref="9:0", speaker_id=7, kind="thought", sequence=2, text="这次我认同他的判断。")
+        self.evidence = dict(schema_version=2, persona_id=7, records=[self.other, self.owner],
+                             perspective={"previous_insights": []})
+        self.reaction = dict(ref=self.owner["ref"], quote=self.owner["text"])
+        self.row = dict(target=9, ref=self.other["ref"], quote=self.other["text"], content="我认同他这次的判断。")
+
+    def test_listener_cannot_adopt_another_speakers_view_as_their_own(self):
+        self.evidence["records"] = [self.other]
+        for row in (self.row, dict(self.row, target="self"), dict(self.row, reaction=self.reaction),
+                    dict(self.row, reaction=dict(ref=self.other["ref"], quote=self.other["text"]))):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                validated_insights([row], self.evidence)
+
+    def test_relation_needs_later_verbatim_owner_reaction_and_direct_target(self):
+        row = dict(self.row, reaction=self.reaction)
+        own = dict(target="self", content="我重新审视了开闸规程。", **self.reaction)
+        rows = validated_insights([row, own], self.evidence)
+        self.assertEqual(["member", "cognition"], [r["kind"] for r in rows])
+        self.assertEqual(9, rows[0]["target_persona_id"])
+        for invalid in (dict(row, target="user"), dict(row, reaction=dict(self.reaction, quote="他值得信赖")),
+                        dict(row, reaction=dict(ref=self.other["ref"], quote=self.other["text"]))):
+            with self.subTest(row=invalid), self.assertRaises(ValueError):
+                validated_insights([invalid], self.evidence)
+        self.owner["sequence"] = 0
+        with self.assertRaises(ValueError):
+            validated_insights([row], self.evidence)
+
+    def test_previous_cognition_cannot_be_recycled_as_a_new_relationship(self):
+        old = "他把刮法记成规程，愿意照做。"
+        self.evidence["perspective"]["previous_insights"] = [dict(kind="cognition", content=old)]
+        copied = dict(self.row, content=old)
+        with self.assertRaises(ValueError):
+            validated_insights([copied], self.evidence)
+        revised = dict(copied, content=" 他把刮法记成规程, 愿意照做", reaction=self.reaction)
+        real = dict(self.row, reaction=self.reaction)
+        rows = validated_insights([revised, real], self.evidence, skip_invalid=True)
+        self.assertEqual([real["content"]], [r["content"] for r in rows])
+        self.evidence["perspective"]["previous_insights"] = [dict(kind="member", persona_id=8, content=real["content"])]
+        self.assertEqual(rows, validated_insights([real], self.evidence))
+
+    def test_member_can_evaluate_another_members_spoken_plan(self):
+        self.other.update(kind="plan", assertion_kind="plan", text="我准备把样票章刻到摇柄上。")
+        row = dict(self.row, quote=self.other["text"], reaction=self.reaction)
+        self.assertEqual(9, validated_insights([row], self.evidence)[0]["target_persona_id"])
+        self.other["speaker_id"] = None
+        with self.assertRaises(ValueError):
+            validated_insights([dict(row, target="user")], self.evidence)
+        self.other.update(speaker_id=9, kind="thought")
+        with self.assertRaises(ValueError):
+            validated_insights([row], self.evidence)
+
+    def test_same_turn_copy_and_unrelated_speaker_do_not_replace_valid_insight(self):
+        third = dict(self.owner, ref="10:0", speaker_id=8)
+        self.evidence["records"].append(third)
+        wrong = dict(self.row, reaction=dict(self.reaction, ref=third["ref"]))
+        real = dict(self.row, reaction=self.reaction)
+        copied = dict(target="self", content=self.row["content"], **self.reaction)
+        valid = validated_insights([real], self.evidence)
+        self.assertEqual(valid, validated_insights([wrong, real, copied], self.evidence, skip_invalid=True))

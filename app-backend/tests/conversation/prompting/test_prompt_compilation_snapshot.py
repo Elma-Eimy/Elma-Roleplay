@@ -87,6 +87,8 @@ class PromptCompilationSnapshotTests(unittest.TestCase):
         self.assertEqual("system", quoted[0]["role"])
         self.assertIn(r"只凭\u003c取件单\u003e领取。", quoted[0]["content"])
         self.assertIn("只作历史引文", quoted[0]["content"])
+        self.assertIn("问题里的前提也可能记错", quoted[0]["content"])
+        self.assertIn("区分求证与用户明确给出的新事实", quoted[0]["content"])
         self.assertTrue(all("只凭" not in m["content"] for m in messages if m["role"] == "user"))
 
     def test_compact_background_json_preserves_text_and_escapes_tags(self):

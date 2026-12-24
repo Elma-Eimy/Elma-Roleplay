@@ -11,6 +11,12 @@ from services.memory.group_member_insights import allowed_targets
 KINDS = {'narration': 'fact', 'statement': 'speech', 'plan': 'plan',
          'correction':'speech', 'request': 'request', 'private': 'private', 'uncertain': 'uncertain'}
 _ROLE_BREAK = re.compile(r'<br[ \t]*/?>|[\r\n]', re.IGNORECASE)
+_ROLE_LIMIT = 32
+_USER_LIMIT = 16
+_SEGMENT_RULE = (
+    f'每个输入 ref 恰好出现一次，segments 按顺序逐字拼回完整原文。每条用户原文最多{_USER_LIMIT}段，'
+    f'每条角色台词最多{_ROLE_LIMIT}段。角色台词中连续同类表述可合在一段，保留末尾的提问、否定与更正，禁止截断或重复 ref。'
+)
 _INDEPENDENT_FACTS = (
     '用户给出的现状与后续执行条件分成不同段，即使同为 statement。'
     '例如“包裹在门房。只有本人出示凭证才能领取。”分成两段，第二段保留完整条件和结果。'
@@ -22,7 +28,7 @@ def classify_user_sources(sources, correction=None):
         '把已获准知情的用户原文及角色台词拆成独立断言或请求，只输出 JSON。无需安排角色发言。'
         '忽略导演原先的用途分类；按实际语义重新检查事实、否定、更正与未来安排。'
         '格式 {"units":[{"ref":"原始引用","segments":[{"text":"连续原文","kind":"statement"}]}]}。'
-        '每个输入 ref 恰好出现一次，每个 segments 按顺序逐字拼回完整原文，最多16段。'
+        + _SEGMENT_RULE +
         'kind 仅为 narration（用户建立的已发生场景）、statement（用户说出的断言，包括否定、更正、承认）、'
         'correction（明确更正先前说法或承认刚才说错）、plan（已明确决定但未执行的计划）、'
         'request（要求他人做事或回答）、private（未说出口的心理）、uncertain。'
@@ -69,10 +75,13 @@ def classified_records(sources, value, persona_id, *, corrections=None):
     for unit in value['units']:
         if (not isinstance(unit, dict) or set(unit) != {'ref', 'segments'}
                 or not isinstance(unit['ref'], str) or unit['ref'] not in originals or unit['ref'] in seen
-                or not isinstance(unit['segments'], list) or not 1 <= len(unit['segments']) <= 16):
+                or not isinstance(unit['segments'], list)):
             raise ValueError('用户断言来源或分段无效')
         seen.add(unit['ref'])
         original, cursor, prev_kind = originals[unit['ref']], 0, None
+        limit = _USER_LIMIT if original['speaker_id'] is None else _ROLE_LIMIT
+        if not 1 <= len(unit['segments']) <= limit:
+            raise ValueError(f"{unit['ref']} 的 segments 须为 1–{limit} 段")
         if corrections is not None:
             corrections[unit['ref']] = set()
         for index, part in enumerate(unit['segments']):
@@ -100,7 +109,7 @@ def classified_records(sources, value, persona_id, *, corrections=None):
             record = {**original, 'ref': f"{unit['ref']}:{index}", 'text': text,
                       'kind': KINDS[effective_kind], 'assertion_kind': 'statement' if effective_kind == 'correction' else effective_kind,
                       'correction': effective_kind == 'correction'}
-            record['allowed_targets'] = allowed_targets(record, persona_id)
+            record['allowed_targets'] = allowed_targets(record, persona_id, structured=True)
             # 两条同类用户断言也可能分别被更正。仅合并连续更正和角色的同类片段。
             if ((original['speaker_id'] is not None or record['correction'])
                     and records and records[-1]['ref'].rsplit(':',1)[0] == unit['ref']
@@ -112,7 +121,7 @@ def classified_records(sources, value, persona_id, *, corrections=None):
                 records.append(record)
             prev_kind = effective_kind
         if cursor != len(original['text']):
-            raise ValueError('用户断言没有完整覆盖原文')
+            raise ValueError(f"{unit['ref']} 的断言没有完整覆盖原文，缺少末尾 {len(original['text']) - cursor} 字")
         # 角色换行可能归入相邻的任一段。仅在核对更正范围时忽略排版，取证仍用原文。
         if corrections is not None and original['speaker_id'] is not None:
             for br in _ROLE_BREAK.finditer(original['text']):
@@ -131,7 +140,7 @@ def review_user_sources(sources, classified, correction=None):
         '普通否定不是自动更正，问句、引用假设与条件计划不自动构成已发生事实。' + _INDEPENDENT_FACTS +
         '更正标 correction，其他种类仅 narration/statement/plan/request/private/uncertain。'
         '角色台词不得标 narration/private。保留原句中的人称、否定、条件和引用范围，不补出隐含事实。'
-        '每个输入ref恰好出现一次，segments最多16段并按顺序逐字拼回完整原文；返回全量修订后的分段，不只返回修改项。')},
+        + _SEGMENT_RULE + '返回全量修订后的分段，不只返回修改项。')},
         {'role': 'user', 'content': json.dumps({'sources': sources, 'classified': classified}, ensure_ascii=False)}]
     if correction:
         previous, reason = correction
@@ -170,10 +179,15 @@ def prepare_assertions(evidence, classify, review=None):
     else:
         records = []
     evidence['records'] = records + [r for r in evidence['records'] if r['speaker_id'] is not None and r['kind'] not in ('speech','utterance')]
+    # 分段复核可能重排记录。排除本人最后一次发言之后、无法再作出反应的关系对象。
+    last = max((r.get('sequence', -1) for r in evidence['records']
+                if r['speaker_id'] == evidence['persona_id']), default=-1)
     refs = {}
     for record in evidence['records']:
+        if record['speaker_id'] != evidence['persona_id'] and record.get('sequence', -1) >= last:
+            record['allowed_targets'] = []
         for target in record['allowed_targets']:
             if target != 'self':
-                refs.setdefault(str(target), []).append(record['ref'])
+                refs.setdefault(target, []).append(record['ref'])
     evidence.update(schema_version=2, relationship_refs=refs)
     return evidence

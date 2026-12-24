@@ -97,6 +97,9 @@ def validate_revision(revision, card, record, evidence, partitions):
     if mode == 'retract' and (kind != 'statement' or not old['source_known']
                               or record['speaker_id'] != old['source_speaker']):
         raise ValueError('只有原说话人的声明可以撤回自己的说法')
+    # 撤回只使更早的片段失效。照抄进新卡会让同一说法重新参与召回。
+    if mode == 'retract' and card['content'].strip() == old['source_content'][revision['start']:revision['end']].strip():
+        raise ValueError('撤回卡的 content 须说明本人撤回了什么或如何改口，不能照抄被撤回的旧片段')
     if mode == 'dispute' and kind != 'statement':
         raise ValueError('异议需要保留为有说话者的断言')
     return revision
@@ -104,6 +107,7 @@ def validate_revision(revision, card, record, evidence, partitions):
 
 def effective_facts(rows):
     by_id = {row['id']: row for row in rows}
+    revisions = {}
     retired, disputed = {}, {}
 
     def key(row, part):
@@ -128,6 +132,9 @@ def effective_facts(rows):
             if state is not None:
                 signature = key(old, part)
                 state[signature] = max(state.get(signature, 0), new['round_index'])
+                # 只保留已校验过的轮次与来源，后续召回不需要重新展示旧片段。
+                if old.get('source_known') and new.get('source_known') and not new.get('is_manual'):
+                    revisions[new['id']] = (old['round_index'], old['source_speaker'], revision['mode'])
         except (ValueError, TypeError, KeyError):
             continue
     result = []
@@ -146,6 +153,7 @@ def effective_facts(rows):
                 'disputed': (row['round_index'] or 0) < disputed.get(signature, 0)})
         if fragments:
             result.append({**row, 'source_content': row['content'], 'parts_frozen': frozen,
+                'revision_origin': revisions.get(row['id']),
                 'content': ''.join(f['content'] for f in fragments), 'fact_fragments': fragments,
                 'partially_retired': len(fragments) != len(parts)})
     return result
