@@ -103,6 +103,31 @@ class GroupContextCompressionTests(unittest.TestCase):
                 sid, latest_round.round_index, self.db, preserve_recent=True, history_limit=10,
             ))
 
+    def test_rolling_summary_carries_the_previous_checkpoint_before_only_new_dialogue(self):
+        sid, ids = self.group()
+        receipt = self._run_rounds(sid, ids, 7)
+        turn = self.db.get(GroupRound, self.candidate(receipt).round_id).round_index
+        first = "先前误传有人领走了饭，后来确认仅送出图样。"
+        second = first + "新签已交给窗口。"
+        generate = AsyncMock(side_effect=[_summary_response(first), _summary_response(second)])
+        provider = SimpleNamespace(generate_async=generate)
+        # 同一已确认前缀，依次将前四条、前八条移出近期窗口。
+        for limit, expected in ((9, first), (5, second)):
+            saved = asyncio.run(compression.maybe_compress_group_context(
+                sid, turn, self.db, history_limit=limit, llm_provider=provider))
+            self.assertEqual(expected, saved)
+        messages = generate.await_args_list[1].kwargs['messages']
+        self.assertNotIn('完整替换 previous_summary', generate.await_args_list[0].kwargs['messages'][0]['content'])
+        self.assertIn('完整替换 previous_summary', messages[0]['content'])
+        self.assertIn('保留关键更正', messages[0]['content'])
+        self.assertNotIn(first, messages[0]['content'])
+        payload = json.loads(messages[1]['content'])
+        self.assertLess(list(payload).index('previous_summary'), list(payload).index('dialogue'))
+        self.assertEqual(first, payload['previous_summary'])
+        self.assertEqual(['第3轮用户输入', '第4轮用户输入'],
+                         [x['content'] for x in payload['dialogue'] if x['role'] == 'user'])
+        self.assertEqual((second, 4), compression.read_group_context_state(sid, turn, self.db, history_limit=5))
+
     def test_compression_failure_truncation_or_empty_degrades_silently(self):
         sid, ids = self.group()
         receipt = self._run_rounds(sid, ids, 5)
