@@ -62,6 +62,31 @@ class DirectorPromptTests(unittest.TestCase):
             with self.subTest(stage=stage), self.assertRaisesRegex(director.GroupDirectorError, 'invalid_stage'):
                 director.build_director_messages(self.context(), stage)
 
+    def test_reply_links_require_an_earlier_visible_target_and_never_displace_history(self):
+        from dataclasses import replace
+        history = [
+            dict(reference='item:1', mode='observe'),
+            dict(reference='item:2', speaker_persona_id=7),
+            dict(reference='item:3', speaker_persona_id=9),
+            dict(reference='item:4', speaker_persona_id=7),
+        ]
+        sources = {'7': {'item:3': {}}, '9': {'item:2': {}, 'item:1': {}}}
+        payload = dict(history=history, eligible_persona_ids=[7, 9], response_sources=sources)
+        context = director.DirectorContext(json.dumps(payload), (7, 9), (7, 9), current_item_count=4,
+                                           response_sources=sources)
+        plain = director.build_director_messages(context)[1]['content']
+        links = (('item:2', 'item:3'), ('item:3', 'item:1'), ('item:4', 'item:3'))
+        linked = replace(context, completed_replies=links)
+        messages = director.build_director_messages(linked)
+        rows = json.loads(messages[1]['content'])['history']
+        self.assertEqual([None, None, None, 'item:3'], [row.get('reply_to') for row in rows])
+        self.assertIn('是否答完看实际内容', messages[0]['content'])
+        self.assertIn('限定范围内的回答完成后就返回 end', messages[0]['content'])
+        self.assertEqual(plain, director.build_director_messages(replace(linked, max_chars=len(plain)))[1]['content'])
+        for unavailable in ('item:2', 'item:999'):
+            hidden = replace(context, completed_replies=(('item:4', unavailable),))
+            self.assertEqual(plain, director.build_director_messages(hidden)[1]['content'])
+
     def test_current_prefix_cannot_be_trimmed_to_fit_budget(self):
         full = director.build_director_messages(self.context())
         size = len(full[1]['content'])

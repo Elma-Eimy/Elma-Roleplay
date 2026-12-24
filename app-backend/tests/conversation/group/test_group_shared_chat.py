@@ -39,6 +39,8 @@ class SharedChatTests(unittest.TestCase):
                 payload = json.loads(parameters['messages'][1]['content'])
                 counts = {row['persona_id']: row['count'] for row in payload['current_turn_counts']}
                 self.assertEqual({pid: generated.count(pid) for pid in ids}, counts)
+                completed = [row for row in payload['history'] if row['kind'] == 'utterance']
+                self.assertEqual(chosen, [row.get('reply_to') for row in completed])
                 if len(generated) == len(script):
                     return _response('{"action":"end","reason_code":"wait_user"}')
                 speaker, kind = script[len(generated)]
@@ -50,6 +52,7 @@ class SharedChatTests(unittest.TestCase):
                     reason_code='direct_response' if not generated else 'follow_up', basis=basis)))
             self.assertEqual('role_generation', stage)
             prompt = json.dumps(parameters['messages'], ensure_ascii=False)
+            self.assertNotIn('reply_to', prompt)
             self.assertIn('本次主要回应对象', prompt)
             self.assertIn('未经明确约定不增加或替换必要条件', prompt)
             self.assertIn('亲历须有角色设定或可见记录为据', prompt)
@@ -104,11 +107,20 @@ class SharedChatTests(unittest.TestCase):
             if stage == 'next_action':
                 payload = json.loads(parameters['messages'][1]['content'])
                 if count == 3:
+                    user, first, second, answer = payload['history']
+                    self.assertEqual(user['reference'], first['reply_to'])
+                    self.assertEqual(user['reference'], second['reply_to'])
+                    self.assertEqual(first['reference'], answer['reply_to'])
                     return _response('{"action":"end","reason_code":"wait_user"}')
                 speaker = ids[0] if count < 2 else ids[1]
                 sources = payload['response_sources'][str(speaker)]
                 if count < 2:
                     basis = next(ref for ref, source in sources.items() if source['source'] == 'user')
+                    if count == 1:
+                        previous = payload['history'][-1]
+                        self.assertNotIn(previous['reference'], sources)
+                        self.assertEqual(basis, previous['reply_to'])
+                        self.assertIn('basis 复用本轮用户请求的 reference', parameters['messages'][0]['content'])
                 else:
                     basis = next(row['reference'] for row in payload['history']
                         if any(unit.get('text') == texts[0] for unit in row.get('units', [])))
@@ -117,6 +129,7 @@ class SharedChatTests(unittest.TestCase):
             prompt = json.dumps(parameters['messages'], ensure_ascii=False)
             target = prompt.split('本次主要回应对象', 1)[1].split('这次主要承接', 1)[0]
             self.assertIn('"turn_reply_number": ' + str(count + 1 if count < 2 else 1), target.replace('\\"', '"'))
+            self.assertEqual(count == 1, '核对自己本轮已经给出的项目' in prompt)
             if count == 2:
                 self.assertIn(texts[0], target)
                 self.assertNotIn(texts[1], target)

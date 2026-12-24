@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from sqlalchemy import and_, func, or_, text
 from sqlalchemy.orm import selectinload
 
-from core.models import (GroupRound, GroupRoundCandidate, GroupContentItem, GroupContentVisibility,
+from core.models import (GroupRound, GroupRoundCandidate, GroupContentItem, GroupContentVisibility, GroupDispatch,
                          GroupContentUnit, GroupUnitVisibility, SessionPersona)
 from .history_projection import member_history
 from . import guards
@@ -40,6 +40,7 @@ class DirectorContext:
     max_chars: int = 24000
     current_item_count: int = 0
     response_sources: dict | None = None
+    completed_replies: tuple[tuple[str, str], ...] = ()
 
 
 def _unique_object(pairs):
@@ -149,12 +150,42 @@ def _next_action_contract(context):
         '成员看见的动作或听到的话都可作为调度依据；未完成的安排不要求持续点名。'
         '根据已发生的场景选择下一步，不预演未来台词。允许同一成员再次回应，也允许知情成员沉默；'
         '可见依据不等于发言请求；遵守用户指定的回应对象、顺序和暂时沉默安排。'
+        '本轮若明确只问某人或只让指定成员回答，限定范围内的回答完成后就返回 end，'
+        '即使回答里提到其他成员，也不因此安排他们补充。'
         '本轮尚无角色发言时，用户明确提问或要求回应则先安排相应成员；用户要求沉默则可结束。'
         '被要求沉默的成员即使知情也不为附和、告别或确认而发言，除非后续内容明确改变该安排。'
         '先检查 history 末尾已经发生的发言，不要反复响应开头的用户消息。'
         'direct_response 只用于尚未回应的用户内容；后续有新的可见发言或需要继续的行动时使用 follow_up。'
         '若最近发言已向用户提问或等待用户决定，且没有其他成员的新回应依据，立即结束等待用户。'
         '不要轮流点名、重复附和或为用满步数继续生成。')
+
+
+def _completed_replies(candidate, current, db):
+    """只从本候选已完成的业务调度读取实际发言的承接关系。"""
+    if len(current) < 2 or candidate.dispatch_version != 1:
+        return ()
+    completed = db.query(GroupDispatch.sequence, GroupDispatch.speaker_persona_id, GroupDispatch.response_reference).filter(
+        GroupDispatch.session_id == candidate.session_id, GroupDispatch.candidate_id == candidate.id,
+        GroupDispatch.completed_revision <= candidate.revision, GroupDispatch.response_reference.isnot(None))
+    targets = {(sequence, speaker): reference for sequence, speaker, reference in completed}
+    return tuple((f"item:{item.id}", targets[item.sequence, item.speaker_persona_id])
+                 for item, _, _ in current if item.kind == "utterance"
+                 and (item.sequence, item.speaker_persona_id) in targets)
+
+
+def _attach_replies(payload, replies):
+    # 原文已按预算裁剪。引用双方必须仍在场景中，且当前发言者有权承接这个来源。
+    targets = dict(replies)
+    seen = set()
+    for row in payload["history"]:
+        reference = row.get("reference")
+        target = targets.get(reference)
+        sources = payload["response_sources"].get(str(row.get("speaker_persona_id")), {})
+        if target in seen and target in sources:
+            row["reply_to"] = target
+        if reference and row.get("mode") != "observe":
+            seen.add(reference)
+
 
 def build_director_messages(context, stage="next_action", *, protocol_version=2, turn_policy=0):
     if stage != "next_action":
@@ -170,6 +201,12 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
         encoded = json.dumps(payload, ensure_ascii=False)
     if len(encoded) > context.max_chars:
         raise GroupDirectorError("context_budget")
+    # 可选调度信息不挤掉任何历史原文，也不改变可选来源或角色输入。
+    if context.completed_replies and payload.get("response_sources"):
+        _attach_replies(payload, context.completed_replies)
+        annotated = json.dumps(payload, ensure_ascii=False)
+        if len(annotated) <= context.max_chars:
+            encoded = annotated
     contract_context = replace(context, eligible_ids=tuple(payload["eligible_persona_ids"]),
                                response_sources=payload.get("response_sources"))
     contract = _next_action_contract(contract_context)
@@ -178,13 +215,17 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
             'basis 指定这次主要回应哪条用户消息或其他角色发言，不是要重复的原文。'
             'current_turn_counts 是各成员在本轮已经完成的发言次数，不含以前轮次。'
             '用户明确指定次数或连续发言时，按实际完成的条数安排，不能把一条里的多段文字算成多次。'
+            '同一成员连续完成用户的分次要求时，basis 复用本轮用户请求的 reference，reason_code 用 direct_response。'
+            '不能用发言者自己的上一条消息作 basis。选人后须在该成员自己的 response_sources 中核对引用。'
             '次数尚未完成时继续安排对应成员，不能因为角色提前合并了内容就跳过；'
             '明确要求的次数与顺序优先于一般的等待用户建议。'
             '来源 turn=current 属于本轮，previous 是旧轮次；优先承接本轮，不重复执行上一轮的次数或顺序安排。'
             '用户指定回应对象、顺序或次数时优先遵守；需要角色互相回答时选择对应角色发言的 reference，'
             '不要始终退回用户最初的消息。允许 A 回应用户、B 回应 A、A 再回应 B；'
-            '不要求每人轮流说话，也不要求用满发言预算。别人向用户提问时不要安排角色代替用户作答；'
-            '没有需要角色承接的新内容时返回 end，等待用户。只决定谁说、回应哪条和何时结束，不代写台词。'
+            'history 中的 reply_to 标明本轮该次发言主要承接了哪条记录。是否答完看实际内容，缺少标注也不表示欠一次回复。'
+            '区分提问者和被问的人。成员问同伴，优先让被问到的人接那条发言。'
+            '若下一步需要用户回答、提供东西或作决定，且没有其他待答事项，返回 end，不安排成员替用户作答。'
+            '不要求每人轮流说话，也不要求用满发言预算。只决定谁说、回应哪条和何时结束，不代写台词。'
             'members 中的 profile 与 current_mood 仅用于结合角色性格与当前情绪判断谁最适合自然接话，'
             '不得将未说出的设定当作已发生事实，也不代写台词。')
     if payload.get("current_round_mode") == "observe":
@@ -192,8 +233,8 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
             '\n本轮用户选择旁观不插话（current_round_mode=observe），希望看成员围绕最近对话或开场自然继续互动。'
             '本轮尚无角色发言且存在可用依据时，不要因为用户未发言而直接返回 end，应先安排合适成员自然接话（使用 follow_up），'
             '旁观没有本轮用户原话，后续接话也只用 follow_up。'
-            '一段交流已有结果或约好稍后再做时即可结束，不必把每个细节都展开成新话题。'
-            '仍有明确待答的问题时可继续，告一段落后返回 end 等待用户。'
+            '先看最近一问一答。若问题已答清、分歧已解决或双方已约好稍后再做，优先返回 end。'
+            '不为确认收到、复述约定或另找话题而继续。若有新的实质问题、尚未解决的分歧或正在进行的互动，可继续接话。'
         )
     pacing = payload.get("pacing")
     if pacing == "concise":
@@ -538,7 +579,8 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
                 payload.pop("earlier_summary")
             if len(json.dumps(payload, ensure_ascii=False)) > max_chars:
                 raise GroupDirectorError("context_budget")
+        replies = _completed_replies(candidate, current, db) if reply_target and response_sources else ()
         return DirectorContext(json.dumps(payload, ensure_ascii=False), ids, tuple(payload["eligible_persona_ids"]),
-                               max_chars, len(current), payload.get("response_sources"))
+                               max_chars, len(current), payload.get("response_sources"), replies)
     finally:
         db.rollback()

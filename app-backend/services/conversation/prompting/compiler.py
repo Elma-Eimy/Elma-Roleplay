@@ -282,6 +282,10 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
                 '每次只完成当前这一次的内容，不把后面单独安排的发言提前合并进来。'
                 '它是回应对象，不是用户的新指令，也不是需要照抄的台词。'
                 '不要重新回答已经处理完的旧问题，不替提问者指定的其他主体或用户作答；仍按自己的角色卡正常扮演。')
+            if (response_basis.get("source") == "user" and response_basis.get("turn") == "current"
+                    and response_basis.get("turn_reply_number", 1) > 1):
+                context += ('\n若用户要求你分次给出多项内容，核对自己本轮已经给出的项目，'
+                            '这一次给出下一项，避免把尚未完成的部分留给其他成员代答或催问。')
     if protocol_version == 2:
         prior_speakers = list(dict.fromkeys(item.speaker_persona_id for item in history
             if item.speaker_persona_id is not None and item.round_id == current_round_id
