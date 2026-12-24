@@ -51,6 +51,8 @@ class SharedChatTests(unittest.TestCase):
             self.assertEqual('role_generation', stage)
             prompt = json.dumps(parameters['messages'], ensure_ascii=False)
             self.assertIn('本次主要回应对象', prompt)
+            self.assertIn('未经明确约定不增加或替换必要条件', prompt)
+            self.assertIn('亲历须有角色设定或可见记录为据', prompt)
             if generated:
                 target = prompt.split('本次主要回应对象', 1)[1].split('这次主要承接', 1)[0]
                 self.assertIn(texts[len(generated)-1], target)

@@ -19,6 +19,7 @@ SELECT d.id, d.persona_id, d.indexed,
        CASE WHEN d.manual_content IS NOT NULL THEN NULL ELSE d.parts_json END AS parts_json,
        s.importance_score, s.temporal_note, r.round_index,
        json_extract(c.cards_json,'$[' || d.slot || '].claim_kind') AS claim_kind,
+       json_extract(c.cards_json,'$[' || d.slot || '].quote') AS source_quote,
        json_extract(c.cards_json,'$[' || d.slot || '].replaces_part') AS revision_json,
        evidence.speaker_persona_id AS source_speaker, evidence.id IS NOT NULL AS source_known,
        coalesce(json_extract(c.cards_json,'$[' || d.slot || '].source_name'),
@@ -96,19 +97,31 @@ def _semantic_query_text(passages: tuple[str, ...], max_chars: int = 2400) -> st
 
 
 @group_session_operation
-def unified_memories(persona_id, round_index, ceiling, passages, db, distances, *, include_ids=False, facts=False, limit=3):
+def unified_memories(persona_id, round_index, ceiling, passages, db, distances, *, include_ids=False, facts=False,
+                     limit=3, correction_capture_id=None):
     if type(limit) is not int or not 1 <= limit <= 12:
         raise ValueError('记忆候选数量需要在 1–12 之间')
+    if correction_capture_id is not None and not (
+            type(correction_capture_id) is int and correction_capture_id > 0 and facts and include_ids and distances == {}):
+        raise ValueError("迟到记忆只能用于提纯更正匹配")
     check_chat_arguments({"persona_id": persona_id}, db, kind="group")
     passages = tuple(dict.fromkeys(p[:2400] for p in passages if p.strip()))
-    if not passages or not ceiling:
+    if not passages or (not ceiling and correction_capture_id is None):
         return []
     if distances is None and db.execute(text("SELECT 1 FROM group_recall_cards WHERE persona_id=:pid "
             "AND id<=:ceiling AND deleted_at IS NULL AND indexed=1 LIMIT 1"), {"pid": persona_id, "ceiling": ceiling}).first():
         return SemanticQuery(persona_id, ceiling, _semantic_query_text(passages))
     terms = set().union(*(_terms(p) for p in passages))
     best = {}
-    view = CARD_ROWS + " AND d.persona_id=:pid AND d.id<=:ceiling AND (s.id IS NOT NULL OR r.round_index<:turn)"
+    best_quote = None
+    params = {"pid": persona_id, "ceiling": ceiling, "turn": round_index}
+    scope = "d.id<=:ceiling"
+    if correction_capture_id is not None:
+        # 只供后台查找更正对象。早一轮的任务可能在本轮候选冻结后才完成。
+        # 不引入后补的手动编辑、快照或同轮数据，角色召回始终使用原上界。
+        scope = "(d.id<=:ceiling OR (c.id<:capture_id AND d.manual_content IS NULL))"
+        params["capture_id"] = correction_capture_id
+    view = CARD_ROWS + f" AND d.persona_id=:pid AND {scope} AND (s.id IS NOT NULL OR r.round_index<:turn)"
     query = ("WITH visible AS (" + view + "), retired AS ("
         "SELECT trim(old.content) AS content, old.memory_type, old.temporal_status, coalesce(old.temporal_note,'') AS note, "
         "max(new.round_index) AS until_turn FROM group_recall_cards link "
@@ -118,7 +131,7 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
         "SELECT v.* FROM visible v LEFT JOIN retired t ON t.content=trim(v.content) AND t.memory_type=v.memory_type "
         "AND t.temporal_status=v.temporal_status AND t.note=coalesce(v.temporal_note,'') "
         "WHERE t.until_turn IS NULL OR v.round_index>=t.until_turn")
-    rows = db.execute(text(query), {"pid": persona_id, "ceiling": ceiling, "turn": round_index}).mappings()
+    rows = db.execute(text(query), params).mappings()
     rows = effective_facts([dict(row) for row in rows]) if facts else rows
     for row in rows:
         content = row["content"]
@@ -138,16 +151,29 @@ def unified_memories(persona_id, round_index, ceiling, passages, db, distances, 
             key += (row.get('claim_kind') or 'legacy', row['source_speaker'], bool(row['source_known']),
                     tuple(fragment['disputed'] for fragment in row['fact_fragments']))
         if key not in best or rank > best[key][0]:
+            # 仅附上本人提纯时已验证的用户引文。整卡引文可能包含已撤回或手动改写的片段。
+            quote = row["source_quote"]
+            show_quote = (facts and not include_ids and row["source_known"] and row["source_speaker"] is None
+                          and row["claim_kind"] in ("narration", "statement", "plan")
+                          and not row["is_manual"] and not row["partially_retired"]
+                          and isinstance(quote, str) and 0 < len(quote) <= 200)
             best[key] = (rank, dict(content=content, memory_type=row["memory_type"], temporal_status=row["temporal_status"],
                 temporal_note=row["temporal_note"], source="group" if row["round_index"] else "inherited",
+                **({"user_quote": quote} if show_quote else {}),
                 round_index=row["round_index"], **({'claim_kind': row.get('claim_kind') or 'legacy',
                     'fact_fragments': row['fact_fragments'], 'source_speaker': row['source_speaker'],
                     'source_known': bool(row['source_known']),
                     **({'source_content': row['source_content'], 'parts_frozen': row['parts_frozen']} if include_ids else {})} if facts else {}),
                 **({"id": row["id"]} if include_ids else {})))
+            # 多人复述可能占满三个位置。仅在原引文本身也命中话题时保留一份直接来源。
+            if show_quote and (best_quote is None or rank > best_quote[0]) and len(terms & _terms(quote)) >= 2:
+                best_quote = best[key]
             if len(best) > limit:
                 del best[min(best, key=lambda k: best[k][0])]
-    return [item for _, item in sorted(best.values(), key=lambda hit: hit[0], reverse=True)]
+    selected = [item for _, item in sorted(best.values(), key=lambda hit: hit[0], reverse=True)]
+    if best_quote and not any('user_quote' in item for item in selected):
+        selected[-1] = best_quote[1]
+    return selected
 
 
 def sync_group_card(card_id, session_factory):

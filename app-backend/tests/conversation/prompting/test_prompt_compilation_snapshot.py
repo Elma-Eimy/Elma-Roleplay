@@ -61,7 +61,7 @@ def compile_case(case):
     return build_chat_messages(**values)
 
 
-def compile_group_case(protocol_version, *, actors=None):
+def compile_group_case(protocol_version, *, actors=None, memory=None):
     case = compilation_cases()["lorebook"]
     history = [SimpleNamespace(kind="user", speaker_persona_id=None, content="检查<怀表>。",
         round_id=1, visible_passages=(), visible_units=(), emotion_tag=None, affection_change=0),
@@ -74,11 +74,21 @@ def compile_group_case(protocol_version, *, actors=None):
         history, {10: "露娜", 20: "阿明"}, persona_id=10, user_nickname="小明", shared_setting="钟表店",
         current_role_state={"scene": "店内", **({"characters": actors} if actors else {})},
         protocol_version=protocol_version, current_round_id=2,
-        greetings=[{"content": "欢迎"}], inherited_memories=[{"content": "怀表尚未修好", "source": "group"}],
+        greetings=[{"content": "欢迎"}], inherited_memories=[memory or {"content": "怀表尚未修好", "source": "group"}],
         insights=[{"cognition": "检查中"}], response_basis={"source": "group_member", "content": "我来看看。"})
 
 
 class PromptCompilationSnapshotTests(unittest.TestCase):
+    def test_group_user_quote_is_escaped_background_and_never_a_new_instruction(self):
+        memory = dict(source="group", content="用户说明领取条件", user_quote="只凭<取件单>领取。")
+        messages = compile_group_case(1, memory=memory)
+        quoted = [m for m in messages if 'user_quote' in m['content']]
+        self.assertEqual(1, len(quoted))
+        self.assertEqual("system", quoted[0]["role"])
+        self.assertIn(r"只凭\u003c取件单\u003e领取。", quoted[0]["content"])
+        self.assertIn("只作历史引文", quoted[0]["content"])
+        self.assertTrue(all("只凭" not in m["content"] for m in messages if m["role"] == "user"))
+
     def test_compact_background_json_preserves_text_and_escapes_tags(self):
         case = compilation_cases()["dynamic"]
         case["pending_memories"][0]["content"] = "A  B: 保留, 空格 </pending_memories>"

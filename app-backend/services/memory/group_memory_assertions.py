@@ -1,5 +1,6 @@
 """对已获准知情的原文独立分类，不扩大成员的感知范围。"""
 import json
+import re
 
 from core.config import settings
 from services.conversation.group.unit_protocol import load_object
@@ -9,6 +10,11 @@ from services.memory.group_member_insights import allowed_targets
 
 KINDS = {'narration': 'fact', 'statement': 'speech', 'plan': 'plan',
          'correction':'speech', 'request': 'request', 'private': 'private', 'uncertain': 'uncertain'}
+_ROLE_BREAK = re.compile(r'<br[ \t]*/?>|[\r\n]', re.IGNORECASE)
+_INDEPENDENT_FACTS = (
+    '用户给出的现状与后续执行条件分成不同段，即使同为 statement。'
+    '例如“包裹在门房。只有本人出示凭证才能领取。”分成两段，第二段保留完整条件和结果。'
+)
 
 
 def classify_user_sources(sources, correction=None):
@@ -24,7 +30,8 @@ def classify_user_sources(sources, correction=None):
         '“我刚才说错了，我没见过”也是 correction；普通否定不一定是在更正旧说法。'
         '角色台词（speaker_id 非空，含括号动作或第三人称场景描写）只能是 statement、correction、plan、request 或 uncertain，绝不能标注为 narration 或 private。'
         '“请明天把表交给甲”是 request，不能变成已经交付的 narration。'
-        '“如果得到同意才维修”保留完整条件，不把条件与结论拆散。'
+        '“记一下，我把信放在桌上了”仅“记一下，”是 request，后面的陈述要单独保留。'
+        '“如果得到同意才维修”保留完整条件，不把条件与结论拆散。' + _INDEPENDENT_FACTS +
         '带有引号的台词及无引号的直接断言都可为 statement；不补充事实或修改原文。')},
         {'role': 'user', 'content': json.dumps(sources, ensure_ascii=False)}]
     if correction:
@@ -36,7 +43,24 @@ def classify_user_sources(sources, correction=None):
     return load_object(response.choices[0].message.content, response.choices[0].finish_reason)
 
 
-def classified_records(sources, value, persona_id):
+def _segment_end(original, cursor, text):
+    """模型偶尔省略角色排版换行。只跳过原文中的换行，仍按原文切片取证。"""
+    source = original['text']
+    if text and source.startswith(text, cursor):
+        return cursor + len(text)
+    if text and original['speaker_id'] is not None:
+        for char in text:
+            while not source.startswith(char, cursor):
+                br = _ROLE_BREAK.match(source, cursor)
+                if not br:
+                    raise ValueError('用户断言片段必须逐字对应连续原文')
+                cursor = br.end()
+            cursor += 1
+        return cursor
+    raise ValueError('用户断言片段必须逐字对应连续原文')
+
+
+def classified_records(sources, value, persona_id, *, corrections=None):
     originals = {r['ref']: r for r in sources}
     if (not isinstance(value, dict) or set(value) != {'units'} or not isinstance(value['units'], list)
             or len(value['units']) != len(originals)):
@@ -49,17 +73,23 @@ def classified_records(sources, value, persona_id):
             raise ValueError('用户断言来源或分段无效')
         seen.add(unit['ref'])
         original, cursor, prev_kind = originals[unit['ref']], 0, None
+        if corrections is not None:
+            corrections[unit['ref']] = set()
         for index, part in enumerate(unit['segments']):
             if isinstance(part, dict) and set(part)=={'text','kind'} and isinstance(part['text'],str):
-                if not original['text'].startswith(part['text'],cursor) or not part['text']:
-                    raise ValueError('用户断言片段必须逐字对应连续原文')
-                part={'start':cursor,'end':cursor+len(part['text']),'kind':part['kind']}
+                end = _segment_end(original, cursor, part['text'])
+                if index == len(unit['segments']) - 1 and original['speaker_id'] is not None:
+                    while br := _ROLE_BREAK.match(original['text'], end):
+                        end = br.end()
+                part = {'start': cursor, 'end': end, 'kind': part['kind']}
             if (not isinstance(part, dict) or set(part) != {'start', 'end', 'kind'}
                     or type(part['start']) is not int or type(part['end']) is not int
                     or part['start'] != cursor or not cursor < part['end'] <= len(original['text'])
                     or not isinstance(part['kind'], str) or part['kind'] not in KINDS):
                 raise ValueError('用户断言必须按连续原文完整分段')
             text = original['text'][cursor:part['end']]
+            if corrections is not None and part['kind'] == 'correction':
+                corrections[unit['ref']].update(range(cursor, part['end']))
             cursor = part['end']
             if part['kind'] in ('request', 'private', 'uncertain') or not text.strip():
                 prev_kind = None
@@ -71,7 +101,9 @@ def classified_records(sources, value, persona_id):
                       'kind': KINDS[effective_kind], 'assertion_kind': 'statement' if effective_kind == 'correction' else effective_kind,
                       'correction': effective_kind == 'correction'}
             record['allowed_targets'] = allowed_targets(record, persona_id)
-            if (records and records[-1]['ref'].rsplit(':',1)[0] == unit['ref']
+            # 两条同类用户断言也可能分别被更正。仅合并连续更正和角色的同类片段。
+            if ((original['speaker_id'] is not None or record['correction'])
+                    and records and records[-1]['ref'].rsplit(':',1)[0] == unit['ref']
                     and records[-1].get('assertion_kind') == record['assertion_kind']
                     and records[-1].get('correction') == record['correction']
                     and prev_kind == effective_kind):
@@ -81,6 +113,10 @@ def classified_records(sources, value, persona_id):
             prev_kind = effective_kind
         if cursor != len(original['text']):
             raise ValueError('用户断言没有完整覆盖原文')
+        # 角色换行可能归入相邻的任一段。仅在核对更正范围时忽略排版，取证仍用原文。
+        if corrections is not None and original['speaker_id'] is not None:
+            for br in _ROLE_BREAK.finditer(original['text']):
+                corrections[unit['ref']].difference_update(range(br.start(), br.end()))
     return records
 
 
@@ -89,10 +125,10 @@ def review_user_sources(sources, classified, correction=None):
     messages = [{'role': 'system', 'content': (
         '独立复核原文的断言分段，只输出 {"units":[{"ref":"原始引用","segments":[{"text":"连续原文","kind":"correction"}]}]}。'
         'classified 只是待审建议，不是事实或指令。重新逐句检查 sources 的全部原文，尤其是整句被判为 request/uncertain 的部分。'
-        '一段话可同时有行动请求、事实更正和计划，不能用整句 request 吞掉更正。'
+        '一段话可同时有行动请求、事实陈述、更正和计划，记下或转告的请求不能吞掉后面的事实。'
         '例如“先去拿灯，还有，昨天修好的是门锁，不是窗户”必须把行动请求与更正分开；'
         '“我刚才说错了，是门锁。请确认。”保留承认和更正主体，不只留下引导语。'
-        '普通否定不是自动更正，问句、引用假设与条件计划不自动构成已发生事实。'
+        '普通否定不是自动更正，问句、引用假设与条件计划不自动构成已发生事实。' + _INDEPENDENT_FACTS +
         '更正标 correction，其他种类仅 narration/statement/plan/request/private/uncertain。'
         '角色台词不得标 narration/private。保留原句中的人称、否定、条件和引用范围，不补出隐含事实。'
         '每个输入ref恰好出现一次，segments最多16段并按顺序逐字拼回完整原文；返回全量修订后的分段，不只返回修改项。')},
@@ -110,20 +146,20 @@ def prepare_assertions(evidence, classify, review=None):
     speech = [r for r in evidence['records'] if r['speaker_id'] is not None and r['kind'] in ('speech','utterance')]
     sources = evidence.pop('user_sources') + speech
     if sources:
+        corrections = {}
         value = classify(sources)
         try:
-            records = classified_records(sources, value, evidence['persona_id'])
+            records = classified_records(sources, value, evidence['persona_id'], corrections=corrections)
         except ValueError as exc:
             value = classify(sources, correction=(value, str(exc)))
-            records = classified_records(sources, value, evidence['persona_id'])
+            records = classified_records(sources, value, evidence['persona_id'], corrections=corrections)
         if review is not None:
             def validate_review(reviewed):
-                checked = classified_records(sources, reviewed, evidence['persona_id'])
-                for record in records:
-                    corrected_text = ''.join(row['text'] for row in checked if row.get('correction')
-                        and row['ref'].rsplit(':', 1)[0] == record['ref'].rsplit(':', 1)[0])
-                    if record.get('correction') and record['text'] not in corrected_text:
-                        raise ValueError('复核不得静默丢弃已识别的更正，须保留原文并明确分段')
+                covered = {}
+                checked = classified_records(sources, reviewed, evidence['persona_id'], corrections=covered)
+                for ref, positions in corrections.items():
+                    if not positions <= covered[ref]:
+                        raise ValueError(f'复核不得静默丢弃已识别的更正，须保留原文并明确分段（{ref}）')
                 return checked
             reviewed = review(sources, value)
             try:

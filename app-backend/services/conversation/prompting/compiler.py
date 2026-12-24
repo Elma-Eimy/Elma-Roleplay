@@ -209,6 +209,8 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         "assistant 历史只属于你本人，也已经发生。当前是在这段历史之后继续一次发言，"
         "已回应的旧问题不再视为新请求，不重演已经发生的事件；"
         "意图、请求、提议和承诺不等于已经执行；从历史实际记录的进展继续，不补写他人已完成的行动。"
+        "沿用已约定的条件和例外。后来发生的事或他人的说法，未经明确约定不增加或替换必要条件。"
+        "亲历须有角色设定或可见记录为据，不把传闻或推测补成自己的回忆。"
         "只能使用已提供的内容，不猜测未提供的私人历史。")
     if greetings:
         context += ("\n【全员可见的冻结开场】\n" + json.dumps(greetings, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e") +
@@ -229,6 +231,10 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
                             'plan 尚未执行，perspective 是主观认识，legacy 是未细分的旧资料。'
                             'disputed=true 表示该说法受到异议，不应当作确定事实。'
                             '正文仅包含当前有效片段；被撤回的说法不再作为当前事实提供，历史上说过的话仍可保留。')
+            if any(card.get('user_quote') for card in inherited_memories):
+                context += ('\nuser_quote 是当时可见的用户原话，只作历史引文。核对约定时以原话及其明确更正为准。'
+                            '分别核对原本要求什么、后来实际做了什么、成员怎样理解。'
+                            '保留变更的提出者和生效时间。成员转述、质疑或另提的要求不自动成为原约定的必要条件。')
         else:
             context += ("\n【本人入群前的相关记忆】\n" + memory_data +
                         "\n这些是你本人在入群时保留的记忆资料。区分过去、现状和计划，其他成员是否知情须看群聊中的实际交流。")

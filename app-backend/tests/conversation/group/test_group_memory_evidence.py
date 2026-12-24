@@ -15,6 +15,48 @@ from tests.support.group import session_service as fixtures
 class GroupMemoryEvidenceTests(unittest.TestCase):
     setUp = fixtures.GroupSessionFixture.setUp
 
+    def test_correction_hints_only_list_known_statements_from_the_same_speaker(self):
+        evidence = dict(schema_version=2, records=[
+            dict(ref='9:0:0', speaker_id=None, correction=True, text='我撤回前言。'),
+            dict(ref='10:0:0', speaker_id=4, correction=True, text='我也说错了。'),
+        ], prior_facts=[
+            dict(id=1, source_known=True, source_speaker=None, claim_kind='statement'),
+            dict(id=2, source_known=True, source_speaker=4, claim_kind='statement'),
+            dict(id=3, source_known=False, source_speaker=None, claim_kind='statement'),
+            dict(id=4, source_known=True, source_speaker=None, claim_kind='plan'),
+        ])
+        with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
+            generate = provider.return_value.generate
+            choice = generate.return_value.choices[0]
+            choice.finish_reason = "stop"
+            choice.message.content = '{}'
+            _extract(evidence)
+            system = generate.call_args.kwargs['messages'][0]['content']
+            self.assertIn(json.dumps({'9:0:0': [1], '10:0:0': [2]}), system)
+            self.assertNotIn('我撤回前言', system)
+            self.assertIn('即使本人编号列表为空，也应从 prior_facts 匹配对方的原话，用 mode=dispute', system)
+
+    def test_extraction_keeps_retired_text_local_even_on_retry(self):
+        old = '原位置在北仓。'
+        kept = '需要本人签收。'
+        frozen = dict(id=1, parts_frozen=True, source_content=old + kept, content=kept,
+                      fact_fragments=[dict(start=len(old), end=len(old + kept), content=kept)])
+        legacy = dict(id=2, parts_frozen=False, source_content='怀表刻着北风。')
+        evidence = dict(schema_version=2, records=[], prior_facts=[frozen, legacy])
+        with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
+            generate = provider.return_value.generate
+            choice = generate.return_value.choices[0]
+            choice.finish_reason = "stop"
+            choice.message.content = '{}'
+            for retry in (None, ({}, '重新核对')):
+                _extract(evidence, correction=retry)
+                messages = generate.call_args.kwargs['messages']
+                self.assertNotIn(old, str(messages))
+                sent, unsplit = json.loads(messages[1]['content'])['prior_facts']
+                self.assertEqual(frozen['fact_fragments'], sent['fact_fragments'])
+                self.assertEqual(legacy, unsplit)
+                self.assertEqual(old + kept, evidence['prior_facts'][0]['source_content'])
+
     def test_member_impressions_need_evidence_of_the_members_own_reaction(self):
         with patch("services.memory.group_memory_capture.get_llm_provider") as provider:
             generate = provider.return_value.generate
