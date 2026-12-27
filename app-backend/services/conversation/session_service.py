@@ -443,9 +443,19 @@ def save_chat_response(
     user = db.get(ChatMessage, user_msg_id)
     if user is None or user.session_id != session_id or user.role != MessageRole.user:
         raise ValueError("Invalid user message for this session")
-    old = db.get(ChatMessage, old_reply_id) if is_regenerate and old_reply_id else None
-    if old and (old.session_id != session_id or old.parent_id != user.id or old.role != MessageRole.assistant):
-        raise ValueError("Invalid candidate for this turn")
+    old = None
+    if is_regenerate:
+        # 模型返回时重新查询，不能凭准备回合时缓存的 ORM 对象覆盖后续选择。
+        latest = db.query(ChatMessage.id).filter_by(
+            session_id=session_id, role=MessageRole.user, is_active=True,
+        ).order_by(ChatMessage.id.desc()).first()
+        active = db.query(ChatMessage).filter_by(
+            session_id=session_id, role=MessageRole.assistant, parent_id=user.id, is_active=True,
+        ).populate_existing().all()
+        expected = [old_reply_id] if old_reply_id is not None else []
+        if not latest or latest.id != user.id or [item.id for item in active] != expected:
+            raise ValueError("Regeneration target changed")
+        old = active[0] if active else None
     user.turn_status = turn_status(user, p, old, db)
     if old:
         old.is_active = False

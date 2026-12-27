@@ -166,4 +166,4 @@
 | :--- | :--- | :--- |
 | **POST** | `/chat` | Submit message, run RAG, compile prompt, write response (blocking) |
 | **POST** | `/chat/stream` | Stream reply chunk-by-chunk using Server-Sent Events (SSE) |
-| **POST** | `/chat/switch_candidate` | Switch active assistant message candidate version (recalculating affection/mood) |
+| **POST** | `/chat/switch_candidate` | 切换最新未确认轮次的候选，生成期间拒绝切换 |

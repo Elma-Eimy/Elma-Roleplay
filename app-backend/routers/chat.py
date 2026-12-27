@@ -453,7 +453,14 @@ async def switch_candidate(request: SwitchCandidateRequest, db: Session = Depend
     切换同一轮对话下的激活 AI 候选回复版本，并同步调整好感度及心情。
     """
     try:
-        return message_service.switch_candidate(request.message_id, db)
+        session_id = await _run_locked_db(message_service.candidate_session_id, request.message_id, db)
+        lock = get_session_lock(session_id)
+        if lock.locked():
+            raise HTTPException(status_code=409, detail="当前故事正在处理请求，请完成后再切换候选")
+        async with lock:
+            return await _run_locked_db(
+                message_service.switch_candidate, request.message_id, db, expected_session_id=session_id,
+            )
     except message_service.CandidateNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except message_service.CandidateValidationError as exc:

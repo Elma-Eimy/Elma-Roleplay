@@ -190,10 +190,18 @@ def delete_message(message_id: int, db: DBSession) -> dict:
     }
 
 
-def switch_candidate(message_id: int, db: DBSession) -> dict:
-    """切换当前激活候选，并原子更新好感度、心情和会话时间。"""
+def candidate_session_id(message_id: int, db: DBSession) -> int:
+    """为 HTTP 层定位会话锁，实际写入时仍须复核消息归属。"""
     message = get_single_message(message_id, db)
     if message is None:
+        raise CandidateNotFoundError("Message not found")
+    return message.session_id
+
+
+def switch_candidate(message_id: int, db: DBSession, *, expected_session_id: int | None = None) -> dict:
+    """切换当前激活候选，并原子更新好感度、心情和会话时间。"""
+    message = get_single_message(message_id, db)
+    if message is None or (expected_session_id is not None and message.session_id != expected_session_id):
         raise CandidateNotFoundError("Message not found")
     if message.role != MessageRole.assistant:
         raise CandidateValidationError("Only assistant messages can be switched")
@@ -220,27 +228,19 @@ def switch_candidate(message_id: int, db: DBSession) -> dict:
         )
 
     persona = message.session.persona
-    old_active = (
-        db.query(ChatMessage)
-        .filter(
-            ChatMessage.session_id == session_id,
-            ChatMessage.role == MessageRole.assistant,
-            ChatMessage.parent_id == message.parent_id,
-            ChatMessage.is_active.is_(True),
-        )
-        .first()
+    siblings = db.query(ChatMessage).filter_by(
+        session_id=session_id, role=MessageRole.assistant, parent_id=message.parent_id,
     )
+    active = siblings.filter_by(is_active=True).populate_existing().all()
+    if len(active) == 1 and active[0].id == message_id:
+        return _candidate_result(message, persona)
 
-    db.query(ChatMessage).filter(
-        ChatMessage.session_id == session_id,
-        ChatMessage.role == MessageRole.assistant,
-        ChatMessage.parent_id == message.parent_id,
-    ).update({ChatMessage.is_active: False}, synchronize_session=False)
-    message.is_active = True
+    # 一条 SQL 同时指定唯一选中项，避免批量清空后 ORM 仍认为目标已激活。
+    siblings.update({ChatMessage.is_active: ChatMessage.id == message_id}, synchronize_session=False)
 
     if persona is not None:
         user = db.get(ChatMessage, message.parent_id)
-        user.turn_status = turn_status(user, persona, old_active, db)
+        user.turn_status = turn_status(user, persona, active[0] if active else None, db)
         apply_candidate(persona, user.turn_status, message)
 
     session = message.session
@@ -256,6 +256,10 @@ def switch_candidate(message_id: int, db: DBSession) -> dict:
         db.rollback()
         raise
 
+    return _candidate_result(message, persona)
+
+
+def _candidate_result(message, persona):
     return {
         "message": "Candidate switched successfully",
         "message_id": message.id,

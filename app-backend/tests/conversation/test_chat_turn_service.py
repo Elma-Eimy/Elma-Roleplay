@@ -1,7 +1,8 @@
 """聊天回合 prepare/complete/abort 生命周期的离线回归测试。"""
 
+import asyncio
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -15,7 +16,7 @@ from core.models import (
     Session,
     SessionPersona,
 )
-from services.conversation import chat_turn_service
+from services.conversation import chat_turn_service, message_service
 
 
 class ChatTurnServiceTests(unittest.TestCase):
@@ -54,8 +55,76 @@ class ChatTurnServiceTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
+    def _two_candidates(self):
+        first = chat_turn_service.prepare_chat_turn(self.session_id, self.db, user_message="问题")
+        uid = first.user_message.id
+        a = chat_turn_service.complete_chat_turn(first, "A", "", "开心", 1, self.db)
+        another = chat_turn_service.prepare_chat_turn(self.session_id, self.db, is_regenerate=True)
+        b = chat_turn_service.complete_chat_turn(another, "B", "", "惊讶", 2, self.db)
+        return uid, a.assistant_message_id, b.assistant_message_id
+
+    def _assert_active(self, uid, expected, score, mood):
+        with sessionmaker(bind=self.engine)() as read:
+            active = read.query(ChatMessage).filter_by(
+                session_id=self.session_id, parent_id=uid, is_active=True,
+            ).all()
+            self.assertEqual([expected], [row.id for row in active])
+            persona = read.get(SessionPersona, self.persona_id)
+            self.assertEqual((score, mood), (persona.affection_score, persona.current_mood))
+
+    def test_repeat_switch_keeps_one_active_candidate_and_still_checks_confirmation(self):
+        uid, a, b = self._two_candidates()
+        for target, score, mood in ((b, 2, "惊讶"), (a, 1, "开心"), (a, 1, "开心")):
+            result = message_service.switch_candidate(target, self.db)
+            self.assertTrue(result["is_active"])
+            self._assert_active(uid, target, score, mood)
+        chat_turn_service.prepare_chat_turn(self.session_id, self.db, user_message="确认上一轮")
+        with self.assertRaises(message_service.CandidateValidationError):
+            message_service.switch_candidate(a, self.db)
+        self._assert_active(uid, a, 1, "开心")
+
+    def test_switch_during_regeneration_conflicts_and_preserves_the_generating_turn(self):
+        from fastapi import HTTPException
+        from core.locking import is_session_locked
+        from routers import chat
+        from schemas import ChatRequest, SwitchCandidateRequest
+
+        uid, a, b = self._two_candidates()
+
+        async def generate(**kwargs):
+            with sessionmaker(bind=self.engine)() as other:
+                with self.assertRaises(HTTPException) as error:
+                    await chat.switch_candidate(SwitchCandidateRequest(message_id=a), db=other)
+                self.assertEqual(409, error.exception.status_code)
+            self.assertTrue(is_session_locked(self.session_id))
+            self._assert_active(uid, b, 2, "惊讶")
+            return {"reply": "C", "affection_change": 3, "emotion_tag": "期待"}
+
+        async def scenario():
+            with patch.object(chat.context_assembler, "assemble_prompt_context", new=AsyncMock(return_value=[])), \
+                    patch.object(chat.chat_engine, "generate_reply", new=generate), \
+                    patch.object(chat, "schedule_post_turn_maintenance"):
+                result = await chat.chat(ChatRequest(
+                    session_id=self.session_id, user_message="", is_regenerate=True,
+                ), None, self.db)
+            self._assert_active(uid, result["assistant_message_id"], 3, "期待")
+            await chat.switch_candidate(SwitchCandidateRequest(message_id=a), db=self.db)
+            self.assertFalse(is_session_locked(self.session_id))
+            self._assert_active(uid, a, 1, "开心")
+
+        asyncio.run(scenario())
+
+    def test_late_regeneration_cannot_overwrite_a_changed_selection(self):
+        uid, a, _ = self._two_candidates()
+        turn = chat_turn_service.prepare_chat_turn(self.session_id, self.db, is_regenerate=True)
+        with sessionmaker(bind=self.engine)() as other:
+            message_service.switch_candidate(a, other)
+        with self.assertRaises(ValueError):
+            chat_turn_service.complete_chat_turn(turn, "迟到回复", "", "期待", 3, self.db)
+        self._assert_active(uid, a, 1, "开心")
+        self.assertEqual(2, self.db.query(ChatMessage).filter_by(parent_id=uid).count())
+
     def test_regeneration_uses_same_status_after_clamping_switch_and_abort(self):
-        import asyncio
         from services.conversation import context_assembler as assembler
         from services.conversation.message_service import switch_candidate, delete_message
 

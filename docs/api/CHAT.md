@@ -72,12 +72,9 @@ Both `/chat` and `/chat/stream` accept independent model settings, including reg
 
 ## POST `/chat/switch_candidate`
 
-`message_id` 指向需要激活的 assistant 候选消息。
+`message_id` 指向最新一条有效用户消息下的 assistant 候选。重复选择当前已激活的候选返回 200，保持好感度和心情不变。下一轮用户消息确认上一轮后再切换返回 400，若需要改写更早的回复，请创建故事分支。
 
-
-Only candidates belonging to the latest active user message can be switched.
-Sending the next user message confirms and freezes the previous turn; changing an
-earlier confirmed turn requires creating a session branch.
+同一故事正在生成回复或执行其他持锁操作时返回 409。客户端应等待操作结束并刷新历史，再由用户选择候选。
 
 * **Request (JSON)**:
 <!-- request-example: POST /chat/switch_candidate -->
