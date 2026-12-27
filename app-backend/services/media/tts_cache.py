@@ -4,7 +4,9 @@ from dataclasses import dataclass
 import hashlib
 import logging
 import os
+import re
 import tempfile
+from uuid import uuid4
 
 from services.infrastructure.logging_context import log_event
 
@@ -17,6 +19,20 @@ class TTSAudioCache:
     @classmethod
     def for_message(cls, directory, message_id, version, voice, speed):
         return cls(directory, f"msg_{message_id}_p{version}_{voice}_{speed:.2f}.mp3")
+
+    def bound_file(self, audio_path):
+        """仅复用数据库当前绑定、参数匹配且非空的音频，兼容原有无后缀文件。"""
+        name = os.path.basename(audio_path or "")
+        stem = self.filename.removesuffix(".mp3")
+        if not re.fullmatch(re.escape(stem) + r"(?:_[0-9a-f]{32})?\.mp3", name):
+            return None
+        bound = TTSAudioCache(self.directory, name)
+        return bound if bound.is_ready() else None
+
+    def new_binding(self):
+        # 旧绑定可能仍在等待 Outbox 清理，不能再次发布到同一个文件名。
+        stem = self.filename.removesuffix(".mp3")
+        return TTSAudioCache(self.directory, f"{stem}_{uuid4().hex}.mp3")
 
     @classmethod
     def for_text(cls, directory, text, version, voice, speed):

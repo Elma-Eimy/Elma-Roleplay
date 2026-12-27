@@ -238,7 +238,9 @@
 
 ## POST `/utils/tts`
 
-`message_id` 可选，用于关联数据库消息；`voice` 可选，用于指定音色；`speed` 可选，默认 `1.0`。
+`voice` 可选，用于指定音色。`speed` 可选，默认 `1.0`。提供 `message_id` 时，服务端使用数据库中的消息正文合成。若合成期间消息被编辑、删除或音频绑定发生变化，服务端返回 409，丢弃迟到结果。客户端应刷新消息后按需重新发起合成。
+
+客户端直接使用返回的 `audio_url`。新生成的消息音频文件名有独立后缀，已有的无后缀 p2 文件仍可命中缓存。
 
 * **Request (JSON)**:
 <!-- request-example: POST /utils/tts -->
@@ -253,12 +255,12 @@
 * **Response (200 OK)**:
   ```json
   {
-    "audio_url": "/audio/msg_12_p2_冰糖_1.00.mp3"
+    "audio_url": "/audio/msg_12_p2_冰糖_1.00_5d8f387ce02d4018b6479c8de7ebc228.mp3"
   }
   ```
 
 ## GET `/audio/{filename}`
 * **Response (200 OK)**: Binary audio stream (typically MP3/WAV format).
-  - *Current limitation*: The download route only recognizes legacy `msg_{id}_{voice}_{speed}.mp3` names for recovery, while the TTS service now generates `msg_{id}_p2_{voice}_{speed}.mp3`. Missing versioned files therefore return `404` on direct download. Request `POST /utils/tts` with the original `message_id` and matching voice/speed to regenerate the file and use the returned URL. Plain-text hash files cannot be regenerated from the download URL alone.
+  - 下载路由只对旧式 `msg_{id}_{voice}_{speed}.mp3` 名称尝试恢复。有无独立后缀的 p2 文件在缺失时均返回 404。请携带原 `message_id`、音色和语速重新调用 `POST /utils/tts`，使用新返回的 URL。纯文本音频无法仅凭下载地址重建。
 
 ---

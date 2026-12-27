@@ -24,26 +24,25 @@ def update_message(message_id: int, content: str, db: DBSession) -> dict:
     if message is None:
         raise ValueError("Message not found")
 
-    old_audio_path = message.audio_path
     message.content = content
     if message.role == MessageRole.assistant:
         # 正文经过人工编辑后，原先由该正文推导的增量不再可靠；手动校正独立保留。
         message.role_state_patch = None
-    message.audio_path = None
 
     session = message.session
     if session is not None:
         session.updated_at = func.now()
 
-    if old_audio_path:
-        db.add(
-            OutboxJob(
-                task_type="delete_audio",
-                payload=json.dumps({"file_paths": [old_audio_path]}),
-            )
-        )
-
     try:
+        # 编辑读取消息后可能已有合成完成。先落下编辑写锁，再读取并清理实际绑定。
+        db.flush()
+        db.refresh(message, attribute_names=["audio_path"])
+        if message.audio_path:
+            db.add(OutboxJob(
+                task_type="delete_audio",
+                payload=json.dumps({"file_paths": [message.audio_path]}),
+            ))
+        message.audio_path = None
         db.commit()
         db.refresh(message)
     except Exception:

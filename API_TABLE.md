@@ -44,7 +44,7 @@
 | **GET** | `/utils/settings` | Retrieve active customizable dialogue and retrieval settings |
 | **PUT** | `/utils/settings` | Update customizable dialogue and retrieval settings (instant & persistent) |
 | **GET** | `/utils/dashboard/token-usage` | [查询 Token 用量、缓存命中率与近期调用](docs/api/GENERAL.md#get-utilsdashboardtoken-usage) |
-| **POST** | `/utils/tts` | Synthesize speech from text (returns audio URL) |
+| **POST** | `/utils/tts` | 合成文本或消息语音，消息变化时拒绝绑定旧音频 |
 | **GET** | `/audio/{filename}` | Download/play synthesized audio file; missing files may require a new TTS request |
 
 ### 角色、导入与立绘 API

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.config import settings
 from schemas import SettingsUpdate, TTSRequest
-from services.tts_service import TTSService
+from services.tts_service import TTSService, SpeechBindingConflict
 from services.conversation.session_access import SessionKindConflict
 
 from application.session_routes import SessionAPIRouter
@@ -144,7 +144,7 @@ async def text_to_speech(request: TTSRequest, db: Session = Depends(get_db)):
         return {"audio_url": audio_url}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except SessionKindConflict as e:
+    except (SessionKindConflict, SpeechBindingConflict) as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"语音合成失败: {str(e)}")

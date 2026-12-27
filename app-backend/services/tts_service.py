@@ -14,6 +14,10 @@ from services.media.tts_text import TTSTextProcessor
 from services.media.tts_cache import TTSAudioCache, prune_cache
 
 
+class SpeechBindingConflict(Exception):
+    """合成期间消息已被编辑、删除或更换音频。"""
+
+
 @dataclass(frozen=True)
 class _PreparedSpeech:
     text: str
@@ -22,6 +26,8 @@ class _PreparedSpeech:
     cache: TTSAudioCache
     message: object = None
     cached_url: str | None = None
+    session_id: int | None = None
+    previous_audio_path: str | None = None
 
 
 class TTSService(TTSTextProcessor):
@@ -190,8 +196,6 @@ class TTSService(TTSTextProcessor):
         cache_dir = settings.TTS_CACHE_DIR
         os.makedirs(cache_dir, exist_ok=True)
 
-        is_message_bound = False
-
         character_name = None
         if message_id is not None and db is not None:
             if not db_message:
@@ -199,7 +203,6 @@ class TTSService(TTSTextProcessor):
 
             # 使用数据库中的 content，保证合成文本一致性
             text = db_message.content
-            is_message_bound = True
 
             cache = TTSAudioCache.for_message(
                 cache_dir, message_id, self.PREPROCESSOR_VERSION, voice, speed,
@@ -213,40 +216,49 @@ class TTSService(TTSTextProcessor):
             except Exception as e:
                 log_event(logger, logging.WARNING, "tts_character_lookup_failed", error_type=type(e).__name__)
 
-            # 检查数据库中是否存在 audio_path 且为 mp3 文件，且物理文件确实存在
-            if (
-                db_message.audio_path
-                and os.path.basename(db_message.audio_path) == cache.filename
-            ):
-                if cache.is_ready():
-                    log_event(logger, logging.DEBUG, "tts_cache_hit")
-                    return _PreparedSpeech(text, voice, character_name, cache, db_message, db_message.audio_path)
-                else:
-                    log_event(logger, logging.INFO, "tts_cache_rebuild")
-        else:
-            if not text or not text.strip():
-                raise ValueError("合成文本不能为空。")
-
-        if not is_message_bound:
-            cache = TTSAudioCache.for_text(
-                cache_dir, text, self.PREPROCESSOR_VERSION, voice, speed,
-            )
-            if cache.is_ready():
+            bound = cache.bound_file(db_message.audio_path)
+            if bound is not None:
                 log_event(logger, logging.DEBUG, "tts_cache_hit")
-                return _PreparedSpeech(text, voice, character_name, cache, cached_url=cache.audio_url)
+                return _PreparedSpeech(text, voice, character_name, bound, db_message, db_message.audio_path)
+            return _PreparedSpeech(
+                text, voice, character_name, cache.new_binding(), db_message,
+                session_id=db_message.session_id, previous_audio_path=db_message.audio_path,
+            )
 
-        return _PreparedSpeech(text, voice, character_name, cache, db_message)
+        if not text or not text.strip():
+            raise ValueError("合成文本不能为空。")
+        cache = TTSAudioCache.for_text(
+            cache_dir, text, self.PREPROCESSOR_VERSION, voice, speed,
+        )
+        if cache.is_ready():
+            log_event(logger, logging.DEBUG, "tts_cache_hit")
+            return _PreparedSpeech(text, voice, character_name, cache, cached_url=cache.audio_url)
+        return _PreparedSpeech(text, voice, character_name, cache)
 
     def _save_speech(self, prepared, audio_bytes, message_id, db):
-        """先写文件再提交绑定；沿用调用方 Session，不另开事务或转交线程。"""
-        prepared.cache.write(audio_bytes)
-        log_event(logger, logging.INFO, "tts_audio_cached")
+        """在同一短写事务中核对原消息、发布完整文件并提交绑定。"""
         audio_url = prepared.cache.audio_url
-        if prepared.message:
-            prepared.message.audio_path = audio_url
-            db.commit()
+        if prepared.message is None:
+            prepared.cache.write(audio_bytes)
+        else:
+            from core.models import ChatMessage
+
+            try:
+                # 单独 SELECT 后再保存仍有编辑窗口。条件更新取得写锁后才允许发布文件。
+                changed = db.query(ChatMessage).filter_by(
+                    id=message_id, session_id=prepared.session_id, content=prepared.text,
+                    audio_path=prepared.previous_audio_path,
+                ).update({ChatMessage.audio_path: audio_url}, synchronize_session=False)
+                if changed != 1:
+                    raise SpeechBindingConflict("合成期间消息或音频已变化，请刷新后重试。")
+                prepared.cache.write(audio_bytes)
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
             db.refresh(prepared.message)
             log_event(logger, logging.INFO, "tts_message_bound", message_id=message_id)
+        log_event(logger, logging.INFO, "tts_audio_cached")
         threading.Thread(target=self._prune_cache_background, daemon=True).start()
         return audio_url
 

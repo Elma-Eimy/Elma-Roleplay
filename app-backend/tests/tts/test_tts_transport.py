@@ -76,6 +76,12 @@ class TTSTransportTests(unittest.TestCase):
             return asyncio.run(self.service.generate_speech_async("原始旁白", **kwargs))
         return self.service.generate_speech_sync("原始旁白", **kwargs)
 
+    def binding_db(self, message):
+        message.session_id = 3
+        db = MagicMock()
+        db.query.return_value.filter_by.return_value.update.return_value = 1
+        return db
+
     def test_request_shape_and_both_audio_formats_match_in_sync_and_async_paths(self):
         for mode in ("async", "sync"):
             for raw in (False, True):
@@ -107,8 +113,7 @@ class TTSTransportTests(unittest.TestCase):
                 events = []
                 message = SimpleNamespace(content="数据库原文", audio_path=None,
                     session=SimpleNamespace(persona=SimpleNamespace(character=SimpleNamespace(name="角色A"))))
-                db = MagicMock()
-                expected = f"/audio/msg_{message_id}_p2_default-voice_1.00.mp3"
+                db = self.binding_db(message)
 
                 async def post(*args, **kwargs):
                     events.append("post")
@@ -119,8 +124,11 @@ class TTSTransportTests(unittest.TestCase):
                     return self.audio_response(raw=True)
 
                 def commit():
-                    self.assertEqual(b"ID3-test-audio", (self.root / Path(expected).name).read_bytes())
-                    self.assertEqual(expected, message.audio_path)
+                    update = db.query.return_value.filter_by.return_value.update
+                    bound, = update.call_args.args[0].values()
+                    self.assertRegex(bound, rf"^/audio/msg_{message_id}_p2_default-voice_1\.00_[0-9a-f]{{32}}\.mp3$")
+                    self.assertEqual(b"ID3-test-audio", (self.root / Path(bound).name).read_bytes())
+                    message.audio_path = bound
                     events.append("commit")
 
                 async def close(*args):
@@ -132,7 +140,8 @@ class TTSTransportTests(unittest.TestCase):
                 self.manager.__aexit__.side_effect = close
                 db.commit.side_effect = commit
                 with patch("services.conversation.session_access.get_single_message", return_value=message):
-                    self.assertEqual(expected, self.synthesize(mode, message_id=message_id, db=db))
+                    url = self.synthesize(mode, message_id=message_id, db=db)
+                    self.assertEqual(message.audio_path, url)
                 self.assertEqual(["post", "commit", "close"] if mode == "async" else ["post", "commit"], events)
                 db.commit.assert_called_once_with()
                 db.refresh.assert_called_once_with(message)
@@ -143,7 +152,7 @@ class TTSTransportTests(unittest.TestCase):
 
     def test_async_cancellation_closes_client_without_writing_audio_or_binding(self):
         message = SimpleNamespace(content="数据库原文", audio_path=None, session=None)
-        db = MagicMock()
+        db = self.binding_db(message)
         self.asynchronous.post.side_effect = asyncio.CancelledError
         with patch("services.conversation.session_access.get_single_message", return_value=message):
             with self.assertRaises(asyncio.CancelledError):
@@ -195,19 +204,20 @@ class TTSTransportTests(unittest.TestCase):
                         path.write_bytes(b"unbound-cache")
                     message = SimpleNamespace(content="数据库原文", session=None,
                         audio_path="/audio/old.mp3" if state == "mismatched" else "/audio/" + path.name)
-                    db = MagicMock()
+                    db = self.binding_db(message)
                     self.asynchronous.post.return_value = self.audio_response(raw=True)
                     self.synchronous.post.return_value = self.audio_response(raw=True)
                     with patch("services.conversation.session_access.get_single_message", return_value=message):
-                        self.assertEqual("/audio/" + path.name, self.synthesize(mode, message_id=7, db=db))
-                    self.assertEqual(b"ID3-test-audio", path.read_bytes())
+                        url = self.synthesize(mode, message_id=7, db=db)
+                    self.assertNotEqual("/audio/" + path.name, url)
+                    self.assertEqual(b"ID3-test-audio", (self.root / Path(url).name).read_bytes())
                     db.commit.assert_called_once()
 
     def test_cache_write_failure_does_not_bind_or_commit_or_start_cleanup(self):
         for mode in ("async", "sync"):
             with self.subTest(mode=mode):
                 message = SimpleNamespace(content="数据库原文", audio_path=None, session=None)
-                db = MagicMock()
+                db = self.binding_db(message)
                 self.asynchronous.post.return_value = self.audio_response(raw=True)
                 self.synchronous.post.return_value = self.audio_response(raw=True)
                 with patch("services.conversation.session_access.get_single_message", return_value=message), patch(
@@ -216,6 +226,7 @@ class TTSTransportTests(unittest.TestCase):
                     self.synthesize(mode, message_id=7, db=db)
                 self.assertIsNone(message.audio_path)
                 db.commit.assert_not_called()
+                db.rollback.assert_called_once_with()
                 db.refresh.assert_not_called()
         self.thread.assert_not_called()
 
@@ -223,16 +234,18 @@ class TTSTransportTests(unittest.TestCase):
         for mode in ("async", "sync"):
             with self.subTest(mode=mode):
                 message = SimpleNamespace(content="数据库原文", audio_path=None, session=None)
-                db = MagicMock()
+                db = self.binding_db(message)
                 db.commit.side_effect = RuntimeError("commit failed")
                 self.asynchronous.post.return_value = self.audio_response(raw=True)
                 self.synchronous.post.return_value = self.audio_response(raw=True)
                 with patch("services.conversation.session_access.get_single_message", return_value=message):
                     with self.assertRaisesRegex(RuntimeError, "commit failed"):
                         self.synthesize(mode, message_id=7, db=db)
-                self.assertEqual(b"ID3-test-audio", (self.root / Path(message.audio_path).name).read_bytes())
+                update = db.query.return_value.filter_by.return_value.update
+                bound, = update.call_args.args[0].values()
+                self.assertEqual(b"ID3-test-audio", (self.root / Path(bound).name).read_bytes())
                 db.refresh.assert_not_called()
-                db.rollback.assert_not_called()
+                db.rollback.assert_called_once_with()
         self.thread.assert_not_called()
 
     def test_missing_message_and_disabled_setting_keep_validation_order(self):
@@ -253,7 +266,7 @@ class TTSTransportTests(unittest.TestCase):
         for mode in ("async", "sync"):
             with self.subTest(mode=mode):
                 message = SimpleNamespace(content="数据库原文", audio_path=None, session=None)
-                db = MagicMock()
+                db = self.binding_db(message)
                 self.asynchronous.post.return_value = self.audio_response(raw=True)
                 self.synchronous.post.return_value = self.audio_response(raw=True)
                 with patch("services.conversation.session_access.get_single_message", return_value=message), patch(
@@ -264,6 +277,7 @@ class TTSTransportTests(unittest.TestCase):
                     self.manager.__aexit__.assert_awaited_once()
                 self.assertIsNone(message.audio_path)
                 db.commit.assert_not_called()
+                db.rollback.assert_called_once_with()
                 db.refresh.assert_not_called()
                 self.assertEqual([], list(self.root.iterdir()))
         self.thread.assert_not_called()
