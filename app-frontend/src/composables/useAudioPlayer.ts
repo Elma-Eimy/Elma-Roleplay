@@ -1,17 +1,16 @@
 import { ref } from "vue";
 import { getBaseUrl, getHeaders } from "@/api/config";
 import { generateTTS } from "@/api/chat";
+import type { Message } from "@/types/messages";
 
-export interface AudioPlayableMessage {
-  id: number;
-  content: string;
-  audio_path?: string | null;
-}
+export type AudioPlayableMessage = Pick<Message, "id" | "content" | "audio_path" | "candidates">;
 
 // 全局单例状态，确保整个应用生命周期中只有一个播放实例与播放状态
 const activeAudioMessageId = ref<number | null>(null);
 let innerAudioContext: ReturnType<typeof uni.createInnerAudioContext> | null = null;
 let activeDownloadTask: UniApp.DownloadTask | null = null;
+let synthesizingId: number | null = null;
+let playbackVersion = 0;
 
 export function useAudioPlayer() {
   function initAudioContext() {
@@ -32,15 +31,17 @@ export function useAudioPlayer() {
           activeAudioMessageId.value = null;
           uni.showToast({ title: "语音播放失败", icon: "none" });
         });
-        innerAudioContext.onStop(() => {
-          console.log("Audio stopped.");
-          activeAudioMessageId.value = null;
-        });
       }
     }
   }
 
-  function stopMessageTTS() {
+  function stopMessageTTS(messageId?: number) {
+    if (messageId !== undefined && messageId !== synthesizingId && messageId !== activeAudioMessageId.value) return;
+    playbackVersion++;
+    if (synthesizingId !== null) {
+      synthesizingId = null;
+      uni.hideLoading();
+    }
     if (activeDownloadTask) {
       activeDownloadTask.abort();
       activeDownloadTask = null;
@@ -52,7 +53,7 @@ export function useAudioPlayer() {
   }
 
   async function playMessageTTS(message: AudioPlayableMessage) {
-    const messageId = message.id;
+    const { id: messageId, content } = message;
     let audioUrl = message.audio_path;
 
     initAudioContext();
@@ -62,26 +63,37 @@ export function useAudioPlayer() {
     }
 
     // 如果当前正在播放的就是这条消息，点击则是停止播放
-    if (activeAudioMessageId.value === messageId) {
+    if (activeAudioMessageId.value === messageId || synthesizingId === messageId) {
       stopMessageTTS();
       return;
     }
 
-    // 如果正在播放其他消息，先停止
-    if (activeAudioMessageId.value !== null) {
-      innerAudioContext.stop();
-    }
+    // 同一消息编辑或重新播放后仍会复用 ID，必须同时核对本次播放与原文。
+    stopMessageTTS();
+    const version = playbackVersion, endpoint = getBaseUrl();
+    const current = () => version === playbackVersion && endpoint === getBaseUrl()
+      && message.id === messageId && message.content === content;
 
     // 若音频文件路径不存在，则调用后端接口进行实时语音合成
     if (!audioUrl) {
+      synthesizingId = messageId;
       uni.showLoading({ title: "正在合成语音..." });
       try {
-        const res = await generateTTS(messageId, message.content);
+        const res = await generateTTS(messageId, content).finally(() => {
+          if (version === playbackVersion) {
+            synthesizingId = null;
+            uni.hideLoading();
+          }
+        });
+        if (!current()) return;
         audioUrl = res.audio_url;
-        message.audio_path = audioUrl; // 响应式更新消息对象的 audio_path
-        uni.hideLoading();
+        if (audioUrl) {
+          message.audio_path = audioUrl;
+          const candidate = message.candidates?.find(c => c.id === messageId && c.content === content);
+          if (candidate) candidate.audio_path = audioUrl;
+        }
       } catch (e: unknown) {
-        uni.hideLoading();
+        if (!current()) return;
         const errMessage = e instanceof Error ? e.message : "语音合成失败";
         uni.showToast({ title: errMessage || "语音合成失败", icon: "none" });
         return;
@@ -89,7 +101,7 @@ export function useAudioPlayer() {
     }
 
     if (audioUrl) {
-      const baseUrl = getBaseUrl().replace(/\/+$/, "");
+      const baseUrl = endpoint.replace(/\/+$/, "");
       const isAbsoluteUrl = /^https?:\/\//i.test(audioUrl);
       const fullUrl = isAbsoluteUrl
         ? audioUrl
@@ -104,6 +116,7 @@ export function useAudioPlayer() {
         url: encodeURI(fullUrl),
         header: requiresApiKey ? getHeaders() : {},
         success: (res) => {
+          if (!current()) return;
           activeDownloadTask = null;
           if (res.statusCode === 200) {
             // 只有当当前活跃消息仍然是该条消息时才播放（防止下载期间切换或停止了播放）
@@ -121,6 +134,7 @@ export function useAudioPlayer() {
           }
         },
         fail: (err) => {
+          if (!current()) return;
           activeDownloadTask = null;
           if (activeAudioMessageId.value !== messageId) return;
           console.error("Audio download failed:", err);

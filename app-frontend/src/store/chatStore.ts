@@ -36,9 +36,11 @@ export const useChatStore = defineStore("chat", () => {
   let streamCancellation: Cancellation | null = null;
   const streamBaselines = new Map<string, number>();
   const recoveringStreams = new Set<string>();
+  const { stopMessageTTS } = useAudioPlayer();
 
   function invalidateRequests() {
     sessionVersion++;
+    stopMessageTTS();
     streamBaselines.clear();
     recoveringStreams.clear();
     streamCancellation?.cancel();
@@ -295,9 +297,20 @@ export const useChatStore = defineStore("chat", () => {
     try {
       await apiUpdateMessage(id, content);
       if (!current()) return { status: "stale" };
-      const idx = messages.value.findIndex((m) => m.id === id);
-      if (idx !== -1) {
-        messages.value[idx].content = content;
+      stopMessageTTS(id);
+      // 保存时可能已经切到同轮的另一候选，只更新被编辑的原文及其快照。
+      for (const message of messages.value) {
+        const candidate = message.candidates?.find(c => c.id === id);
+        if (message.id !== id && !candidate) continue;
+        if (message.id === id) {
+          message.content = content;
+          message.audio_path = null;
+        }
+        if (candidate) {
+          candidate.content = content;
+          candidate.audio_path = null;
+        }
+        break;
       }
       return { status: "success" };
     } catch (e: unknown) {
@@ -313,6 +326,7 @@ export const useChatStore = defineStore("chat", () => {
     try {
       const res = await apiDeleteMessage(id);
       if (!current()) return { status: "stale" };
+      stopMessageTTS(id);
       
       // 1. 查找此消息在本地列表中对应的气泡对象
       const idx = messages.value.findIndex((m) => m.id === id);
@@ -445,6 +459,7 @@ export const useChatStore = defineStore("chat", () => {
       //（后端在 /chat 接口收到 is_regenerate: true 时会自动物理删除最新的 AI 消息，这里无需调用 apiDeleteMessage，防止发生“双重删除”导致上一条回复也被删掉的 Bug）
       const lastMsg = messages.value[messages.value.length - 1];
       if (lastMsg && lastMsg.role === "assistant") {
+        stopMessageTTS(lastMsg.id);
         messages.value.pop();
       }
 
@@ -649,7 +664,6 @@ export const useChatStore = defineStore("chat", () => {
   async function switchActiveCandidate(messageId: number, targetCandidateId: number): Promise<MessageActionResult> {
     if (activeSessionId.value === null) return { status: "stale" };
     const current = captureContext();
-    const { stopMessageTTS } = useAudioPlayer();
     stopMessageTTS(); // 切换候选版本时立刻停止当前播放的音频，避免音画不同步
     errorMessage.value = null;
     try {
@@ -661,6 +675,7 @@ export const useChatStore = defineStore("chat", () => {
         const targetMsg = messages.value[msgIdx];
         const candidate = targetMsg.candidates?.find((c) => c.id === targetCandidateId);
         if (candidate) {
+          stopMessageTTS(messageId);
           applyCandidateSnapshot(targetMsg, candidate, { syncCreatedAt: true });
           const activeIdx = targetMsg.candidates?.findIndex((c) => c.id === targetCandidateId) ?? 0;
           targetMsg.active_index = activeIdx;
@@ -714,8 +729,6 @@ export const useChatStore = defineStore("chat", () => {
   function $reset() {
     invalidateRequests();
     streamBuffer.clear();
-    const { stopMessageTTS } = useAudioPlayer();
-    stopMessageTTS();
     activeSessionId.value = null;
     messages.value = [];
     isLoading.value = false;
