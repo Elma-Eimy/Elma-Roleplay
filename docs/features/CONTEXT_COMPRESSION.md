@@ -36,7 +36,10 @@ SQLite `context_checkpoints` 保存摘要、模型、覆盖条数及来源前缀
 
 共同群聊（`shared_chat=true`）由 `services/conversation/group/context_compression.py` 复用 `context_checkpoints` 表（`source_message_id` 为 `null`，删除群聊时由外键级联清理）：
 
-- 仅压缩严格早于当前轮次的**已确认采纳轮次**（`confirmed_at IS NOT NULL`、`discarded_at IS NULL`、`status == "awaiting_confirmation"`），自动跳过 `user_mode="observe"` 的空用户文本；生成和读取共享摘要前要核对当前在场成员对整段历史的可见性。若新成员缺少早期消息权限，或前缀混有旧私密片段或 `thought` 单元，则跳过共享摘要，按个人可见范围组装原文。
+- 仅压缩严格早于当前轮次的**已确认采纳轮次**（`confirmed_at IS NOT NULL`、`discarded_at IS NULL`、`status == "awaiting_confirmation"`），跳过旁观轮的空用户文本。按各轮冻结名单与实际知情记录筛选，入群前和离场期间的记录不进入本人的摘要。旧私密片段、`thought` 单元或授权记录不完整时停用共享压缩。
+- 旧群聊缺少冻结名单时，若每条记录对当前全员公开，且同一候选的各项及单元授权一致，已退场者留下的公开授权不会使摘要失效。
+- 可见历史相同的成员复用同一份摘要。老成员可以保留之前的摘要，新成员从加入后开始积累。导演只使用当前全员共同可见的记录。若成员交替退场，导致共同记录与每个人的历史都不同，系统会单独为导演压缩这部分记录。每次最多推进一批，优先处理未覆盖条目最多的历史。
+- 首批未满、首次压缩失败或没有合适的摘要时，角色仍可读取本人可见的原文。群聊每次至多装配 500 条个人历史，含本轮，持续积压时可能触及此上限。
 - 摘要除作为 `<context_summary>` 注入各成员 Prompt（并保持成员可见窗口不低于配置窗口与本轮序列之和，调大窗口自动回退原文）外，在 `reply_target=true` 模式下还会作为 `earlier_summary` 注入导演上下文（超出导演预算时自动回退省略）。
 - `GET /sessions/{session_id}/context-compression` 仅适用于单聊（传群聊 ID 返回 `409`）；群聊目前通过成员 Prompt 预览查看摘要注入结果，暂未提供独立的压缩状态接口。
 

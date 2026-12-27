@@ -184,12 +184,14 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
         if policy.get('reply_target'):
             limit = min(500, max(limit, base_limit + before - 1 if policy.get('shared_chat') else before))
         context_summary, uncovered_count = (
-            read_group_context_state(session_id, round_.round_index, db, preserve_recent=True, history_limit=base_limit)
+            read_group_context_state(session_id, round_.round_index, db, preserve_recent=True, history_limit=base_limit,
+                                     persona_id=persona_id)
             if policy.get('shared_chat')
             else (None, 0)
         )
-        if context_summary:
-            limit = min(500, max(limit, uncovered_count + before))
+        if policy.get('shared_chat'):
+            # 首批未满、压缩失败或旧摘要失效时，按个人可见性取回尚无摘要覆盖的原文。
+            limit = min(500, max(limit, uncovered_count + before)) if context_summary else 500
         own_patches = {}
         rows = member_history(session_id, persona_id, round_, candidate, before,
             limit, db, own_patches=own_patches)
@@ -203,13 +205,11 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
         if not rows and not requests:
             raise GroupSessionValidationError("没有可见内容，不能生成角色发言")
         state, state_persona = _member_state(persona, group, round_, candidate, before, db)
-        names = {
-            member.id: member.character.name
-            for member in db.query(SessionPersona)
-            .options(selectinload(SessionPersona.character))
-            .filter_by(session_id=session_id)
-            .all()
-        }
+        members = (db.query(SessionPersona).options(selectinload(SessionPersona.character))
+                   .filter_by(session_id=session_id).order_by(SessionPersona.member_slot).all())
+        names = {member.id: member.character.name for member in members}
+        roster = [{"persona_id": member.id, "name": names[member.id], "is_muted": bool(member.is_muted)}
+                  for member in members if member.left_at is None]
         insights = member_insights(persona.id, round_, candidate, db, with_history=True)
         memories = _member_memories(persona.id, round_, candidate, rows, requests, basis, db, distances,
                                     insights=insights)
@@ -220,6 +220,7 @@ def _read_context(session_id, persona_id, candidate_id, expected_revision, db, m
         messages = build_group_messages(persona.character, state_persona, rows, names, own_patches=own_patches,
             persona_id=persona_id, user_nickname=group.user_nickname,
             shared_setting=group.shared_setting, greetings=greetings, current_role_state=state,
+            active_members=roster if policy.get('shared_chat') else None,
             protocol_version=1 if policy.get('shared_chat') else candidate.protocol_version,
             current_round_id=round_.id, turn_requests=requests, response_basis=basis, inherited_memories=memories,
             insights=insights, context_summary=context_summary)

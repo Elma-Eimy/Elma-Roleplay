@@ -7,7 +7,7 @@ import json
 import logging
 
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func, text
+from sqlalchemy import text
 from sqlalchemy.orm import selectinload
 
 from core.config import settings
@@ -65,69 +65,90 @@ def _keep_count(history_limit=None):
     return max(0, min(500, int(limit)) - 1)
 
 
-def _all_members_visible(rows, member_ids, db):
-    """共同群聊共享摘要只处理全员完全可见且不含私密心理的已确认历史。"""
-    if not rows:
-        return True
-    item_ids = [item.id for item, _, _ in rows]
-    member_count = len(member_ids)
-    for offset in range(0, len(item_ids), 500):
-        chunk = item_ids[offset:offset + 500]
-        counts = dict(
-            db.query(GroupContentVisibility.item_id, func.count(GroupContentVisibility.recipient_persona_id))
-            .filter(
-                GroupContentVisibility.item_id.in_(chunk),
-                GroupContentVisibility.recipient_persona_id.in_(member_ids),
-                GroupContentVisibility.decision == "visible",
-            )
-            .group_by(GroupContentVisibility.item_id)
-            .all()
-        )
-        if any(counts.get(item_id, 0) != member_count for item_id in chunk):
-            return False
+def _visible_recipients(db, model, source_id, sources):
+    """逐项返回实际知情名单。含隐藏记录或完全缺行时，该项不能作为公共原文。"""
+    ids = list(sources)
+    for offset in range(0, len(ids), 500):
+        chunk = ids[offset:offset + 500]
+        visible = {key: set() for key in chunk}
+        for key, pid, decision in db.query(source_id, model.recipient_persona_id, model.decision).filter(
+                source_id.in_(chunk)):
+            if decision != "visible":
+                visible[key] = None
+            elif visible[key] is not None:
+                visible[key].add(pid)
+        yield from visible.items()
 
-    v2_item_ids = [item.id for item, _, pv in rows if pv == 2]
-    if not v2_item_ids:
-        return True
-    unit_ids = []
-    seen_v2_items = set()
-    for offset in range(0, len(v2_item_ids), 500):
-        chunk = v2_item_ids[offset:offset + 500]
-        unit_rows = (
-            db.query(GroupContentUnit.item_id, GroupContentUnit.id, GroupContentUnit.kind)
-            .filter(GroupContentUnit.item_id.in_(chunk))
-            .all()
-        )
-        for item_id, unit_id, kind in unit_rows:
+
+def _candidate_audiences(rows, active, known, db):
+    items = {item.id: item.candidate_id for item, _, _, _ in rows}
+    snapshots = {item.candidate_id: encoded for item, _, _, encoded in rows}
+    audiences = {}
+    for key, recipients in _visible_recipients(db, GroupContentVisibility, GroupContentVisibility.item_id, items):
+        cid = items[key]
+        if not recipients:
+            return None
+        if cid not in audiences:
+            if not _matches_audience(snapshots[cid], recipients, active, known):
+                return None
+            audiences[cid] = recipients
+        elif recipients != audiences[cid]:
+            return None
+    v2 = [item.id for item, _, pv, _ in rows if pv == 2]
+    units, seen = {}, set()
+    for offset in range(0, len(v2), 500):
+        for item_id, uid, kind in db.query(GroupContentUnit.item_id, GroupContentUnit.id, GroupContentUnit.kind).filter(
+                GroupContentUnit.item_id.in_(v2[offset:offset + 500])):
             if kind == "thought":
-                return False
-            seen_v2_items.add(item_id)
-            unit_ids.append(unit_id)
-    if seen_v2_items != set(v2_item_ids):
+                return None
+            seen.add(item_id)
+            units[uid] = audiences[items[item_id]]
+    if len(seen) != len(v2):
+        return None
+    for key, recipients in _visible_recipients(db, GroupUnitVisibility, GroupUnitVisibility.unit_id, units):
+        if recipients != units[key]:
+            return None
+    return audiences
+
+
+def _matches_audience(encoded, recipients, active, known):
+    if not recipients.issubset(known):
         return False
-    for offset in range(0, len(unit_ids), 500):
-        chunk = unit_ids[offset:offset + 500]
-        vis_counts = dict(
-            db.query(GroupUnitVisibility.unit_id, func.count(GroupUnitVisibility.recipient_persona_id))
-            .filter(
-                GroupUnitVisibility.unit_id.in_(chunk),
-                GroupUnitVisibility.recipient_persona_id.in_(member_ids),
-                GroupUnitVisibility.decision == "visible",
-            )
-            .group_by(GroupUnitVisibility.unit_id)
-            .all()
-        )
-        if any(vis_counts.get(unit_id, 0) != member_count for unit_id in chunk):
-            return False
-    return True
+    try:
+        policy = json.loads(encoded) if encoded else {}
+        if policy.get("shared_chat") is not True:
+            # 无冻结名单的旧轮次须覆盖所有现役成员，允许当时在场的已退场者仍有公开授权。
+            return active <= recipients
+        ids = [entry["persona_id"] for entry in policy["members"]]
+        return len(ids) == len(recipients) and all(type(pid) is int for pid in ids) and set(ids) == recipients
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
 
 
-@group_session_operation
-def group_context_snapshot(session_id: int, before_round_index: int, db, *,
-                           preserve_recent: bool = True, history_limit: int | None = None) -> GroupContextSnapshot:
-    guards.require_group(session_id, db)
+def _snapshot(session_id, records, checkpoints, keep_count):
+    # 继续使用已有前缀指纹。可见记录完全相同的成员共享检查点，不按当前名单作废旧摘要。
+    digest = hashlib.sha256(_encode({"scope": "group_v1", "session_id": session_id}).encode("utf-8"))
+    hashes = [digest.hexdigest()]
+    for record in records:
+        digest.update(_encode(record).encode("utf-8"))
+        hashes.append(digest.hexdigest())
+    limit = len(records) - keep_count
+    checkpoint = next((item for item in checkpoints if item.source_count <= limit
+                       and item.source_hash == hashes[item.source_count]), None)
+    return GroupContextSnapshot(True, records, hashes, checkpoint)
+
+
+def _context_views(session_id, before_round_index, db, keep_count, *, persona_id=None, planning=False):
+    """按实际在场的历史生成个人视图。导演只复用当前全员知情的交集。"""
+    members = (db.query(SessionPersona).options(selectinload(SessionPersona.character))
+               .filter_by(session_id=session_id).order_by(SessionPersona.member_slot).all())
+    active = frozenset(member.id for member in members if member.left_at is None)
+    names = {member.id: member.character.name for member in members}
+    if not active or (persona_id is not None and persona_id not in active):
+        return {}
     rows = (
-        db.query(GroupContentItem, GroupRound, GroupRoundCandidate.protocol_version)
+        db.query(GroupContentItem, GroupRound, GroupRoundCandidate.protocol_version,
+                 GroupRoundCandidate.call_snapshot_json)
         .join(GroupRoundCandidate, GroupContentItem.candidate_id == GroupRoundCandidate.id)
         .join(GroupRound, GroupRoundCandidate.round_id == GroupRound.id)
         .filter(
@@ -138,58 +159,51 @@ def group_context_snapshot(session_id: int, before_round_index: int, db, *,
             GroupRound.selected_candidate_id == GroupRoundCandidate.id,
             GroupRoundCandidate.status == "awaiting_confirmation",
         )
-        .order_by(GroupRound.round_index.asc(), GroupContentItem.sequence.asc())
-        .all()
+        .order_by(GroupRound.round_index.asc(), GroupContentItem.sequence.asc()).all()
     )
-    if not rows:
-        return GroupContextSnapshot(True, [], [hashlib.sha256(_encode({"scope": "group_v1", "session_id": session_id}).encode("utf-8")).hexdigest()], None)
-    members = (
-        db.query(SessionPersona)
-        .options(selectinload(SessionPersona.character))
-        .filter_by(session_id=session_id)
-        .all()
-    )
-    member_ids = {member.id for member in members if member.left_at is None}
-    if not member_ids or not _all_members_visible(rows, member_ids, db):
-        return GroupContextSnapshot(False, [], [""], None)
-    speaker_names = {member.id: member.character.name for member in members}
-    records = []
-    digest = hashlib.sha256(_encode({"scope": "group_v1", "session_id": session_id}).encode("utf-8"))
-    hashes = [digest.hexdigest()]
-    for item, owner, _ in rows:
-        content = owner.user_content if item.kind == "user" else item.content
-        speaker_name = None if item.kind == "user" else speaker_names.get(item.speaker_persona_id, "")
-        record = {
-            "id": item.id,
-            "round_index": owner.round_index,
-            "sequence": item.sequence,
-            "kind": item.kind,
-            "speaker_persona_id": item.speaker_persona_id,
-            "speaker_name": speaker_name,
-            "content": content,
-        }
-        records.append(record)
-        digest.update(_encode(record).encode("utf-8"))
-        hashes.append(digest.hexdigest())
-    keep_count = _keep_count(history_limit)
-    coverage_limit = max(0, len(records) - keep_count) if preserve_recent else len(records)
+    audiences = _candidate_audiences(rows, active, names, db)
+    if audiences is None:
+        return {}
+
     checkpoints = (
-        db.query(ContextCheckpoint)
-        .filter(
-            ContextCheckpoint.session_id == session_id,
-            ContextCheckpoint.source_count <= coverage_limit,
-        )
-        .populate_existing()
-        .order_by(ContextCheckpoint.source_count.desc(), ContextCheckpoint.id.desc())
-        .all()
+        db.query(ContextCheckpoint).filter_by(session_id=session_id).populate_existing()
+        .order_by(ContextCheckpoint.source_count.desc(), ContextCheckpoint.id.desc()).all()
     )
-    checkpoint = next((item for item in checkpoints if item.source_hash == hashes[item.source_count]), None)
-    return GroupContextSnapshot(True, records, hashes, checkpoint)
+    records = []
+    for item, owner, _, _ in rows:
+        records.append((item.candidate_id, {
+            "id": item.id, "round_index": owner.round_index, "sequence": item.sequence, "kind": item.kind,
+            "speaker_persona_id": item.speaker_persona_id,
+            "speaker_name": None if item.kind == "user" else names.get(item.speaker_persona_id, ""),
+            "content": owner.user_content if item.kind == "user" else item.content,
+        }))
+    views = {}
+    seen = set()
+    # 交替退场可能让全员交集不同于任意个人历史。相同的交集仍只安排一次压缩。
+    for pid in [*sorted(active), None] if planning else [persona_id]:
+        recipients = active if pid is None else {pid}
+        visible = frozenset(cid for cid, audience in audiences.items() if recipients <= audience)
+        if visible in seen:
+            continue
+        seen.add(visible)
+        views[pid] = _snapshot(session_id, [row for cid, row in records if cid in visible], checkpoints, keep_count)
+    return views
+
+
+@group_session_operation
+def group_context_snapshot(session_id: int, before_round_index: int, db, *,
+                           preserve_recent: bool = True, history_limit: int | None = None,
+                           persona_id: int | None = None) -> GroupContextSnapshot:
+    guards.require_group(session_id, db)
+    views = _context_views(session_id, before_round_index, db, _keep_count(history_limit) if preserve_recent else 0,
+                           persona_id=persona_id)
+    return views.get(persona_id, GroupContextSnapshot(False, [], [""], None))
 
 
 @group_session_operation
 def read_group_context_state(session_id: int, before_round_index: int, db, *,
-                             preserve_recent: bool = True, history_limit: int | None = None) -> tuple[str | None, int]:
+                             preserve_recent: bool = True, history_limit: int | None = None,
+                             persona_id: int | None = None) -> tuple[str | None, int]:
     """只读获取群聊已确认前缀的有效压缩摘要及未覆盖历史条目数；无检查点时走快速路径。"""
     guards.require_group(session_id, db)
     if db.query(ContextCheckpoint.id).filter_by(session_id=session_id).first() is None:
@@ -200,6 +214,7 @@ def read_group_context_state(session_id: int, before_round_index: int, db, *,
         db,
         preserve_recent=preserve_recent,
         history_limit=history_limit,
+        persona_id=persona_id,
     )
     if not snapshot.eligible or not snapshot.summary:
         return None, 0
@@ -284,14 +299,13 @@ def _prepare_plan(session_id: int, before_round_index: int, history_limit: int |
     db.execute(text("BEGIN"))
     try:
         group = guards.require_group(session_id, db)
-        snapshot = group_context_snapshot(
-            session_id,
-            before_round_index,
-            db,
-            preserve_recent=True,
-            history_limit=history_limit,
-        )
-        target = _plan(snapshot, _keep_count(history_limit))
+        keep = _keep_count(history_limit)
+        views = _context_views(session_id, before_round_index, db, keep, planning=True)
+        # 每次仍只压缩一批。不同历史中优先推进未覆盖原文最多的一份。
+        if not views:
+            return None
+        pid, snapshot = max(views.items(), key=lambda pair: len(pair[1].records) - pair[1].covered)
+        target = _plan(snapshot, keep)
         if target is None:
             return None
         members = (
@@ -308,6 +322,7 @@ def _prepare_plan(session_id: int, before_round_index: int, history_limit: int |
             snapshot.records[snapshot.covered:target],
         )
         return {
+            "persona_id": pid,
             "target": target,
             "expected_hash": snapshot.hashes[target],
             "expected_checkpoint": snapshot.checkpoint.id if snapshot.checkpoint else None,
@@ -318,7 +333,7 @@ def _prepare_plan(session_id: int, before_round_index: int, history_limit: int |
         db.rollback()
 
 
-def _save_checkpoint(session_id: int, before_round_index: int, history_limit: int | None,
+def _save_checkpoint(session_id: int, before_round_index: int, history_limit: int | None, persona_id: int | None,
                      target: int, expected_hash: str, expected_checkpoint: int | None,
                      summary: str, model: str, db):
     guards.require_clean_transaction(db)
@@ -331,6 +346,7 @@ def _save_checkpoint(session_id: int, before_round_index: int, history_limit: in
             session_id,
             before_round_index,
             db,
+            persona_id=persona_id,
             preserve_recent=True,
             history_limit=history_limit,
         )
@@ -409,6 +425,7 @@ async def maybe_compress_group_context(session_id: int, before_round_index: int,
             session_id,
             before_round_index,
             history_limit,
+            plan["persona_id"],
             plan["target"],
             plan["expected_hash"],
             plan["expected_checkpoint"],

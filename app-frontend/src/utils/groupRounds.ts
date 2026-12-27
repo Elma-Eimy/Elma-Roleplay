@@ -4,6 +4,7 @@ export function groupRoundNotice(round: GroupRound): string {
   if (round.error_code === 'resource_paused') return '本次执行已暂停，回复已保存，可从当前进度继续。';
   if (round.status === "failed") {
     const reason = ({ timeout: '本轮等待超时', incomplete_output: '模型输出被截断，本轮未完成',
+      context_budget: '本轮内容超出导演可读取的长度，请撤回并缩短输入或分轮发送',
       invalid_output: '模型回复格式校验未通过，本轮未完成',
       experience_check_failed: '角色亲历审查未完成，本轮未完成',
       unsupported_experience: '回复含缺乏依据的亲历表述，本轮未完成' } as Record<string, string>)[round.error_code || ''];

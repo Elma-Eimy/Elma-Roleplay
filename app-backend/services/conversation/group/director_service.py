@@ -127,6 +127,76 @@ def _trim_sources(payload):
     payload["eligible_persona_ids"] = [int(pid) for pid, sources in payload["response_sources"].items() if sources]
 
 
+def _fit_director_background(payload, response_sources, max_chars):
+    """仅为导演节选超长背景，保留本轮完整原文、回应来源与阶段字段。"""
+    greetings = payload.get("greetings", [])
+    setting = payload["shared_setting"]
+    if not greetings and not setting:
+        return
+    required = dict(payload)
+    if response_sources is not None:
+        required["stage"] = "next_action"
+        required["response_sources"] = response_sources
+        _trim_sources(required)
+    full_size = len(json.dumps(required, ensure_ascii=False))
+    if full_size <= max_chars:
+        return
+
+    def excerpt(value, limit):
+        if not value or len(value) <= limit:
+            return value
+        if limit < 3:
+            return "…"
+        head = limit // 2
+        return value[:head] + "…" + value[-(limit - head - 1):]
+
+    def fit(limit):
+        required["shared_setting"] = excerpt(setting, limit)
+        if greetings:
+            required["greetings"] = [{**row, "content": excerpt(row["content"], limit)} for row in greetings]
+        return len(json.dumps(required, ensure_ascii=False))
+
+    required["background_incomplete"] = True
+    # 为近期历史留出空间，按实际 JSON 转义后的长度给每段背景分配相同的上限。
+    minimum = fit(0)
+    if minimum >= full_size:
+        return
+    budget = max_chars - min(max_chars // 4, max(0, max_chars - minimum) // 3)
+    low, high = 0, max([len(setting or "")] + [len(row["content"]) for row in greetings])
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fit(mid) <= budget:
+            low = mid
+        else:
+            high = mid - 1
+    fit(low)
+    payload["background_incomplete"] = True
+    payload["shared_setting"] = required["shared_setting"]
+    if greetings:
+        payload["greetings"] = required["greetings"]
+
+
+def _restore_observe_basis(payload, response_sources, older_query, ids, turn_policy, max_chars, db):
+    """旁观首步没有新正文，预算裁剪不能抹掉最后一个真实接话依据。"""
+    if any(source.get("turn") == "previous" for sources in payload["response_sources"].values()
+           for source in sources.values()):
+        return
+    previous = {int(ref[5:]) for sources in response_sources.values() for ref, source in sources.items()
+                if ref.startswith("item:") and source.get("turn") == "previous"}
+    if not previous:
+        return  # 仅有公开开场时沿用 observe_opening。
+    latest = older_query.filter(GroupContentItem.id.in_(previous)).first()
+    if latest is None:
+        return
+    # 只从该成员可回应的来源中恢复完整历史项，重新核对每位成员的引用。
+    payload["history"] = _serialize_director_rows([latest], ids, turn_policy, True, db) + payload["history"][-1:]
+    payload["history_incomplete"] = True
+    payload["response_sources"] = response_sources
+    _trim_sources(payload)
+    payload.pop("earlier_summary", None)
+    _fit_director_background(payload, payload["response_sources"], max_chars)
+
+
 def _next_action_contract(context):
     common = ("你是群聊幕后导演，不是群成员。当前唯一任务是 next_action。"
         "只返回当前任务要求的一个 JSON 对象，不输出阶段名包装、其他字段、Markdown、理由、台词或 reasoning。"
@@ -199,6 +269,9 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
         payload["history_incomplete"] = True
         _trim_sources(payload)
         encoded = json.dumps(payload, ensure_ascii=False)
+    if len(encoded) > context.max_chars and "earlier_summary" in payload:
+        payload.pop("earlier_summary")
+        encoded = json.dumps(payload, ensure_ascii=False)
     if len(encoded) > context.max_chars:
         raise GroupDirectorError("context_budget")
     # 可选调度信息不挤掉任何历史原文，也不改变可选来源或角色输入。
@@ -247,6 +320,8 @@ def build_director_messages(context, stage="next_action", *, protocol_version=2,
             '\n当前聊天节奏为 lively，有新的可见回应依据时可安排多条成员发言（约 3–6 条），不要求凑足条数。'
             '若本轮已达到 6 条及以上角色发言，请寻找自然落点返回 end 等待用户，避免无限延续。'
         )
+    if payload.get("background_incomplete"):
+        contract += '\n部分共同设定或开场仅展示首尾，省略处不作为事实或回应依据。'
     if payload.get("earlier_summary"):
         contract += '\nearlier_summary 是较早已确认轮次的压缩摘要，仅作背景参考；优先承接本轮和最近原文。'
     if any(member.get("is_muted") for member in payload.get("members", [])):
@@ -515,6 +590,7 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
                 'count': sum(item.kind == 'utterance' and item.speaker_persona_id == pid for item, _, _ in current)}
                 for pid in ids]
         payload["history"] = _serialize_director_rows(current, ids, turn_policy, reply_target, db)
+        _fit_director_background(payload, response_sources, max_chars)
         payload_len = len(json.dumps(payload, ensure_ascii=False))
         if payload_len > max_chars:
             raise GroupDirectorError("context_budget")
@@ -569,16 +645,21 @@ def build_director_context(session_id, db, *, candidate_id=None, expected_revisi
                 break
         payload["history"] = list(reversed(prefix)) + payload["history"]
         if response_sources is not None:
+            # 最终发送还会加入阶段字段，提前计入，避免二次裁剪移除已保留的回应依据。
+            payload["stage"] = "next_action"
             payload["response_sources"] = response_sources
             _trim_sources(payload)
             while len(json.dumps(payload, ensure_ascii=False)) > max_chars and len(payload["history"]) > len(current):
                 payload["history"].pop(0)
                 payload["history_incomplete"] = True
                 _trim_sources(payload)
+            if payload.get("current_round_mode") == "observe" and len(current) == 1:
+                _restore_observe_basis(payload, response_sources, older_query, ids, turn_policy, max_chars, db)
             if len(json.dumps(payload, ensure_ascii=False)) > max_chars and "earlier_summary" in payload:
                 payload.pop("earlier_summary")
             if len(json.dumps(payload, ensure_ascii=False)) > max_chars:
                 raise GroupDirectorError("context_budget")
+            payload.pop("stage")
         replies = _completed_replies(candidate, current, db) if reply_target and response_sources else ()
         return DirectorContext(json.dumps(payload, ensure_ascii=False), ids, tuple(payload["eligible_persona_ids"]),
                                max_chars, len(current), payload.get("response_sources"), replies)

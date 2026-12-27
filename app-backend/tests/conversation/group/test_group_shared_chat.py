@@ -3,11 +3,13 @@ import asyncio
 from datetime import datetime
 import json
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 from sqlalchemy import event
 from core.models import Character, GroupContentItem, GroupDirectorStep, GroupRound, SessionPersona
 from application.group_runtime import group_runtime
 from services.conversation.group import background_service as background
+from services.conversation.group import session_service as groups
 from services.conversation.group import director_service as director
 from services.conversation.group.context_service import build_member_context
 from services.conversation.group.history_projection import member_history
@@ -23,6 +25,89 @@ class SharedChatTests(unittest.TestCase):
     observed = fixtures.GroupBackgroundFixture.observed
     drain = fixtures.GroupBackgroundFixture.drain
     candidate = fixtures.GroupBackgroundFixture.candidate
+    submit = fixtures.GroupBackgroundFixture.submit
+
+    def test_silent_newcomer_is_in_public_roster_but_private_profile_and_departed_are_not(self):
+        sid, ids = self.group()
+        self.db.get(Character, 3).description = "NEVER_SHARE_PROFILE"
+        self.db.commit()
+        added = asyncio.run(groups.add_group_member(sid, groups.GroupMember(3), self.db))
+        third = added["members"][-1]["persona_id"]
+        asyncio.run(groups.set_group_member_muted(sid, third, True, self.db))
+        async def run(owner):
+            model = fixtures.Model(ids)
+            await self.submit(sid, owner, model, user_content="谁在场？")
+            await self.drain(owner)
+            return next(p["messages"] for stage, p in model.calls if stage == "role_generation")
+
+        with group_runtime(self.engine) as owner:
+            messages = asyncio.run(run(owner))
+            text = "\n".join(m["content"] for m in messages)
+            self.assertIn("当前在场成员", text)
+            self.assertIn("actor3", text)
+            self.assertIn('"is_muted": true', text)
+            self.assertNotIn("NEVER_SHARE_PROFILE", text)
+            asyncio.run(groups.archive_group_member(sid, third, self.db))
+            self.assertNotIn("actor3", json.dumps(asyncio.run(run(owner))))
+
+    def test_long_openings_fit_director_without_changing_frozen_or_member_inputs(self):
+        openings = ["开头" + "月" * 11996 + "结尾", "起点" + '\\' * 11996 + "终点"]
+        self.cards = groups.GroupSessionDraft(tuple(
+            groups.GroupMember(i, greeting_content=value) for i, value in enumerate(openings, 1)),
+            shared_setting="设定" * 10000)
+        sid, ids = self.group()
+        async def run(owner):
+            for kind in ("send", "regenerate"):
+                model = fixtures.Model(ids)
+                receipt = await self.submit(sid, owner, model, kind=kind)
+                await self.drain(owner)
+                self.assertEqual("awaiting_confirmation", self.candidate(receipt).status)
+                for stage, parameters in model.calls:
+                    if stage == "next_action":
+                        encoded = parameters["messages"][1]["content"]
+                        self.assertLessEqual(len(encoded), 24000)
+                        payload = json.loads(encoded)
+                        self.assertTrue(payload["background_incomplete"])
+                        self.assertIn("hello", encoded)
+                        for opening, entry in zip(openings, payload["greetings"]):
+                            self.assertTrue(entry["content"].startswith(opening[:2]))
+                            self.assertTrue(entry["content"].endswith(opening[-2:]))
+                    else:
+                        self.assertIn(openings[0], json.dumps(parameters["messages"], ensure_ascii=False))
+        with group_runtime(self.engine) as owner:
+            asyncio.run(run(owner))
+        detail = groups.get_group_session_detail(sid, self.db)
+        self.assertEqual(openings, [m["greeting_content"] for m in detail["members"]])
+
+    def test_observe_preserves_the_latest_reply_before_fitting_openings_and_summary(self):
+        async def run(owner, sid, ids, reply, summary):
+            sent = await self.submit(sid, owner, fixtures.Model(ids, text=reply))
+            await self.drain(owner)
+            self.assertEqual("awaiting_confirmation", self.candidate(sent).status)
+            model = fixtures.Model(ids[::-1])
+            with patch("services.conversation.group.context_compression.read_group_context_summary", return_value=summary):
+                observed = await self.submit(sid, owner, model, mode="observe", user_content="")
+                await self.drain(owner)
+            self.assertEqual("wait_user", self.candidate(observed).finish_reason)
+            self.assertEqual(1, model.saved)
+            encoded = model.calls[0][1]["messages"][1]["content"]
+            self.assertLessEqual(len(encoded), 24000)
+            payload = json.loads(encoded)
+            if summary:
+                self.assertNotIn("earlier_summary", payload)
+            else:
+                self.assertTrue(payload["background_incomplete"])
+            self.assertEqual("observe", payload["history"][-1]["mode"])
+            last_reply = payload["history"][-2]
+            self.assertEqual(reply, last_reply["units"][0]["text"])
+            self.assertIn(last_reply["reference"], payload["response_sources"][str(ids[1])])
+
+        for opening_size, reply_size, summary in ((10500, 3500, None), (12000, 7000, None), (8500, 3500, "旧" * 3900)):
+            with self.subTest(opening=opening_size), group_runtime(self.engine) as owner:
+                self.cards = groups.GroupSessionDraft(tuple(
+                    groups.GroupMember(i, greeting_content="月" * opening_size) for i in (1, 2)))
+                sid, ids = self.group()
+                asyncio.run(run(owner, sid, ids, "水" * reply_size, summary))
 
     def action(self, parameters, speaker):
         sources = json.loads(parameters['messages'][1]['content'])['response_sources'][str(speaker)]
@@ -97,7 +182,6 @@ class SharedChatTests(unittest.TestCase):
             self.assertEqual(['next_action'], calls)
 
     def test_director_can_repeat_a_and_point_b_at_an_earlier_message(self):
-        from unittest.mock import patch
         from core.config import settings
         sid, ids = self.group()
         texts = ['甲的第一条问题', '甲补充了另一件事', '乙专门回答甲的第一条问题']

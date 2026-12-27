@@ -148,7 +148,7 @@ def build_chat_messages(
 def build_group_messages(character, persona, history, speaker_names, *, persona_id, greetings=None, own_patches=None,
                          user_nickname, shared_setting, current_role_state, protocol_version=1, current_round_id=None,
                          turn_requests=(), response_basis=None, inherited_memories=(), insights=(),
-                         context_summary=None):
+                          context_summary=None, active_members=None):
     """只接收个人可见历史；群聊身份不依赖正文里的角色名。"""
     if not history and not turn_requests:
         raise ValueError("没有可见内容，不能生成角色发言")
@@ -212,6 +212,11 @@ def build_group_messages(character, persona, history, speaker_names, *, persona_
         "沿用已约定的条件和例外。后来发生的事或他人的说法，未经明确约定不增加或替换必要条件。"
         "亲历须有角色设定或可见记录为据，不把传闻或推测补成自己的回忆。"
         "只能使用已提供的内容，不猜测未提供的私人历史。")
+    if active_members:
+        roster = json.dumps(active_members, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
+        context += ("\n【当前在场成员】\n" + roster +
+                    "\n名单只表示此刻在场的角色，不代表他们参与或知晓此前的事。"
+                    "is_muted 为 true 表示暂离，仍可旁听。旧发言和开场中的人物未必仍在场。")
     if greetings:
         context += ("\n【全员可见的冻结开场】\n" + json.dumps(greetings, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e") +
                     "\n开场发生在第一轮用户消息之前，保留其中的发言、叙事与心理区别；可见不代表每个人亲身参与。不要重演开场。")

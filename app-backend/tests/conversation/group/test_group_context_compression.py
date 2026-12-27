@@ -15,8 +15,10 @@ from services.conversation.group import background_service as background
 from services.conversation.group import context_compression as compression
 from services.conversation.group import context_service as context_svc
 from services.conversation.group import director_service as director
+from services.conversation.group import history_service as history
 from services.conversation.group.query_service import compile_member_prompt
 from services.conversation.group.session_service import delete_group_session
+from services.conversation.group import session_service as groups
 from scripts.group_chat_prototype.worker import _response
 from tests.support.group import background as fixtures
 
@@ -37,7 +39,7 @@ class GroupContextCompressionTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _run_rounds(self, sid, ids, total_rounds):
+    def _run_rounds(self, sid, ids, total_rounds, *, start=1):
         async def model(stage, parameters):
             if stage == "next_action":
                 payload = json.loads(parameters["messages"][1]["content"])
@@ -51,7 +53,7 @@ class GroupContextCompressionTests(unittest.TestCase):
 
         async def scenario(owner):
             receipt = None
-            for idx in range(1, total_rounds + 1):
+            for idx in range(start, start + total_rounds):
                 seen, revision = self.observed(sid)
                 receipt = await background.submit_group_operation(
                     sid, str(uuid4()), "send", revision, self.db,
@@ -62,6 +64,130 @@ class GroupContextCompressionTests(unittest.TestCase):
 
         with group_runtime(self.engine) as owner:
             return asyncio.run(scenario(owner))
+
+    def test_first_batch_keeps_all_visible_originals_until_summary_is_saved(self):
+        sid, ids = self.group()
+        with patch.object(settings, "APP_CONTEXT_HISTORY_LIMIT", 10), patch.object(
+                settings, "APP_COMPRESSION_MIN_BATCH_MESSAGES", 12):
+            self._run_rounds(sid, ids, 10)
+            provider = SimpleNamespace(generate_async=AsyncMock(side_effect=RuntimeError("offline")))
+            for turn in (10, 12):
+                if turn == 12:
+                    self._run_rounds(sid, ids, 2, start=11)
+                asyncio.run(compression.maybe_compress_group_context(
+                    sid, turn, self.db, history_limit=10, llm_provider=provider))
+                prompt = json.dumps(compile_member_prompt(sid, ids[0], self.db)["messages"], ensure_ascii=False)
+                for idx in range(1, turn + 1):
+                    self.assertIn(f"第{idx}轮用户输入", prompt)
+            provider.generate_async.assert_awaited_once()
+
+    def test_join_and_return_keep_distinct_visible_prefixes_and_reuse_shared_checkpoints(self):
+        sid, ids = self.group()
+        def compress(turn, summary):
+            provider = SimpleNamespace(generate_async=AsyncMock(return_value=_summary_response(summary)))
+            saved = asyncio.run(compression.maybe_compress_group_context(
+                sid, turn, self.db, history_limit=4, llm_provider=provider))
+            self.assertEqual(summary, saved)
+            return json.loads(provider.generate_async.await_args.kwargs["messages"][1]["content"])
+
+        def prompt(pid):
+            return json.dumps(compile_member_prompt(sid, pid, self.db)["messages"], ensure_ascii=False)
+
+        with patch.object(settings, "APP_CONTEXT_HISTORY_LIMIT", 4):
+            self._run_rounds(sid, ids, 5)
+            compress(5, "仅两人可见的旧摘要")
+            added = asyncio.run(groups.add_group_member(sid, groups.GroupMember(3), self.db))
+            third = added["members"][-1]["persona_id"]
+            self._run_rounds(sid, ids, 8, start=6)
+            self.assertIn("仅两人可见的旧摘要", prompt(ids[0]))
+            self.assertNotIn("仅两人可见的旧摘要", prompt(third))
+            self.assertNotIn("第5轮用户输入", prompt(third))
+            self.assertIn("第6轮用户输入", prompt(third))
+            old = compress(13, "创始成员延续摘要")
+            self.assertEqual("仅两人可见的旧摘要", old["previous_summary"])
+            new = compress(13, "入群后公共摘要")
+            self.assertFalse(new["previous_summary"])
+            self.assertEqual("第6轮用户输入", new["dialogue"][0]["content"])
+            self.assertEqual("入群后公共摘要", compression.read_group_context_summary(sid, 13, self.db))
+            for pid in ids:
+                self.assertIn("创始成员延续摘要", prompt(pid))
+            self.assertNotIn("创始成员延续摘要", prompt(third))
+            self.assertIn("入群后公共摘要", prompt(third))
+            asyncio.run(groups.archive_group_member(sid, third, self.db))
+            self._run_rounds(sid, ids, 2, start=14)
+            asyncio.run(groups.restore_group_member(sid, third, self.db))
+            self._run_rounds(sid, ids, 1, start=16)
+            restored = prompt(third)
+            self.assertIn("入群后公共摘要", restored)
+            self.assertIn("第13轮用户输入", restored)
+            self.assertNotIn("第14轮用户输入", restored)
+            self.assertNotIn("第15轮用户输入", restored)
+            self.assertIn("第16轮用户输入", restored)
+
+    def test_legacy_public_checkpoint_survives_departure_and_keeps_advancing(self):
+        self.cards = groups.GroupSessionDraft(tuple(groups.GroupMember(i) for i in (1, 2, 3)))
+        sid, ids = self.group()
+        legacy = asyncio.run(history.prepare_group_round(sid, "旧群公开消息", ids, self.db))
+        cid = legacy["candidate_id"]
+        asyncio.run(history.append_group_utterance(sid, cid, ids[0], "公开回应", ids, 1, self.db))
+        asyncio.run(history.finish_group_round(sid, cid, 2, self.db))
+        first = self.db.get(GroupRound, legacy["round_id"])
+        first.confirmed_at = first.created_at
+        self.db.commit()
+
+        provider = SimpleNamespace(generate_async=AsyncMock(side_effect=[
+            _summary_response("三人在场的摘要"), _summary_response("退场后的续写")]))
+        with patch.object(settings, "APP_CONTEXT_HISTORY_LIMIT", 4):
+            self._run_rounds(sid, ids, 5, start=2)
+            self.assertEqual("三人在场的摘要", asyncio.run(compression.maybe_compress_group_context(
+                sid, 6, self.db, llm_provider=provider)))
+            asyncio.run(groups.archive_group_member(sid, ids[2], self.db))
+            for pid in (*ids[:2], None):
+                snapshot = compression.group_context_snapshot(sid, 6, self.db, persona_id=pid)
+                self.assertEqual("三人在场的摘要", snapshot.summary)
+            self._run_rounds(sid, ids[:2], 6, start=7)
+            self.assertEqual("退场后的续写", asyncio.run(compression.maybe_compress_group_context(
+                sid, 12, self.db, llm_provider=provider)))
+            payload = json.loads(provider.generate_async.await_args.kwargs["messages"][1]["content"])
+            self.assertEqual("三人在场的摘要", payload["previous_summary"])
+            self.assertNotIn("旧群公开消息", str(payload["dialogue"]))
+            # 已退场成员的隐藏记录也不能被当作公开内容。
+            vis = self.db.query(GroupContentVisibility).filter_by(
+                session_id=sid, recipient_persona_id=ids[2]).order_by(GroupContentVisibility.item_id).first()
+            vis.decision = "hidden"
+            self.db.commit()
+            self.assertFalse(compression.group_context_snapshot(sid, 12, self.db).eligible)
+
+    def test_director_compresses_common_history_after_different_absences(self):
+        self.cards = groups.GroupSessionDraft(tuple(groups.GroupMember(i) for i in (1, 2, 3)))
+        sid, ids = self.group()
+        with patch.object(settings, "APP_CONTEXT_HISTORY_LIMIT", 4):
+            self._run_rounds(sid, ids, 2)
+            for pid, start in ((ids[2], 3), (ids[1], 5)):
+                asyncio.run(groups.archive_group_member(sid, pid, self.db))
+                self._run_rounds(sid, tuple(i for i in ids if i != pid), 2, start=start)
+                asyncio.run(groups.restore_group_member(sid, pid, self.db))
+            receipt = self._run_rounds(sid, ids, 6, start=7)
+            async def summarize(**kwargs):
+                payload = json.loads(kwargs["messages"][1]["content"])
+                return _summary_response("、".join(row["content"] for row in payload["dialogue"] if row["role"] == "user"))
+
+            provider = SimpleNamespace(generate_async=AsyncMock(side_effect=summarize))
+            for _ in range(5):
+                asyncio.run(compression.maybe_compress_group_context(sid, 12, self.db, llm_provider=provider))
+            self.assertEqual(4, provider.generate_async.await_count)
+            common = compression.group_context_snapshot(sid, 12, self.db)
+            self.assertEqual(11, common.covered)
+            self.assertEqual("、".join(f"第{i}轮用户输入" for i in (1, 2, 7, 8, 9, 10)), common.summary)
+            for pid in ids:
+                personal = compression.group_context_snapshot(sid, 12, self.db, persona_id=pid)
+                self.assertTrue(personal.summary)
+                self.assertNotEqual(common.summary, personal.summary)
+            latest = self.db.get(GroupRound, self.candidate(receipt).round_id)
+            latest.confirmed_at = datetime.utcnow()
+            self.db.commit()
+            ctx = director.build_director_context(sid, self.db, reply_target=True)
+            self.assertEqual(common.summary, json.loads(ctx.payload_json)["earlier_summary"])
 
     def test_compression_writes_checkpoint_and_injects_into_member_prompt_and_director(self):
         sid, ids = self.group()
