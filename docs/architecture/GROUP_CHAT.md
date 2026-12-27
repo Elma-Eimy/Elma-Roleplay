@@ -87,7 +87,9 @@ flowchart TD
 
 `context_service.py` 在同一读快照内取得个人历史和自身状态，复用既有角色卡 DSL、示例、世界书和参数准备，返回序列化的不可变调用快照。`prompting.compiler.build_group_messages` 共享单聊编译主体，保留用户原话；新共同群聊（`protocol_version=1`）中其他成员发言采用 `[群成员·角色名]\n正文` 的自然剧本格式（同群重名时自动附加 `#persona_id` 区分），`v2` 仍保留 JSON 事件格式兼容，自身发言仍为 assistant。世界书只扫描个人可感知内容及获准读取的推进请求，不扫描其他私密片段。PHI 与单聊 XML 输出契约后置；内容全局编号不进入角色历史，仅自身历史附带自己的心情和好感变化。
 
-共同群聊的 `context_compression.py` 复用 `context_checkpoints` 表保存已确认且全员完全可见前缀的滚动摘要（`source_message_id` 为空，删除群聊时由外键级联清理）。`round_service.py` 在真实模型轮次开始前按需压缩较早轮次；`context_service.py` 在成员可见窗口保持不低于配置窗口与本轮序列之和的基础上注入 `<context_summary>`（Prompt 预览同步展示），调大历史窗口时自动回退为原文；包含旧私密片段或 `thought` 单元的前缀不生成共享摘要。`unit_service.py`、`history_projection.py`、`context_service.py` 与 `director_service.py` 对单元、可见性及导演预算裁剪采用批量查询与增量字符长度计算，避免长历史下的 N+1 SQL 与重复序列化开销。
+共同群聊的 `context_compression.py` 复用 `context_checkpoints` 和原有前缀指纹（`source_message_id` 为空，删除群聊时级联清理）。对每个已确认的所选候选，按冻结成员表核对父项与单元授权。无冻结名单的旧候选要求实际授权一致且覆盖当前全员，允许保留退场成员的公开授权。个人历史与导演的全员交集一起参与调度，按可见候选集合去重。每轮最多推进一份摘要，写入前复核该视图的前缀散列和旧检查点。导演只读全员交集匹配的摘要。旧私密片段、`thought` 和缺失授权均阻止共享压缩。
+
+`context_service.py` 向成员动态背景提供当前在场名单和本人可见的 `<context_summary>`。没有有效检查点时先按权限筛选，再取最多 500 条原文。已有摘要时保留未覆盖原文和本轮前缀，沿用相同上限。Prompt 预览复用该逻辑。`unit_service.py` 和 `history_projection.py` 批量读取可见单元和权限。
 
 世界书扫描与模型消息包装分别构造：扫描只用个人可见正文原文，共同群聊模型历史中其他成员采用 `[群成员·角色名]\n正文` 剧本格式（旧 v2 仍为 JSON 身份），自身历史采用 assistant XML。不能拿转义后的模型消息扫描，否则引号、标签等关键字会漏触发，身份字段或 status 标签也会误触发词条。
 
@@ -99,7 +101,7 @@ flowchart TD
 
 `director_service.py` 只构建 `next_action` 模型请求，输出选人或结束的简单 JSON；用户初判、发言后判和经历审查请求入口已删除。导演读有效候选正文、共同设定、成员 ID/名称及公开简介/心情（如启用 `reply_target`），以及由 `call_snapshot_json` 冻结的 `pacing` 软性节奏档位与 `current_round_mode`（`message` / `observe`），不读角色卡私密字段、来源聊天、私人认知或状态。旧知情 JSON 的纯解析器用于历史数据校验，不派发模型。
 
-导演载荷按完整项应用字符预算，只移除较早的已确认内容，本轮前缀不能静默截断。`scripts/group_chat_prototype/` 也只回放导演调度和单聊 XML 角色生成，复用正式内部编排；用法见[工具说明](../../app-backend/scripts/README.md)。
+导演载荷优先保留本轮完整前缀、可选回应引用与阶段字段。若共同设定和开场导致超限，按 JSON 转义后长度节选各段首尾并标记 `background_incomplete`，不改变角色输入或存储。旁观首步若因裁剪丢失全部历史回应依据，按原可回应范围恢复最近一条完整历史，重算各成员引用和背景预算。较早历史按完整项取舍，本轮仍无法容纳时返回 `context_budget`。`scripts/group_chat_prototype/` 也只回放导演调度和单聊 XML 角色生成，复用正式内部编排。用法见[工具说明](../../app-backend/scripts/README.md)。
 
 共同群聊开启 `reply_target` 时，导演可在本轮已完成的成员发言上看到 `reply_to`。服务按当前会话、候选和版本批量读取已完成的 `GroupDispatch`，以发言序号和成员编号对应原文。只有目标仍在裁剪后的较早记录中、属于该成员的可用来源且并非旁观空消息，才标注引用。字符预算不足时整体省略标注，保留相同的原文与可选来源。标注仅供导演判断接话关系，不保证问题已答完，不传给角色，也不改变调度输出或存储格式。
 
@@ -160,6 +162,8 @@ flowchart TD
 只读轮次路由调用 `group.history_service.list_group_rounds`，面向故事操作者按整轮分页。主历史使用各轮所选候选，包含已保存的失败前缀。重生成期间或失败后还可以通过 `pending_candidate` 查看最新未采用候选的已保存发言。列表不返回 reasoning、知情行或状态增量。该视图可包含操作者看到的全部正文，不能用作角色个人上下文；发送、候选切换与恢复使用独立写接口，不由只读路由处理。
 
 群聊路由使用严格请求模型与现有群聊访问策略，生成操作返回后台接受回执，选择/撤回使用短事务。路径轮次及嵌套候选在接受事务中核对归属；相同请求重放优先于当前版本校验。`group.query_service` 在独立只读事务中查询请求、候选及 current 版本快照，候选 state_preview 明确绑定候选，不修改成员起点。HTTP 能力按运行权可用性返回，旧内部接受原语不自行派发模型；详细响应与错误边界见[群聊 API](../api/GROUP_SESSIONS.md)。
+
+若 GET 查不到本机请求，客户端保留 UUID。用户主动核对时，`operation_service.resolve_group_request` 先尝试读取已有回执，未命中则在会话锁和 SQLite 写事务内再次检查。原请求还未受理且会话版本未变时，仅推进 `group_revision`，使迟到的原提交无法通过 `_observed`。这也会使其他页面基于同一旧版本的写入失效，需要先同步当前轮次。
 
 ## 成员立绘快照
 
