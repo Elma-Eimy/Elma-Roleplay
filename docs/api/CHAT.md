@@ -58,7 +58,7 @@ Both `/chat` and `/chat/stream` accept independent model settings, including reg
 
 ## POST `/chat/stream`
 * **Request (JSON)**: Same structure as `POST /chat`.
-* **Disconnection & Background Persistence**: The model generation and database persistence lifecycle is decoupled from the HTTP transport connection. If the client disconnects or leaves the session during streaming, the background worker continues to consume the stream, persists the final assistant message and affection updates, and releases the session lock once complete.
+* 后台任务接管前，若服务端在准备回合、装配 Prompt 或建立上游流时取消请求，会清理本次新建的用户消息并释放会话锁。取消重生成会保留原回复。后台任务接管后，客户端断开 SSE 或离开页面不影响后台继续生成与保存。客户端恢复时查询历史，避免重复发送聊天请求。
 * **Response (SSE Stream)**: `text/event-stream`
   - Yields reasoning/thinking steps (if reasoning is active):
     `data: {"reasoning_chunk": "爱丽丝听到用户的问候，决定开心地回应。"}`

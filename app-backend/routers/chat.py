@@ -54,11 +54,14 @@ async def _prepare_turn_and_messages(request: ChatRequest, db: Session):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
-        turn = await run_in_threadpool(run_prepare)
+        # 线程可能已经提交用户消息。即使请求取消，也要拿回本轮对象再清理。
+        turn, cancelled = await _finish_stream_operation(asyncio.create_task(run_in_threadpool(run_prepare)))
     except chat_turn_service.ChatTurnError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     try:
+        if cancelled:
+            raise asyncio.CancelledError()
         messages = await context_assembler.assemble_prompt_context(
             session_id=turn.session.id,
             character=turn.character,
@@ -69,10 +72,10 @@ async def _prepare_turn_and_messages(request: ChatRequest, db: Session):
             user_nickname=request.user_nickname,
             compress_context=True,
         )
-        await run_in_threadpool(chat_turn_service.release_prompt_read_transaction, db)
+        await _run_locked_db(chat_turn_service.release_prompt_read_transaction, db)
         return turn, messages
     except BaseException:
-        await run_in_threadpool(chat_turn_service.abort_chat_turn, turn, db)
+        await _abort_turn(turn, db)
         raise
 
 
@@ -98,7 +101,7 @@ async def _complete_turn(
 
 
 async def _abort_turn(turn, db: Session):
-    await run_in_threadpool(chat_turn_service.abort_chat_turn, turn, db)
+    await _run_locked_db(chat_turn_service.abort_chat_turn, turn, db)
 
 
 @router.post("")
@@ -186,6 +189,16 @@ async def _finish_stream_operation(task: asyncio.Task):
             if task.cancelled():
                 raise
             cancelled = True
+
+
+async def _run_locked_db(operation, *args, **kwargs):
+    """数据库线程退出后才传播取消，避免调用方提前释放会话锁。"""
+    result, cancelled = await _finish_stream_operation(asyncio.create_task(
+        run_in_threadpool(operation, *args, **kwargs)
+    ))
+    if cancelled:
+        raise asyncio.CancelledError()
+    return result
 
 
 async def _run_stream_worker(
@@ -321,8 +334,10 @@ async def cancel_all_stream_tasks(timeout: float = 5.0) -> None:
     tasks = [t for t in _background_stream_tasks if not t.done()]
     if not tasks:
         return
+    # 刚登记的任务可能还没运行第一行。先让它进入负责回滚和解锁的 try/finally。
+    loop = asyncio.get_running_loop()
     for t in tasks:
-        t.cancel()
+        loop.call_soon(t.cancel)
     try:
         await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout)
     except asyncio.TimeoutError:
@@ -349,31 +364,27 @@ async def chat_stream(
             detail="Another request is currently processing for this session."
         )
 
+    turn = None
+    worker_task = None
     try:
+        turn, messages = await _prepare_turn_and_messages(request, db)
         try:
-            turn, messages = await _prepare_turn_and_messages(request, db)
-
-            try:
-                with usage_context("chat", session_id):
-                    stream, model = await chat_engine.generate_reply_stream(
-                        character=turn.character,
-                        messages=messages,
-                        use_reasoning=request.use_reasoning,
-                        model=request.model,
-                        thinking_mode=request.thinking_mode,
-                        temperature=request.temperature,
-                        top_p=request.top_p,
-                        presence_penalty=request.presence_penalty,
-                        frequency_penalty=request.frequency_penalty,
-                        repetition_penalty=request.repetition_penalty,
-                        reasoning_effort=request.reasoning_effort,
-                    )
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"Failed to start stream: {e}")
-        except Exception:
-            if "turn" in locals():
-                await _abort_turn(turn, db)
-            raise
+            with usage_context("chat", session_id):
+                stream, model = await chat_engine.generate_reply_stream(
+                    character=turn.character,
+                    messages=messages,
+                    use_reasoning=request.use_reasoning,
+                    model=request.model,
+                    thinking_mode=request.thinking_mode,
+                    temperature=request.temperature,
+                    top_p=request.top_p,
+                    presence_penalty=request.presence_penalty,
+                    frequency_penalty=request.frequency_penalty,
+                    repetition_penalty=request.repetition_penalty,
+                    reasoning_effort=request.reasoning_effort,
+                )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to start stream: {e}") from e
 
         queue: asyncio.Queue = asyncio.Queue()
 
@@ -425,9 +436,14 @@ async def chat_stream(
             }
         )
 
-    except Exception as e:
-        lock.release()
-        raise e
+    finally:
+        # 交接前由请求负责，交接后只有 Worker 可清理回合并释放锁。
+        if worker_task is None:
+            try:
+                if turn is not None:
+                    await _abort_turn(turn, db)
+            finally:
+                lock.release()
 
 
 

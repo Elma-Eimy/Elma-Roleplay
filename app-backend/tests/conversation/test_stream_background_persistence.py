@@ -53,6 +53,122 @@ class StreamBackgroundPersistenceTests(unittest.TestCase):
         choice = SimpleNamespace(delta=delta)
         return SimpleNamespace(choices=[choice])
 
+    def test_cancel_during_prompt_or_stream_open_aborts_once_and_releases_lock(self):
+        async def scenario(stage):
+            entered = asyncio.Event()
+
+            async def stall(**kwargs):
+                entered.set()
+                await asyncio.Event().wait()
+
+            request = ChatRequest(session_id=self.session_id, user_message=stage)
+            with patch.object(chat_router.context_assembler, "assemble_prompt_context",
+                              new=stall if stage == "prompt" else AsyncMock(return_value=[])), patch.object(
+                chat_router.chat_engine, "generate_reply_stream", new=stall
+            ), patch.object(chat_turn_service, "abort_chat_turn", wraps=chat_turn_service.abort_chat_turn) as abort:
+                task = asyncio.create_task(chat_router.chat_stream(request, None, self.db))
+                await asyncio.wait_for(entered.wait(), 5)
+                self.assertTrue(is_session_locked(self.session_id))
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                abort.assert_called_once()
+            self.assertFalse(is_session_locked(self.session_id))
+            with SessionLocal() as read:
+                self.assertEqual(0, read.query(ChatMessage).filter_by(session_id=self.session_id).count())
+
+        for stage in ("prompt", "upstream"):
+            with self.subTest(stage=stage):
+                asyncio.run(scenario(stage))
+
+    def test_cancel_opening_regeneration_preserves_the_original_turn(self):
+        original = chat_turn_service.prepare_chat_turn(self.session_id, self.db, user_message="原问题")
+        user_id = original.user_message.id
+        saved = chat_turn_service.complete_chat_turn(original, "原回复", "", "开心", 2, self.db)
+        request = ChatRequest(session_id=self.session_id, user_message="", is_regenerate=True)
+        with patch.object(chat_router.context_assembler, "assemble_prompt_context", return_value=[]), patch.object(
+            chat_router.chat_engine, "generate_reply_stream", side_effect=asyncio.CancelledError
+        ), self.assertRaises(asyncio.CancelledError):
+            asyncio.run(chat_router.chat_stream(request, None, self.db))
+
+        self.assertFalse(is_session_locked(self.session_id))
+        with SessionLocal() as read:
+            self.assertEqual("原问题", read.get(ChatMessage, user_id).content)
+            active = read.query(ChatMessage).filter_by(parent_id=user_id, is_active=True).one()
+            self.assertEqual(saved.assistant_message_id, active.id)
+            persona = read.get(SessionPersona, self.persona_id)
+            self.assertEqual((12, "开心"), (persona.affection_score, persona.current_mood))
+
+    def test_cancel_waits_for_preparation_and_repeated_cancel_waits_for_abort(self):
+        async def scenario():
+            loop = asyncio.get_running_loop()
+            prepared, aborting = asyncio.Event(), asyncio.Event()
+            finish_prepare, finish_abort = threading.Event(), threading.Event()
+            prepare = chat_turn_service.prepare_chat_turn
+            abort = chat_turn_service.abort_chat_turn
+
+            def slow_prepare(**kwargs):
+                turn = prepare(**kwargs)
+                loop.call_soon_threadsafe(prepared.set)
+                if not finish_prepare.wait(10):
+                    raise TimeoutError("未放行回合准备")
+                return turn
+
+            def slow_abort(*args):
+                loop.call_soon_threadsafe(aborting.set)
+                if not finish_abort.wait(10):
+                    raise TimeoutError("未放行回合清理")
+                return abort(*args)
+
+            request = ChatRequest(session_id=self.session_id, user_message="刚写入的新消息")
+            with patch.object(chat_turn_service, "prepare_chat_turn", slow_prepare), patch.object(
+                chat_turn_service, "abort_chat_turn", slow_abort
+            ), patch.object(chat_router.context_assembler, "assemble_prompt_context", new_callable=AsyncMock) as assemble:
+                task = asyncio.create_task(chat_router.chat_stream(request, None, self.db))
+                try:
+                    await asyncio.wait_for(prepared.wait(), 5)
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    self.assertTrue(is_session_locked(self.session_id))
+                    finish_prepare.set()
+                    await asyncio.wait_for(aborting.wait(), 5)
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    self.assertTrue(is_session_locked(self.session_id))
+                finally:
+                    finish_prepare.set()
+                    finish_abort.set()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                assemble.assert_not_awaited()
+
+        asyncio.run(scenario())
+        self.assertFalse(is_session_locked(self.session_id))
+        with SessionLocal() as read:
+            self.assertEqual(0, read.query(ChatMessage).filter_by(session_id=self.session_id).count())
+
+    def test_shutdown_immediately_after_handoff_still_cleans_up(self):
+        async def stream():
+            await asyncio.Event().wait()
+            yield self._make_mock_chunk(content="不会到达")
+
+        async def scenario():
+            request = ChatRequest(session_id=self.session_id, user_message="刚交给后台的消息")
+            with patch.object(chat_router.context_assembler, "assemble_prompt_context", return_value=[]), patch.object(
+                chat_router.chat_engine, "generate_reply_stream", return_value=(stream(), "fixture")
+            ):
+                response = await chat_router.chat_stream(request, None, self.db)
+                self.assertTrue(is_session_locked(self.session_id))
+                await chat_router.cancel_all_stream_tasks(timeout=2)
+                self.assertFalse(is_session_locked(self.session_id))
+                self.assertEqual([], [event async for event in response.body_iterator])
+
+        asyncio.run(scenario())
+        with SessionLocal() as read:
+            self.assertEqual(0, read.query(ChatMessage).filter_by(session_id=self.session_id).count())
+
     def test_debug_log_write_failure_still_persists_reply_and_releases_lock(self):
         from services.infrastructure import llm_logger
         turn = chat_turn_service.prepare_chat_turn(self.session_id, self.db, user_message="日志故障回归")
