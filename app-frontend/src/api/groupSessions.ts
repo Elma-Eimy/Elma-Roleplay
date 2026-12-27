@@ -10,6 +10,7 @@ import type {
   GetGroupSessionsResponse,
   DeleteGroupSessionResponse,
   GetGroupRoundsResponse,
+  GroupRequestResolution,
   SendGroupRoundParams, RegenerateGroupRoundParams, GroupRoundCommand, GroupCandidateCommand,
   GroupAcceptedOperation, GetGroupRequestResponse, GetGroupCandidatesResponse, GetGroupCandidateResponse,
   GroupPortraitsResponse, GroupPortraitChange, UpdateGroupTitleResponse, GroupPacing, UpdateGroupPacingResponse,
@@ -137,6 +138,15 @@ export async function discardGroupRound(sessionId: number, roundId: number, para
 export async function getGroupRequest(sessionId: number, requestId: string): Promise<GetGroupRequestResponse> {
   if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
   return request(`/group-sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`);
+}
+
+export async function resolveGroupRequest(
+  sessionId: number, requestId: string, expectedRevision: number
+): Promise<GroupRequestResolution> {
+  if (USE_MOCK) return mock.unsupportedGroupOperation(sessionId);
+  return request(`/group-sessions/${sessionId}/requests/${encodeURIComponent(requestId)}/resolve`, {
+    method: "POST", body: JSON.stringify({ expected_group_revision: expectedRevision }),
+  });
 }
 
 export function buildGroupRequestStreamPath(sessionId: number, requestId: string): string {

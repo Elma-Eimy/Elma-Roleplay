@@ -88,6 +88,33 @@ class GroupOperationRoutesTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("background operation did not finish")
 
+    def test_resolve_missing_request_blocks_late_post_without_confirming_or_replaying(self):
+        first, _ = self.send()
+        previous = self.done(first["client_request_id"])["current"]
+        late = self.command(user_content="late", model="fixture")
+        path = f"/group-sessions/{self.sid}/requests/{late['client_request_id']}/resolve"
+        options = {"expected_group_revision": late["expected_group_revision"]}
+        for _ in range(2):
+            response = self.client.post(path, json=options)
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual({"accepted": False, "group_revision": previous["group_revision"] + 1}, response.json())
+        self.assertEqual(409, self.client.post(f"/group-sessions/{self.sid}/rounds", json=late).status_code)
+        current = self.client.get(f"/group-sessions/{self.sid}/rounds").json()["current"]
+        self.assertEqual(previous["latest"], current["latest"])
+        self.assertTrue(current["capabilities"]["can_send"])
+        self.assertEqual(1, self.db.query(GroupRoundOperation).count())
+        self.assertEqual(422, self.client.post(path, json={"expected_group_revision": -1}).status_code)
+        self.assertEqual(409, self.client.post(path.replace(f"/{self.sid}/", "/10/"), json=options).status_code)
+
+    def test_resolve_already_accepted_request_does_not_mutate_or_cancel_it(self):
+        body, _ = self.send()
+        request_id = body["client_request_id"]
+        result = self.done(request_id)
+        path = f"/group-sessions/{self.sid}/requests/{request_id}/resolve"
+        response = self.client.post(path, json={"expected_group_revision": body["expected_group_revision"]})
+        self.assertEqual({"accepted": True, "group_revision": result["current"]["group_revision"]}, response.json())
+        self.assertEqual(result, self.done(request_id))
+
     def test_stale_delete_cannot_target_replacement_group(self):
         old_url = f"/group-sessions/{self.sid}/delete"
         self.assertEqual(200, self.client.post(old_url).status_code)

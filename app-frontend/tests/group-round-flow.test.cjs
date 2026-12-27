@@ -134,6 +134,134 @@ test('unknown POST and 404 never send again; manual GET restores the accepted re
   assert.equal(posts, 1); assert.equal(f.flow.pending.value, null); assert.equal(f.flow.draft.value, ''); f.stop();
 });
 
+for (const platform of ['H5', 'APP-PLUS', 'MP-WEIXIN']) {
+  test(`${platform}: after a lost POST and repeated 404s, fence the old revision before unlocking`, async () => {
+    let posts = 0, resolutions = 0;
+    const storage = new Map();
+    const api = {
+      sendGroupRound: async () => { posts++; throw new Error('offline'); },
+      getGroupRequest: async () => { throw new Error('[API Error 404] /requests: missing'); },
+      resolveGroupRequest: async (sid, request, revision) => {
+        resolutions++; assert.equal(sid, 1); assert.equal(request, saved.request_id); assert.equal(revision, 0);
+        f.model.current = state(1);
+        return { accepted: false, group_revision: 1 };
+      }
+    };
+    let f = fixture(api, { platform, storage }); await f.start();
+    f.flow.draft.value = 'keep me'; await f.flow.command('send'); await flush();
+    const saved = [...storage.values()][0];
+    f.stop(); f = fixture(api, { platform, storage }); await f.start();
+    f.flow.draft.value = 'keep me'; await f.flow.recover();
+    assert.equal(f.flow.canResolveMissing.value, true);
+    await f.flow.resolveMissing(async () => false);
+    assert.equal(resolutions, 0); assert.equal(f.flow.locked.value, true);
+    await f.flow.resolveMissing(async () => true);
+    assert.equal(posts, 1); assert.equal(resolutions, 1); assert.equal(storage.size, 0);
+    assert.equal(f.flow.canSend.value, true); assert.equal(f.flow.canDelete.value, true);
+    assert.equal(f.flow.draft.value, 'keep me'); f.stop();
+  });
+}
+
+for (const platform of ['H5', 'APP-PLUS', 'MP-WEIXIN']) {
+  test(`${platform}: resolving an old request cannot clear another page's newer pending send`, async () => {
+    const key = 'group_request:https%3A%2F%2Fa.invalid:1';
+    const storage = new Map([[key, { request_id: uuid, kind: 'send', expected_group_revision: 0 }]]);
+    let posts = 0;
+    const api = {
+      sendGroupRound: async () => { posts++; throw new Error('offline'); },
+      getGroupRequest: async () => { throw new Error('[API Error 404] /requests: missing'); },
+      resolveGroupRequest: async () => ({ accepted: false, group_revision: 1 }),
+    };
+    const a = fixture(api, { storage, platform }), b = fixture(api, { storage, platform });
+    await a.start(); await b.start();
+    const confirmation = deferred();
+    const resolving = a.flow.resolveMissing(() => confirmation.promise);
+    a.model.current = b.model.current = state(1);
+    await b.flow.resolveMissing(async () => true);
+    b.flow.draft.value = 'new send'; await b.flow.command('send'); await flush();
+    const saved = storage.get(key);
+    assert.notEqual(saved.request_id, uuid);
+    assert.equal(saved.expected_group_revision, 1);
+    confirmation.resolve(true); await resolving; await flush();
+    assert.deepEqual(storage.get(key), saved);
+    assert.equal(a.flow.pending.value?.request_id, saved.request_id);
+    assert.equal(a.flow.canSend.value, false);
+    a.stop(); b.stop();
+    const reopened = fixture(api, { storage, platform });
+    reopened.model.current = state(1); await reopened.start();
+    assert.equal(reopened.flow.pending.value.request_id, saved.request_id);
+    assert.equal(reopened.flow.canSend.value, false);
+    assert.equal(posts, 1);
+    reopened.stop();
+  });
+}
+
+test('a newer request saved while resolve is in flight survives refresh and is queried immediately', async () => {
+  const key = 'group_request:https%3A%2F%2Fa.invalid:1';
+  const storage = new Map([[key, { request_id: uuid, kind: 'send', expected_group_revision: 0 }]]);
+  const next = { request_id: '12345678-1234-4234-8234-123456789013', kind: 'send', expected_group_revision: 1 };
+  const response = deferred(), queried = [];
+  let resolving = false;
+  const f = fixture({
+    getGroupRequest: async (_, id) => { queried.push(id); throw new Error('[API Error 404] missing'); },
+    resolveGroupRequest: async () => { resolving = true; return response.promise; },
+  }, { storage });
+  await f.start();
+  const waiting = f.flow.resolveMissing(async () => true); await flush();
+  assert.equal(resolving, true);
+  storage.set(key, next); f.model.current = state(1);
+  response.resolve({ accepted: false, group_revision: 1 }); await waiting;
+  assert.deepEqual(queried, [uuid, next.request_id]);
+  assert.deepEqual(storage.get(key), next);
+  assert.equal(f.flow.pending.value.request_id, next.request_id);
+  assert.equal(f.flow.canDelete.value, false);
+  assert.equal(f.posts.length, 0);
+  f.stop();
+});
+
+test('a second page checks pending storage before submitting its own draft', async () => {
+  const storage = new Map();
+  const f = fixture({ getGroupRequest: async () => { throw new Error('[API Error 404] missing'); } }, { storage });
+  await f.start();
+  storage.set('group_request:https%3A%2F%2Fa.invalid:1', { request_id: uuid, kind: 'send', expected_group_revision: 0 });
+  f.flow.draft.value = 'local draft';
+  await f.flow.command('send'); await flush();
+  assert.equal(f.posts.length, 0);
+  assert.equal(f.flow.pending.value.request_id, uuid);
+  assert.equal(f.flow.draft.value, 'local draft');
+  assert.equal(f.flow.canResolveMissing.value, true);
+  f.stop();
+});
+
+test('resolution handles old storage, an acceptance race and stale responses without repeating a send', async () => {
+  const storage = new Map([['group_request:https%3A%2F%2Fa.invalid:1', { request_id: uuid, kind: 'send' }]]);
+  let found = false;
+  const resolution = deferred();
+  const f = fixture({
+    getGroupRequest: async () => {
+      if (!found) throw new Error('[API Error 404] missing');
+      return { ...operation('succeeded'), current: state(4, latest()), can_generate: true };
+    },
+    resolveGroupRequest: async (_, request, revision) => {
+      assert.equal(request, uuid); assert.equal(revision, 3); return resolution.promise;
+    },
+  }, { storage });
+  f.model.current = state(3); await f.start();
+  const resolving = f.flow.resolveMissing(async () => true); await flush();
+  f.hide(); resolution.resolve({ accepted: false, group_revision: 4 }); await resolving;
+  assert.equal(storage.size, 1); await f.show();
+  f.api.resolveGroupRequest = async () => { throw new Error('offline'); };
+  await f.flow.resolveMissing(async () => true);
+  assert.equal(storage.size, 1); assert.equal(f.flow.locked.value, true);
+  await f.flow.recover();
+  f.api.resolveGroupRequest = async () => {
+    found = true; f.model.current = state(4, latest()); return { accepted: true, group_revision: 4 };
+  };
+  await f.flow.resolveMissing(async () => true); await flush();
+  assert.equal(f.posts.length, 0); assert.equal(storage.size, 0);
+  assert.equal(f.flow.rounds.value[0].candidate_id, 11); f.stop();
+});
+
 test('running work polls only GET; a query error stops timers and preserves recovery information', async () => {
   let fails = false, queries = 0;
   const f = fixture({ getGroupRequest: async () => { queries++; if (fails) throw new Error('offline');

@@ -178,6 +178,15 @@ send/regenerate/resume 返回 202，select/discard 返回 200，结构为 `{oper
 
 `GET /group-sessions/{session_id}/requests/{client_request_id}` 返回回执的 operation_id、request_id、kind、status、revision、round_id、candidate_id、call_count、call_limit、created_at、started_at、deadline_at、finished_at、error_code，以及 accepted、round、candidate、current、can_generate。revision 属于本次操作，candidate.revision 属于候选，current.group_revision 属于会话。查询不会派发模型、增加额度或延长期限。未找到请求返回 404，可能仍在接受事务中；撤回后仍能查询原回执。
 
+`POST /group-sessions/{session_id}/requests/{client_request_id}/resolve` 用于查询原请求返回 404 后，操作者主动核对并解除等待。传入原提交的群聊版本。旧版本机记录未保存版本时，先读取当前群聊版本再核对。
+
+<!-- request-example: POST /group-sessions/{session_id}/requests/{client_request_id}/resolve -->
+```json
+{"expected_group_revision": 3}
+```
+
+成功返回 200 和 `{"accepted": false, "group_revision": 4}`。若已有该 UUID 的回执，`accepted` 为 true，客户端继续 GET 查询，不取消任务。若未受理且版本相同，服务端在写事务内复核回执并递增群版本，迟到的原提交因版本过期被拒绝。版本已经推进时重复核对不再递增。未受理且版本超前、正在执行其他操作或写锁冲突时返回 409。核对不创建轮次、不确认候选、不调用模型。客户端只在确认未受理且已读到新版本后清理待确认记录，保留未发送草稿。
+
 `GET /group-sessions/{session_id}/requests/{client_request_id}/stream` 提供只读 SSE 实时事件流，不创建或重发生成任务、不改变候选选择，沿用 `X-API-Key` 鉴权（启用访问保护后缺少密钥或密钥错误返回 403，群聊或请求不存在返回 404，单聊目标返回 409）。事件帧为 JSON 对象：
 
 - `snapshot`（重连/连接初始快照：`operation_id`、`round_id`、`candidate_id`、`kind`、`stage`、`call_count`、`live_utterance`、`saved_utterances`）

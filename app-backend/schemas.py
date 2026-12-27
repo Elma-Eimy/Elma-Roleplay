@@ -205,6 +205,11 @@ class GroupRoleStateUpdate(BaseModel):
         return self
 
 
+class GroupRequestResolution(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_group_revision: int = Field(ge=0, le=SQLITE_INT_MAX, strict=True)
+
+
 class GroupGenerationOptions(BaseModel):
     model_config = {"extra": "forbid"}
     model: Optional[str] = Field(None, min_length=1, max_length=200)

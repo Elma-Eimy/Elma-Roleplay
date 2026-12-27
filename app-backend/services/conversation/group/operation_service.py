@@ -59,6 +59,43 @@ async def accept_group_operation(session_id, client_request_id, kind, expected_g
                                fingerprint, call_snapshot, db)
 
 
+@group_session_operation
+async def resolve_group_request(session_id, client_request_id, expected_group_revision, db):
+    """只在操作者显式核对时，使未受理的原版本失效。已受理任务不受影响。"""
+    group = guards.require_group(session_id, db)
+    guards.require_clean_transaction(db)
+    guards.positive(expected_group_revision, "会话版本", 0)
+    request_id = str(UUID(str(client_request_id)))
+    # 生成中也允许查询已有回执，不必等待执行锁。
+    if _has_receipt(session_id, request_id, db):
+        return {"accepted": True, "group_revision": group.group_revision}
+    return await _locked_write([session_id], _resolve_missing, session_id, request_id, expected_group_revision, db)
+
+
+def _has_receipt(session_id, request_id, db):
+    return db.query(GroupRoundOperation.id).filter_by(
+        session_id=session_id, client_request_id=request_id).first() is not None
+
+
+def _resolve_missing(session_id, request_id, revision, db):
+    try:
+        _begin_write(db)
+        group = guards.require_group(session_id, db)
+        # 与 _accept 在同一写锁内复核，避免先查不到、清理后原 POST 才落库。
+        accepted = _has_receipt(session_id, request_id, db)
+        if not accepted:
+            if revision > group.group_revision or _active(session_id, db):
+                raise SessionKindConflict("群聊版本不符或有操作正在执行，请重新查询")
+            if revision == group.group_revision:
+                group.group_revision += 1
+        result = {"accepted": accepted, "group_revision": group.group_revision}
+        db.commit()
+        return result
+    except BaseException:
+        db.rollback()
+        raise
+
+
 def _command(client_request_id, kind, expected_group_revision, *, observed_round_id=None,
              observed_candidate_id=None, observed_candidate_revision=None, user_content=None, mode="message",
              target_candidate_id=None, target_candidate_revision=None, model=None, thinking_mode=None,

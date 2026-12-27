@@ -94,6 +94,7 @@
 | **POST** | `/group-sessions/{session_id}/rounds/{round_id}/select-candidate` | 选择最新未确认轮次的成功候选 |
 | **POST** | `/group-sessions/{session_id}/rounds/{round_id}/discard` | 撤回最新未确认轮次并保留请求回执 |
 | **GET** | `/group-sessions/{session_id}/requests/{client_request_id}` | 查询接受结果、执行终态与当前选择，不派发模型 |
+| **POST** | `/group-sessions/{session_id}/requests/{client_request_id}/resolve` | 核对提交结果，阻止未受理的原版本请求迟到生效 |
 | **GET** | `/group-sessions/{session_id}/requests/{client_request_id}/stream` | [只读订阅群聊生成实时事件流（SSE）](docs/api/GROUP_SESSIONS.md) |
 | **POST** | `/group-sessions/{session_id}/operations/{operation_id}/cancel` | 请求取消运行中的群聊生成任务并保留已保存前缀 |
 | **GET** | `/group-sessions/{session_id}/rounds/{round_id}/candidates` | 分页读取同轮候选元数据与可用操作 |

@@ -1,6 +1,6 @@
 import { computed, ref, watch } from "vue";
 import { getBaseUrl, getSavedApiKey, USE_MOCK } from "@/api/config";
-import { getGroupRounds, getGroupRequest, cancelGroupOperation, getGroupCandidates, getGroupCandidate,
+import { getGroupRounds, getGroupRequest, resolveGroupRequest, cancelGroupOperation, getGroupCandidates, getGroupCandidate,
   sendGroupRound, regenerateGroupRound, resumeGroupRound, selectGroupCandidate, discardGroupRound,
   buildGroupRequestStreamPath, subscribeGroupRequestStream } from "@/api/groupSessions";
 import { createCancellation } from "@/utils/cancellation";
@@ -20,7 +20,7 @@ interface Context {
   generation?: (id: number) => Promise<GroupGenerationOptions>;
   appStreamBridge?: boolean;
 }
-interface PendingRequest { request_id: string; kind: GroupOperationKind; rejected?: boolean }
+interface PendingRequest { request_id: string; kind: GroupOperationKind; rejected?: boolean; expected_group_revision?: number }
 
 function historyStamp(state: GroupCurrentState | undefined | null): string {
   const latest = state?.latest;
@@ -74,6 +74,9 @@ export function useGroupRoundFlow(context: Context) {
   const lastSyncedRoundStamp = ref<string | null>(null);
   const submitting = ref(false), recovering = ref(false), cancelling = ref(false), operationError = ref(""), notice = ref("");
   const pending = ref<PendingRequest | null>(null);
+  const missingRequestId = ref<string | null>(null);
+  const canResolveMissing = computed(() => !!current.value && !!pending.value && !pending.value.rejected
+    && missingRequestId.value === pending.value.request_id && !USE_MOCK);
   const candidates = ref<GroupCandidateSummary[]>([]);
   const candidateRoundId = ref<number | null>(null), loadingCandidates = ref(false), candidatesError = ref("");
   const hasMoreCandidates = ref(false), preview = ref<GetGroupCandidateResponse | null>(null);
@@ -215,17 +218,39 @@ export function useGroupRoundFlow(context: Context) {
     return () => context.active() && generation === epoch && id === context.id() && valid();
   }
   function storageKey() { return `group_request:${encodeURIComponent(getBaseUrl())}:${context.id()}`; }
-  function remember(value: PendingRequest | null) {
-    if (value) uni.setStorageSync(storageKey(), value);
-    else uni.removeStorageSync(storageKey());
-    pending.value = value;
+  function storedRequest(): PendingRequest | null {
+    const saved = uni.getStorageSync(storageKey());
+    return saved && typeof saved.request_id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(saved.request_id)
+      && ["send", "regenerate", "resume", "select", "discard"].includes(saved.kind) ? saved : null;
+  }
+  function resetSubmission() {
+    submittedMode.value = null;
+    submittedContent.value = null;
+    submittedBaseRoundId.value = null;
+  }
+  // 同一群聊的其他页面可能已写入新请求。旧回调只能清理自己的记录。
+  function adoptOtherRequest(requestId: string, saved = storedRequest()) {
+    if (!saved || saved.request_id === requestId) return false;
+    stopLiveStream();
+    clearLivePreviewState();
+    resetSubmission();
+    missingRequestId.value = null;
+    notice.value = "";
+    pending.value = saved;
+    return true;
+  }
+  function clearRequest(requestId: string) {
+    const saved = storedRequest();
+    if (adoptOtherRequest(requestId, saved)) return false;
+    if (saved) uni.removeStorageSync(storageKey());
+    pending.value = null;
+    resetSubmission();
+    return true;
   }
   function restore() {
     if (pending.value || USE_MOCK) return;
     try {
-      const saved = uni.getStorageSync(storageKey());
-      if (saved && typeof saved.request_id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(saved.request_id)
-        && ["send", "regenerate", "resume", "select", "discard"].includes(saved.kind)) pending.value = saved;
+      pending.value = storedRequest();
       storageReady.value = true;
     } catch { storageReady.value = false; operationError.value = "无法读取本机请求记录，请恢复本机存储后重新进入。"; }
   }
@@ -243,6 +268,7 @@ export function useGroupRoundFlow(context: Context) {
     return true;
   }
   function pause() {
+    missingRequestId.value = null;
     invalidateAdoptedState();
     epoch++; historyVersion++; candidateVersion++; previewVersion++; clearTimer();
     stopLiveStream();
@@ -251,11 +277,7 @@ export function useGroupRoundFlow(context: Context) {
     loadingRounds.value = loadingCandidates.value = loadingPreview.value = false;
     submitting.value = recovering.value = cancelling.value = false;
     submittingKind.value = null;
-    if (!pending.value) {
-      submittedMode.value = null;
-      submittedContent.value = null;
-      submittedBaseRoundId.value = null;
-    }
+    if (!pending.value) resetSubmission();
     current.value = null; canGenerate.value = false;
     visibleHistoryStamp.value = null;
     lastSyncedRoundStamp.value = null;
@@ -266,7 +288,7 @@ export function useGroupRoundFlow(context: Context) {
     pause(); rounds.value = []; roundOffset = 0; hasMoreRounds.value = false; roundsError.value = "";
     candidates.value = []; candidateRoundId.value = null; candidateOffset = 0; hasMoreCandidates.value = false;
     preview.value = null; candidatesError.value = previewError.value = "";
-    draft.value = ""; submittingKind.value = null; submittedMode.value = null; submittedContent.value = null; submittedBaseRoundId.value = null;
+    draft.value = ""; submittingKind.value = null; resetSubmission();
     storageReady.value = true; pending.value = null; cancelling.value = false; operationError.value = notice.value = "";
   }
   function schedule() {
@@ -532,6 +554,47 @@ export function useGroupRoundFlow(context: Context) {
     }
     return valid();
   }
+  async function resolveMissing(confirm: () => Promise<boolean>) {
+    if (!canResolveMissing.value || !context.active() || !context.id() || recovering.value
+      || submitting.value || context.blocked() || readingRounds) return;
+    const valid = ticket(), request = pending.value!, id = context.id()!;
+    // 旧版本机记录没有原版本，使用进入页面后读到的版本一并保护迟到提交。
+    const revision = request.expected_group_revision ?? current.value!.group_revision;
+    let resolved = false;
+    recovering.value = true;
+    try {
+      if (!await confirm() || !valid() || pending.value?.request_id !== request.request_id) return;
+      if (adoptOtherRequest(request.request_id)) return;
+      const result = await resolveGroupRequest(id, request.request_id, revision);
+      if (!valid() || pending.value?.request_id !== request.request_id) return;
+      if (result.accepted === false && Number.isSafeInteger(result.group_revision) && result.group_revision > revision) {
+        if (!await refreshViews(valid) || !valid()) return;
+        if (!current.value || current.value.group_revision < result.group_revision) {
+          operationError.value = "群聊状态尚未同步，请重新查询。";
+          return;
+        }
+        if (!clearRequest(request.request_id)) return;
+        stopLiveStream();
+        clearLivePreviewState();
+        operationError.value = "";
+        notice.value = "原请求未被受理，已解除等待。草稿已保留。";
+      } else if (result.accepted !== true) {
+        operationError.value = "无法确认原请求状态，请重新查询。";
+        return;
+      }
+      missingRequestId.value = null;
+      resolved = true;
+    } catch (cause) {
+      if (valid()) operationError.value = `核对未完成，请重新查询。${errorMessage(cause)}`;
+      return;
+    } finally {
+      if (valid()) {
+        recovering.value = false;
+        if ((resolved || pending.value?.request_id !== request.request_id)
+          && (pending.value || current.value?.active_operation)) await recover();
+      }
+    }
+  }
   async function recover() {
     if (!context.active() || !context.id() || recovering.value || submitting.value || context.blocked()) return;
     if (!pending.value && current.value?.active_operation) {
@@ -541,18 +604,21 @@ export function useGroupRoundFlow(context: Context) {
     if (!pending.value) return;
     clearTimer();
     const valid = ticket(), request = pending.value;
+    missingRequestId.value = null;
     recovering.value = true; operationError.value = "";
     try {
       if (request.rejected) {
         if (!await refreshViews(valid)) return;
-        remember(null);
-        submittedMode.value = null;
-        submittedContent.value = null;
-        submittedBaseRoundId.value = null;
+        if (!clearRequest(request.request_id)) { pendingRecoverAfterDone = true; return; }
         operationError.value = "上次请求未被接受，本机记录已清理，可以修正后重新操作。";
         return;
       }
-      const result = await getGroupRequest(context.id()!, request.request_id);
+      const result = await getGroupRequest(context.id()!, request.request_id).catch((cause) => {
+        if (valid() && /\[API Error 404\]/.test(cause instanceof Error ? cause.message : String(cause))) {
+          missingRequestId.value = request.request_id;
+        }
+        throw cause;
+      });
       if (!valid() || pending.value?.request_id !== request.request_id) return;
       observe(result.current, result.can_generate);
       if (request.kind === "send" && submittedMode.value !== "observe"
@@ -568,10 +634,7 @@ export function useGroupRoundFlow(context: Context) {
       if (needsRefresh && !await refreshViews(valid)) return;
       if (terminal) {
         clearLivePreviewState();
-        remember(null);
-        submittedMode.value = null;
-        submittedContent.value = null;
-        submittedBaseRoundId.value = null;
+        if (!clearRequest(request.request_id)) { pendingRecoverAfterDone = true; return; }
         notice.value = result.error_code === 'resource_paused' ? '本次执行已暂停，已保存的回复可继续。'
           : result.error_code === 'cancelled' ? '已停止生成，已保存的角色回复仍保留，可继续、重生成或撤回。'
           : result.status === "failed" ? "本次执行未完成，已保存前缀可查看。可显式继续、重新生成或撤回。"
@@ -583,7 +646,9 @@ export function useGroupRoundFlow(context: Context) {
         if (!startLiveStream(pending.value)) schedule();
       }
     } catch (cause) {
-      if (valid()) operationError.value = request.rejected
+      if (valid()) operationError.value = canResolveMissing.value
+        ? "结果待确认，尚未查到请求。可稍后查询或核对并解锁。"
+        : request.rejected
         ? "上次请求未被接受，但本机存储清理失败，请恢复存储后重新查询。"
         : `结果待确认，请重新查询，勿重复发送。${errorMessage(cause)}`;
     } finally {
@@ -668,7 +733,10 @@ export function useGroupRoundFlow(context: Context) {
         }
         if (!valid()) return;
       }
-      remember({ request_id: body.client_request_id, kind });
+      if (adoptOtherRequest(body.client_request_id)) return;
+      const record = { request_id: body.client_request_id, kind, expected_group_revision: body.expected_group_revision };
+      uni.setStorageSync(storageKey(), record);
+      pending.value = record;
       // 后续恢复仅使用 GET。接受回执的旧版本不回写到当前选择。
       sent = true;
       let receipt: GroupAcceptedOperation;
@@ -693,14 +761,13 @@ export function useGroupRoundFlow(context: Context) {
       if (!valid()) return;
       rejected = /\[API Error (400|403|404|409|422)\]/.test(cause instanceof Error ? cause.message : String(cause));
       if (sent && rejected) {
-        submittedMode.value = null;
-        submittedContent.value = null;
-        submittedBaseRoundId.value = null;
-        try { remember(null); }
+        try { clearRequest(body.client_request_id); }
         catch {
           const record = { request_id: body.client_request_id, kind, rejected: true };
           pending.value = record;
-          try { uni.setStorageSync(storageKey(), record); } catch {}
+          try {
+            if (storedRequest()?.request_id === body.client_request_id) uni.setStorageSync(storageKey(), record);
+          } catch {}
           operationError.value = "请求已被拒绝，但本机记录未能清理，请恢复本机存储后重新查询。";
           return;
         }
@@ -713,18 +780,16 @@ export function useGroupRoundFlow(context: Context) {
         submittingKind.value = null;
         if (sent && !rejected) void recover();
         else {
-          if (!sent || rejected) {
-            submittedMode.value = null;
-            submittedContent.value = null;
-            submittedBaseRoundId.value = null;
-          }
+          resetSubmission();
           if (sent) { current.value = null; void loadRounds(); }
+          else if (pending.value) void recover();
         }
       }
     }
   }
   const observeRound = () => command("send", undefined, undefined, { mode: "observe" });
   return { rounds, loadingRounds, roundsError, hasMoreRounds, loadRounds, retryRounds: () => loadRounds(retryMore),
+    canResolveMissing, resolveMissing,
     current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
     canSend, canRegenerate, canDiscard, canCancel, recover, cancelActiveOperation, command, observeRound, resumeRound, candidates, candidateRoundId, loadingCandidates, candidatesError,
     hasMoreCandidates, loadCandidates, preview, loadingPreview, previewError, viewCandidate,

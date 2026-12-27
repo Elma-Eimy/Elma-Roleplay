@@ -78,7 +78,10 @@
           <view v-if="showFeedbackBanner" class="composer-feedback" :class="{ 'is-error': !!operationError }" role="status">
             <text class="feedback-copy">{{ composerFeedback }}</text>
             <button v-if="historyStale && !operationBusy" class="feedback-action" :disabled="loading || loadingRounds" @tap="refreshRounds">刷新</button>
-            <button v-else-if="operationError && (pending || current?.active_operation)" class="feedback-action" :disabled="recovering || submitting || loading" @tap="state.recover">{{ recovering ? '查询中' : '查询结果' }}</button>
+            <view v-else-if="operationError && (pending || current?.active_operation)" class="feedback-actions">
+              <button class="feedback-action" :disabled="recovering || submitting || loading" @tap="state.recover">{{ recovering ? '查询中' : '查询结果' }}</button>
+              <button v-if="canResolveMissing" class="feedback-action" :disabled="recovering || submitting || loading" @tap="resolveMissingRequest">核对并解锁</button>
+            </view>
           </view>
           <ChatComposer
             :model-value="optimisticUserContent ? '' : draft"
@@ -354,7 +357,7 @@ const state = useGroupSessionDetail(
   { appStreamBridge: useAppStreamBridge }
 );
 const { group, loading, deleting, pacingSaving, sharedSettingSaving, memberMutating, error, needsSelection, rounds, loadingRounds, roundsError, hasMoreRounds,
-  current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete,
+  current, canGenerate, draft, submitting, submittingKind, submittedMode, submittedContent, submittedBaseRoundId, recovering, cancelling, operationError, notice, pending, operationBusy, locked, historyStale, canDelete, canResolveMissing,
   canSend, canRegenerate, canDiscard, canCancel, candidates, candidateRoundId, loadingCandidates, candidatesError,
   hasMoreCandidates, preview, loadingPreview, previewError, adoptedState, loadingAdoptedState, adoptedStateError,
   portraitData, loadingPortraits, portraitWriting, portraitError, portraitOptions, canChoosePortrait,
@@ -908,6 +911,9 @@ const moreRounds = async () => {
 };
 const retryRounds = () => state.retryRounds();
 const confirmAction = (title: string, content: string) => confirm({ title, content });
+const resolveMissingRequest = () => state.resolveMissing(() => confirmAction(
+  "核对上次请求？", "若服务器已受理，将继续查询进度。若尚未受理，将阻止迟到的提交并保留草稿。不会重复发送。"
+));
 const confirmDiscard = () => confirmAction("撤回当前轮次？", "此轮将移出后续剧情，已确认的更早轮次不会撤销。");
 const confirmResume = () => confirmAction("继续未完成候选？", "会沿用原参数，从最后保存的进度继续。未保存成功的步骤可能再次调用模型并产生费用。");
 const retry = () => { if (needsSelection.value) backToList(); else void state.load(); };

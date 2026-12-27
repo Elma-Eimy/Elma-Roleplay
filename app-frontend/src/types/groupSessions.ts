@@ -124,6 +124,11 @@ export interface GetGroupRoundsResponse {
 
 export type GroupOperationKind = "send" | "regenerate" | "resume" | "select" | "discard";
 export type GroupOperationStatus = "queued" | "running" | "succeeded" | "failed";
+export interface GroupRequestResolution {
+  accepted: boolean;
+  group_revision: number;
+}
+
 export interface GroupObservedCommand {
   client_request_id: string;
   expected_group_revision: number;

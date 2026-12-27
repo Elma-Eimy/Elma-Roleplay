@@ -6,6 +6,7 @@
 }
 .composer-feedback { display: flex; align-items: center; gap: 16rpx; margin: 4rpx 28rpx 0; padding: 12rpx 18rpx; border-radius: 18rpx; color: var(--app-color-text-secondary); background: var(--app-color-surface-soft); border: 1px solid var(--app-color-border); }
 .composer-feedback.is-error { color: var(--app-color-danger); }
+.feedback-actions { display: flex; flex-direction: column; flex-shrink: 0; }
 .feedback-copy { flex: 1; min-width: 0; font-size: 24rpx; line-height: 1.6; overflow-wrap: anywhere; }
 .feedback-action { flex-shrink: 0; margin: 0; padding: 10rpx 16rpx; min-height: 72rpx; line-height: 1.5; font-size: 24rpx; background: transparent; color: var(--app-color-primary-strong); }
 .feedback-action::after { border: 0; }

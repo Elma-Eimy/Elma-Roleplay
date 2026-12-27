@@ -11,13 +11,13 @@ from application.session_routes import GroupSessionAPIRouter
 from core.database import get_db
 from schemas import (GroupSessionCreate, GroupSessionTitleUpdate, GroupSessionPacingUpdate,
                      GroupSharedSettingUpdate, GroupMemberMuteUpdate, GroupMemberAdd,
-                     GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand,
+                     GroupRoundSend, GroupRoundRegenerate, GroupRoundMutation, GroupCandidateCommand, GroupRequestResolution,
                      GroupPortraitChange, GroupRoleStateUpdate, GroupMemoryUpdate, SQLITE_INT_MAX)
 from core.locking import GroupRuntimeOwner
 from services.conversation.group import session_service as service
 from services.conversation.group.history_service import list_group_rounds
 from services.conversation.group.background_service import cancel_group_operation, submit_group_operation
-from services.conversation.group.operation_service import accept_group_operation
+from services.conversation.group.operation_service import accept_group_operation, resolve_group_request
 from services.conversation.group import query_service as queries
 from services.conversation.group.stream_hub import get_group_stream_hub
 from services.conversation.group.role_state_service import update_group_member_role_state
@@ -290,6 +290,15 @@ def get_group_request(session_id: GroupResourceId, client_request_id: UUID, http
     try:
         return _available(queries.get_group_request(session_id, str(client_request_id), db), http)
     except service.GroupSessionNotFound as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/{session_id}/requests/{client_request_id}/resolve")
+async def resolve_missing_group_request(session_id: GroupResourceId, client_request_id: UUID,
+                                        body: GroupRequestResolution, db: Session = Depends(get_db)):
+    try:
+        return await resolve_group_request(session_id, client_request_id, body.expected_group_revision, db)
+    except (service.GroupSessionNotFound, service.GroupSessionValidationError) as exc:
         raise _http_error(exc) from exc
 
 

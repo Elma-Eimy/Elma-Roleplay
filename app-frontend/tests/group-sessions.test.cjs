@@ -55,6 +55,10 @@ test("group operation APIs keep request IDs and query URLs without retrying POST
     assert.equal(JSON.parse(call[1].body).client_request_id, params.client_request_id);
   }
   assert.equal(JSON.parse(calls[0][1].body).user_content, "  raw  ");
+  await f.api.resolveGroupRequest(21, "id /?#", 3);
+  assert.equal(calls.at(-1)[0], "/group-sessions/21/requests/id%20%2F%3F%23/resolve");
+  assert.equal(calls.at(-1)[1].method, "POST");
+  assert.deepEqual(JSON.parse(calls.at(-1)[1].body), { expected_group_revision: 3 });
   let attempts = 0;
   const broken = fixture({ request: async () => { attempts++; throw new Error("timeout"); } });
   await assert.rejects(broken.api.sendGroupRound(21, { ...params, user_content: "raw" }), /timeout/);
@@ -69,6 +73,7 @@ test("Mock rejects new generation and recovery capabilities without writes or fa
   for (const action of [() => f.api.sendGroupRound(group.session_id, { ...params, user_content: "hello" }),
     () => f.api.regenerateGroupRound(group.session_id, 1, params), () => f.api.resumeGroupRound(group.session_id, 1, params),
     () => f.api.selectGroupCandidate(group.session_id, 1, params), () => f.api.discardGroupRound(group.session_id, 1, params),
+    () => f.api.resolveGroupRequest(group.session_id, "same-id", 0),
     () => f.api.getGroupRequest(group.session_id, "same-id"), () => f.api.getGroupCandidates(group.session_id, 1),
     () => f.api.getGroupCandidate(group.session_id, 1, 1), () => f.api.getGroupPortraits(group.session_id),
     () => f.api.setGroupPortrait(group.session_id, 1, { portrait_id: null, expected_group_revision: 0 })]) {
